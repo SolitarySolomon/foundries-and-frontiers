@@ -250,15 +250,43 @@ namespace FoundriesFrontiers
             if (held != null && held.Kind == kind && held.IsWorkable) return held;
             if (held != null) ReleasePlot(village, villager.EntityId);
 
+            // Fewest workers wins, but a plot somebody just swept and found empty is
+            // passed over while it is quiet.
+            double today = sapi.World.Calendar.TotalDays;
+
             VillagePlot best = null;
+            bool anyResting = false;
+
             foreach (VillagePlot p in village.Plots)
             {
                 if (p.Kind != kind || !p.HasRoom) continue;
+
+                if (p.IsQuiet(today)) { anyResting = true; continue; }
+
                 if (best == null || p.WorkerIds.Count < best.WorkerIds.Count) best = p;
             }
 
             if (best == null)
             {
+                // **Resting means wait, not dig somewhere else, and not go straight back.**
+                //
+                // Two wrong answers were written here before this one. Handing back the
+                // quiet plot when no new one could be sited put the worker in the exact
+                // ring the quiet stamp exists to break: claim, strike out four times,
+                // give up, re-claim, thirty seconds later, forever, with a line in the
+                // log each time. It also kept a worker on the plot almost all the time,
+                // and the day clock only retires a plot with nobody on it, so the plot
+                // could never be marked exhausted, the plot count never fell, and the
+                // village could never site a replacement. Pinned.
+                //
+                // Siting a new one instead is the other wrong answer: a field that needs
+                // a day to ripen is not a reason to fence off more of the player's map,
+                // and doing that fills a village's whole plot budget with half-empty
+                // duplicates.
+                //
+                // So if there is ground of this kind and it is merely resting, wait.
+                if (anyResting) return null;
+
                 best = SitePlot(village, kind, out string _);
                 if (best == null) return null;
             }
@@ -279,6 +307,50 @@ namespace FoundriesFrontiers
             return null;
         }
 
+        /// <summary>
+        /// Records that a worker swept this plot and found nothing, so the claim stops
+        /// offering it for a while.
+        ///
+        /// Deliberately in days rather than seconds: what makes a field or a woodlot
+        /// worth returning to is growth, and growth is on the calendar.
+        /// </summary>
+        public void NotePlotEmpty(Village village, VillagePlot plot)
+        {
+            if (village == null || plot == null) return;
+
+            if (!Regrows(plot.Kind))
+            {
+                // **Ground that does not come back is finished, not resting.**
+                //
+                // A terrace is cut once. Resting one and then letting a digger sweep it
+                // again a day and a half later, forever, is how a village ends up unable
+                // to cut a second terrace for twenty days: the plot budget stays full,
+                // the earth pool stops filling, and cob houses stop being built, for a
+                // reason nothing in the log names.
+                plot.State = EnumPlotState.Exhausted;
+                plot.QuietUntilTotalDays = -1;
+                sapi.Logger.Notification(
+                    "[F&F] Plot #{0} ({1}) in {2} is worked out.", plot.Id, plot.Kind, village.Name);
+                return;
+            }
+
+            plot.QuietUntilTotalDays = sapi.World.Calendar.TotalDays + FFConfig.Current.Work.PlotQuietDays;
+        }
+
+        /// <summary>
+        /// Whether a plot of this kind refills on its own given time.
+        ///
+        /// Trees grow back, crops ripen, animals breed. A cut terrace, a stripped clay
+        /// bank and a worked-out quarry do not, and the difference decides whether an
+        /// empty sweep means "come back tomorrow" or "this one is done".
+        /// </summary>
+        private static bool Regrows(EnumPlotKind kind)
+        {
+            return kind == EnumPlotKind.Woodlot
+                || kind == EnumPlotKind.Field
+                || kind == EnumPlotKind.Pasture;
+        }
+
         public void ReleasePlot(Village village, long entityId)
         {
             if (village?.Plots == null) return;
@@ -295,6 +367,9 @@ namespace FoundriesFrontiers
             if (village == null || plot == null) return;
             plot.LastWorkedTotalDays = sapi.World.Calendar.TotalDays;
             plot.LifetimeYield += yield;
+
+            // Something happened here, so whatever made it look empty no longer holds.
+            plot.QuietUntilTotalDays = -1;
             if (plot.State == EnumPlotState.Planned) plot.State = EnumPlotState.Active;
         }
 
@@ -540,19 +615,7 @@ namespace FoundriesFrontiers
         /// Tall grass, flowers, snow layers and saplings are cover: a house on a meadow
         /// should stand on the soil, not a block above it on the grass.
         /// </summary>
-        private static bool IsStandableGround(Block b)
-        {
-            if (b == null || b.Id == 0) return false;
-            if (b.IsLiquid()) return false;
-
-            // Anything a player could place a block straight through is cover, and the
-            // engine already keeps that judgement on the block itself.
-            if (b.Replaceable >= 6000) return false;
-
-            return b.BlockMaterial != EnumBlockMaterial.Plant
-                && b.BlockMaterial != EnumBlockMaterial.Leaves
-                && b.BlockMaterial != EnumBlockMaterial.Snow;
-        }
+        private static bool IsStandableGround(Block b) => Ground.IsStandable(b);
 
         // --- outlines ---------------------------------------------------------------
 

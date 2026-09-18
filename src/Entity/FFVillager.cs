@@ -27,6 +27,25 @@ namespace FoundriesFrontiers
         private const string AttrAppearanceSet = "ffAppearanceSet";
         private const string AttrCulture = "ffCulture";
         private const string AttrPersonality = "ffPersonality";
+
+        /// <summary>
+        /// Which generation of the personality roll a villager carries.
+        ///
+        /// Needed because the roll was broken and the broken answer was saved. A comment
+        /// key in personalities.json made the whole file fail to parse, so the table was
+        /// empty, so every villager born between Phase A and 0.13.1 rolled the hardcoded
+        /// fallback and wrote it to their save: every one of them is "even", with courage
+        /// off a default that has nothing to do with their trade.
+        ///
+        /// Fixing the parser alone would have fixed nothing anybody could see, because
+        /// the attribute is already there and the roll only ever happens when it is
+        /// missing. Stamping the generation is what lets a villager who was rolled under
+        /// the broken table be rolled again exactly once, and never again after that.
+        /// </summary>
+        private const string AttrPersonalityGen = "ffPersonalityGen";
+
+        /// <summary>Bump this only when a roll needs redoing on villagers that exist.</summary>
+        private const int PersonalityGeneration = 1;
         private const string AttrCourage = "ffCourage";
         private const string AttrPlotId = "ffPlot";
 
@@ -622,8 +641,13 @@ namespace FoundriesFrontiers
                 talkUtil.ShouldDoIdleTalk = true;
                 // Scaled by personality, so a quiet villager really is quieter and a warm
                 // one really is chattier, without anybody becoming exhausting.
-                talkUtil.idleTalkChance =
-                    FFConfig.Current.Chatter.IdleTalkChance * TalkFrequency;
+                ApplyTalkRate();
+
+                // The server re-rolls personalities on load, after this has already run,
+                // and a watched attribute changing does not re-run a line that read it
+                // once. Without this listener a re-rolled villager keeps talking at their
+                // old personality's rate until the chunk is reloaded.
+                WatchedAttributes.RegisterModifiedListener(AttrPersonality, ApplyTalkRate);
 
                 // Villagers should sit under the ambience, not on top of it.
                 talkUtil.volumneModifier = FFConfig.Current.Chatter.VoiceVolume;
@@ -663,12 +687,30 @@ namespace FoundriesFrontiers
         {
             base.OnEntitySpawn();
             EnsureAppearance();
+            RollPersonality();
         }
 
         public override void OnEntityLoaded()
         {
             base.OnEntityLoaded();
             EnsureAppearance();
+
+            // Outside EnsureAppearance on purpose. That one returns on its first line for
+            // anybody already dressed, which is everybody who was alive before this
+            // update, and those are exactly the villagers whose personality needs
+            // rolling again.
+            RollPersonality();
+        }
+
+        /// <summary>
+        /// Scaled by personality, so a quiet villager really is quieter and a warm one
+        /// really is chattier, without anybody becoming exhausting. Client side only:
+        /// talkUtil does not exist on the server.
+        /// </summary>
+        private void ApplyTalkRate()
+        {
+            if (talkUtil == null) return;
+            talkUtil.idleTalkChance = FFConfig.Current.Chatter.IdleTalkChance * TalkFrequency;
         }
 
         private void EnsureAppearance()
@@ -680,18 +722,38 @@ namespace FoundriesFrontiers
             DressFromWardrobe();
             WatchedAttributes.SetBool(AttrAppearanceSet, true);
 
-            // Who they are, rolled once and kept. Personality decides how they talk and
-            // how likely they were to end up brave; courage is then fixed, because a
-            // villager who is brave on alternate days is a dice roll, not a character.
-            var personalities = Api?.ModLoader?.GetModSystem<PersonalitySystem>();
-            if (personalities != null && WatchedAttributes.GetString(AttrPersonality, null) == null)
-            {
-                string rolled = personalities.Roll(World.Rand);
-                PersonalityCode = rolled;
-                Courage = personalities.RollCourage(rolled, Trade, World.Rand);
-            }
-
             GiveTradeTool();
+        }
+
+        /// <summary>
+        /// Who they are, rolled once and kept. Personality decides how they talk and how
+        /// likely they were to end up brave; courage is then fixed, because a villager
+        /// who is brave on alternate days is a dice roll, not a character.
+        ///
+        /// Runs on load as well as on birth, because the generation stamp is what the
+        /// re-roll hangs off and a villager saved before the stamp existed has none.
+        /// </summary>
+        private void RollPersonality()
+        {
+            if (World?.Side != EnumAppSide.Server) return;
+
+            var personalities = Api?.ModLoader?.GetModSystem<PersonalitySystem>();
+            if (personalities == null) return;
+
+            bool unrolled = WatchedAttributes.GetString(AttrPersonality, null) == null;
+            bool stale = WatchedAttributes.GetInt(AttrPersonalityGen, 0) < PersonalityGeneration;
+
+            if (!unrolled && !stale) return;
+
+            // Nothing to re-roll from. Leave what they have rather than replacing a real
+            // personality with the fallback and stamping it as current, which would make
+            // a broken config permanent instead of fixable by correcting the file.
+            if (!personalities.HasAny) return;
+
+            string rolled = personalities.Roll(World.Rand);
+            PersonalityCode = rolled;
+            Courage = personalities.RollCourage(rolled, Trade, World.Rand);
+            WatchedAttributes.SetInt(AttrPersonalityGen, PersonalityGeneration);
         }
 
         /// <summary>

@@ -144,6 +144,32 @@ namespace FoundriesFrontiers
         /// </summary>
         private int scanCursorX = int.MinValue;
 
+        /// <summary>The row half of the scan cursor. See scanCursorX.</summary>
+        private int scanCursorZ = int.MinValue;
+
+        /// <summary>
+        /// Whether the last scan stopped short of having covered the plot, rather than
+        /// having looked everywhere and found nothing. "I have not finished looking" and
+        /// "there is nothing here" are different answers and only one of them is grounds
+        /// for giving a plot up.
+        /// </summary>
+        protected bool scanTruncated;
+
+        /// <summary>
+        /// Columns looked at since the last time anything was found, across passes.
+        ///
+        /// One pass is capped at MaxColumnsPerScan. On the shipped plot sizes the
+        /// largest box, a woodlot at 17 by 17, is 289 columns and fits inside that cap,
+        /// so today every pass covers the whole plot and this is belt and braces. It
+        /// stops being belt and braces the moment a plot size goes up or the cap comes
+        /// down, and it is the forager's 29 by 29 box already.
+        ///
+        /// What it buys is that "the whole plot is empty" becomes a statement the code
+        /// can actually make: once this reaches the size of the box, every column in it
+        /// has had a look, however many passes that took.
+        /// </summary>
+        private int columnsSinceFind;
+
         /// <summary>
         /// Times round the loop finding nothing before the worker lets the plot go.
         ///
@@ -278,6 +304,8 @@ namespace FoundriesFrontiers
                 }
             }
 
+            scanTruncated = false;
+
             BlockPos found = FindWork(village, Plot);
             if (found == null)
             {
@@ -286,18 +314,34 @@ namespace FoundriesFrontiers
                 // hard, because searching costs real work and finding nothing twice in a
                 // row means the answer is unlikely to change in the next second.
                 nextActionAt = Now + IdleBackoffSec;
-                idleStrikes++;
+
+                // **A scan that ran out of budget is not an empty plot.**
+                //
+                // A pass that stopped on its column budget has not looked everywhere, so
+                // counting it as a strike would let a worker give a plot up as barren
+                // having never looked at most of it. The cursor means the next pass
+                // carries on from where this one stopped, so the honest answer is to come
+                // back rather than to strike.
+                if (!scanTruncated) idleStrikes++;
 
                 OnNothingToDo(village, Plot);
 
-                if (Plot != null && idleStrikes >= IdleStrikesBeforeReleasing)
+                if (Plot != null && !scanTruncated && idleStrikes >= IdleStrikesBeforeReleasing)
                 {
                     entity.Api.Logger.Notification(
                         "[F&F] {0} has run out of work in plot #{1} and is giving it up.",
                         Label(), Plot.Id);
+
+                    // Tell the village, not just this villager. Releasing alone put the
+                    // plot back at the front of the queue for whoever claimed next, which
+                    // was usually the same person a moment later.
+                    Registry.NotePlotEmpty(village, Plot);
                     Registry.ReleasePlot(village, entity.EntityId);
                     Plot = null;
                     idleStrikes = 0;
+                    columnsSinceFind = 0;
+                    scanCursorX = int.MinValue;
+                    scanCursorZ = int.MinValue;
                     nextPlotAttemptAt = Now + PlotRetrySeconds;
                 }
 
@@ -523,11 +567,21 @@ namespace FoundriesFrontiers
         protected virtual BlockPos FindWork(Village village, VillagePlot plot)
         {
             IBlockAccessor ba = entity.World.BlockAccessor;
-            int slack = FFConfig.Current.Work.SearchSlackBlocks;
 
             int minX, minZ, maxX, maxZ;
             if (plot != null)
             {
+                // **The plot is the boundary, and for most jobs it is a hard one.**
+                //
+                // This used to add SearchSlackBlocks to every side for every job, so a
+                // farmer tilled and sowed a two-block ring of the player's meadow around
+                // every field and a lumberjack felled the player's trees just outside the
+                // woodlot. The ground belongs to the player: a village may shape its own
+                // plot and nothing beyond it. Slack is only ever right for a job that
+                // takes something loose off the ground without changing it, which is why
+                // it is opt-in per job now rather than on by default.
+                int slack = PlotSearchSlack;
+
                 minX = plot.MinX - slack; maxX = plot.MaxX + slack;
                 minZ = plot.MinZ - slack; maxZ = plot.MaxZ + slack;
             }
@@ -545,69 +599,158 @@ namespace FoundriesFrontiers
             }
 
             int width = maxX - minX + 1;
-            if (width <= 0) return null;
+            int depth = maxZ - minZ + 1;
+            int totalColumns = width * depth;
 
-            // Carry on from where the last scan ran out of budget. Without a cursor the
-            // scan restarts at the same corner every time, so anything past the budget in
-            // a large plot is never looked at at all: the eastern strips of a woodlot
-            // would simply never be felled.
-            if (scanCursorX < minX || scanCursorX > maxX) scanCursorX = minX;
+            // An empty box, which the forager's branch can produce for a villager who has
+            // wandered clean outside their own claim. Through Finish rather than straight
+            // out, so the strike bookkeeping is not quietly bypassed on one path.
+            if (width <= 0 || depth <= 0) return Finish(null, 0, 0);
+
+            // Carry on from exactly where the last scan ran out of budget. Without a
+            // cursor the scan restarts at the same corner every time, so anything past
+            // the budget in a large box is never looked at at all.
+            //
+            // One index over the whole box rather than a pair of nested loops with a
+            // cursor on the outer one. That version resumed at the start of the *next*
+            // column, so the rest of the column it had stopped halfway down was skipped
+            // until the cursor came all the way round again, while the columns it had
+            // looked at were still booked as covered. One index cannot do that: the
+            // resume point is the exact square it stopped on.
+            if (scanCursorX < minX || scanCursorX > maxX) { scanCursorX = minX; scanCursorZ = minZ; }
+            if (scanCursorZ < minZ || scanCursorZ > maxZ) scanCursorZ = minZ;
+
+            int startIndex = (scanCursorX - minX) * depth + (scanCursorZ - minZ);
 
             BlockPos best = null;
             double bestDist = double.MaxValue;
             int checkedColumns = 0;
             var probe = new BlockPos(0, 0, 0, 0);
 
-            for (int step = 0; step < width; step++)
+            for (int step = 0; step < totalColumns; step++)
             {
-                int x = minX + (scanCursorX - minX + step) % width;
+                int index = (startIndex + step) % totalColumns;
+                int x = minX + index / depth;
+                int z = minZ + index % depth;
 
-                for (int z = minZ; z <= maxZ; z++)
+                if (checkedColumns >= MaxColumnsPerScan)
                 {
-                    if (++checkedColumns > MaxColumnsPerScan)
-                    {
-                        // Next thought starts on the next column rather than here, so a
-                        // big plot gets covered over several passes.
-                        scanCursorX = minX + (x - minX + 1) % width;
-                        return best;
-                    }
+                    // Next thought starts on this square, not past it.
+                    scanCursorX = x;
+                    scanCursorZ = z;
+                    return Finish(best, checkedColumns, totalColumns);
+                }
 
-                    // Skip most of a distant column before touching the world at all.
-                    double dx = x + 0.5 - entity.Pos.X;
-                    double dz = z + 0.5 - entity.Pos.Z;
-                    double flat = dx * dx + dz * dz;
-                    if (flat >= bestDist) continue;
+                checkedColumns++;
 
-                    probe.Set(x, 0, z);
-                    int top = ba.GetTerrainMapheightAt(probe);
+                // Skip most of a distant column before touching the world at all.
+                double dx = x + 0.5 - entity.Pos.X;
+                double dz = z + 0.5 - entity.Pos.Z;
+                double flat = dx * dx + dz * dz;
+                if (flat >= bestDist) continue;
 
-                    // Zero means the map chunk is not loaded, not that the ground is at
-                    // bedrock. Searching a window around it would quietly scan the
-                    // underworld and find nothing, which reads exactly like an empty plot.
-                    if (top <= 0) continue;
+                // **Per column, and walked to the ground that is actually there.**
+                //
+                // Two mistakes have been made at this line. The first was reading
+                // GetTerrainMapheightAt raw: that is the worldgen surface, and the
+                // engine's own docs say it is not updated after a block is placed or
+                // removed. When it came back low the whole search window went
+                // underground, which is how a field full of farmers ended up
+                // hammering at y=2 and failing to path to bedrock a thousand times a
+                // minute.
+                //
+                // The second was fixing that by anchoring the whole box on Plot.Y.
+                // Plot.Y is the ground under the plot's **centre column only**, and
+                // siting allows the ground to rise and fall by FlatnessTolerance
+                // across a plot, on a sample of roughly every fourth column at that.
+                // A single flat anchor with a window of two or three either side
+                // therefore stops looking at the high end of any sloped field. The
+                // crops up there are never reaped, the trees up there are never
+                // felled, and the plot reads as empty while it is full of work.
+                //
+                // So: hint per column from the map, sanity-check that hint against
+                // the floor the plot was actually sited on, then walk to real ground.
+                int hint = ba.GetTerrainMapheightAt(probe.Set(x, 0, z));
 
-                    for (int y = top + VerticalSearch; y >= top - VerticalSearch; y--)
-                    {
-                        var pos = new BlockPos(x, y, z, 0);
-                        if (IsSkipped(pos)) continue;
+                if (Plot != null && Plot.Y > 1
+                    && (hint <= 1 || Math.Abs(hint - Plot.Y) > PlotHeightSanity))
+                {
+                    // A map height that cannot be reconciled with the floor this plot
+                    // was sited on is a read from an unloaded or stale chunk, not a
+                    // cliff in the middle of a field.
+                    hint = Plot.Y;
+                }
 
-                        Block block = ba.GetBlock(pos);
-                        if (block == null || block.Id == 0) continue;
-                        if (!IsTarget(block, pos)) continue;
+                if (hint <= 1) continue;
 
-                        double d = entity.Pos.SquareDistanceTo(pos.ToVec3d().Add(0.5, 0, 0.5));
-                        if (d >= bestDist) continue;
+                int top = Ground.InColumn(ba, probe, x, z, hint, GroundProbeSlack);
 
-                        bestDist = d;
-                        best = pos;
-                        break;
-                    }
+                // Minus one means no ground within reach of the hint, which is what
+                // an unloaded chunk looks like. Not a reason to scan the underworld.
+                if (top <= 1) continue;
+
+                for (int y = top + VerticalSearch; y >= top - VerticalSearch; y--)
+                {
+                    var pos = new BlockPos(x, y, z, 0);
+                    if (IsSkipped(pos)) continue;
+
+                    Block block = ba.GetBlock(pos);
+                    if (block == null || block.Id == 0) continue;
+                    if (!IsTarget(block, pos)) continue;
+
+                    double d = entity.Pos.SquareDistanceTo(pos.ToVec3d().Add(0.5, 0, 0.5));
+                    if (d >= bestDist) continue;
+
+                    bestDist = d;
+                    best = pos;
+                    break;
                 }
             }
 
             // The whole box fitted in the budget, so start fresh next time.
             scanCursorX = minX;
-            return best;
+            scanCursorZ = minZ;
+            return Finish(best, checkedColumns, totalColumns);
+        }
+
+        /// <summary>
+        /// Books a scan's columns and decides whether finding nothing counts as having
+        /// looked. Every exit from FindWork's own scan goes through here so the two
+        /// cannot drift.
+        ///
+        /// A subclass that replaces FindWork wholesale, as the mine and the quarry do,
+        /// never calls this, and that is correct rather than merely tolerated: those two
+        /// look at one working rather than sweeping a box, so a null from them really
+        /// does mean there is nothing to do. scanTruncated is cleared before every call
+        /// to FindWork, so they strike normally.
+        /// </summary>
+        private BlockPos Finish(BlockPos best, int checkedColumns, int totalColumns)
+        {
+            if (best != null)
+            {
+                columnsSinceFind = 0;
+                scanTruncated = false;
+                return best;
+            }
+
+            columnsSinceFind += checkedColumns;
+
+            // A box with no columns in it is not an unfinished sweep. There was nothing
+            // to look at, which is a real answer and should strike like one, or a job
+            // whose box has collapsed never reports anything at all.
+            if (totalColumns <= 0 || columnsSinceFind >= totalColumns)
+            {
+                // Every column of the box has now had a look across these passes and
+                // none of them held anything. That is a real answer, so let it strike.
+                columnsSinceFind = 0;
+                scanTruncated = false;
+            }
+            else
+            {
+                scanTruncated = true;
+            }
+
+            return null;
         }
 
         // --- skipping targets that did not work out ----------------------------------
@@ -705,6 +848,42 @@ namespace FoundriesFrontiers
         /// which is slower to decide and invisible to play.
         /// </summary>
         private const int MaxColumnsPerScan = 400;
+
+        /// <summary>
+        /// How far a column's worldgen height may sit from the plot's recorded floor
+        /// before it is treated as a bad read rather than as terrain.
+        ///
+        /// Comfortably more than FlatnessTolerance plus anything a digger cuts, and
+        /// comfortably less than the distance to bedrock, which is the number that
+        /// matters: this exists to throw out zeroes and stale reads, not to flatten a
+        /// slope the plot legitimately sits on.
+        ///
+        /// Deliberately the same number as the walk's reach. A hint accepted as plausible
+        /// but further away than the walk can travel fails silently: the walk gives up,
+        /// the column is skipped, and nothing anywhere says so. Tying them together means
+        /// every hint this accepts is a hint the walk can actually reach.
+        /// </summary>
+        private const int PlotHeightSanity = GroundProbeSlack;
+
+        /// <summary>
+        /// How far outside its plot this job may look, in blocks.
+        ///
+        /// Zero, and nothing currently overrides it. It is a property rather than a
+        /// constant because the judgement it encodes is per job: a job that breaks or
+        /// places a block must stay inside its plot, and a job that only picks something
+        /// loose off the ground could argue for a block or two of reach. No job in the
+        /// mod is in the second category today.
+        /// </summary>
+        protected virtual int PlotSearchSlack => 0;
+
+        /// <summary>
+        /// How far the per-column ground walk may travel from its hint.
+        ///
+        /// It normally settles in one or two block reads. This is the ceiling for the
+        /// case where it does not, and it is deliberately small: this runs for every
+        /// column of a scan, on the server tick.
+        /// </summary>
+        private const int GroundProbeSlack = 12;
 
         /// <summary>How far a plotless job looks around itself for something to do.</summary>
         protected virtual int ForageRadius => 14;

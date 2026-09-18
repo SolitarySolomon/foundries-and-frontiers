@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using Newtonsoft.Json;
+using Newtonsoft.Json.Linq;
 using Vintagestory.API.Common;
 
 namespace FoundriesFrontiers
@@ -83,19 +84,44 @@ namespace FoundriesFrontiers
 
             try
             {
-                var loaded = JsonConvert.DeserializeObject<Dictionary<string, Personality>>(asset.ToText());
+                // Parsed loosely first, then typed one at a time.
+                //
+                // The file carries a "// note" key explaining what the fields mean, and
+                // Newtonsoft tried to convert that note's string value into a Personality
+                // and threw. The catch below then swallowed it and EVERY personality was
+                // lost, so nobody was bold, nobody was timid, and no villager ever used a
+                // toned line. It had been failing silently since Phase A.
+                var raw = JsonConvert.DeserializeObject<Dictionary<string, JToken>>(asset.ToText());
+                var loaded = new Dictionary<string, Personality>();
+
+                foreach (var kv in raw)
+                {
+                    // Comment keys are documentation. Skipping them by name is what lets a
+                    // config file explain itself without breaking itself.
+                    if (kv.Key.StartsWith("//")) continue;
+                    if (kv.Value == null || kv.Value.Type != JTokenType.Object) continue;
+
+                    Personality one = kv.Value.ToObject<Personality>();
+                    if (one != null) loaded[kv.Key] = one;
+                }
                 foreach (var kv in loaded)
                 {
-                    // Comment keys. JSON has no comments, so the config uses "//" keys
-                    // and they must not become personalities somebody can be born with.
-                    if (kv.Key.StartsWith("//")) continue;
-
                     kv.Value.Name = string.IsNullOrEmpty(kv.Value.Name) ? kv.Key : kv.Value.Name;
                     byCode[kv.Key] = kv.Value;
                     codes.Add(kv.Key);
                     totalWeight += Math.Max(0, kv.Value.Weight);
                 }
-                api.Logger.Notification("[F&F] Loaded {0} personalities: {1}", codes.Count, string.Join(", ", codes));
+                if (codes.Count == 0)
+                {
+                    // A file that parses to nothing is not a success. This read as one
+                    // for the whole of Phase B and C while every villager in the world
+                    // quietly fell back to the same hardcoded default.
+                    api.Logger.Warning("[F&F] personalities.json parsed but held no personalities.");
+                }
+                else
+                {
+                    api.Logger.Notification("[F&F] Loaded {0} personalities: {1}", codes.Count, string.Join(", ", codes));
+                }
             }
             catch (Exception e)
             {
@@ -111,6 +137,14 @@ namespace FoundriesFrontiers
         }
 
         public IReadOnlyList<string> Codes => codes;
+
+        /// <summary>
+        /// Whether anything actually loaded. Roll falls back to a hardcoded default when
+        /// nothing did, which is the right thing for a villager being born and the wrong
+        /// thing to stamp onto a villager who already has one: it would make a broken
+        /// config file permanent rather than fixable by correcting the file.
+        /// </summary>
+        public bool HasAny => codes.Count > 0;
 
         /// <summary>Picks a personality by weight.</summary>
         public string Roll(Random rand)

@@ -181,8 +181,10 @@ namespace FoundriesFrontiers
             int tx = (int)(entity.Pos.X + dx * runTo);
             int tz = (int)(entity.Pos.Z + dz * runTo);
 
-            var probe = new BlockPos(tx, 0, tz, 0);
-            int y = entity.World.BlockAccessor.GetTerrainMapheightAt(probe);
+            // Real ground, not the worldgen map: see the note in the wander task. Being
+            // told to flee to a spot three blocks inside a hillside the village cut is
+            // not fleeing.
+            int y = Ground.StandableIn(entity.World.BlockAccessor, tx, tz);
             if (y <= 0)
             {
                 // Nowhere to run that way. Head for the village centre instead, which is
@@ -193,7 +195,7 @@ namespace FoundriesFrontiers
             }
             else
             {
-                fleeTarget = new BlockPos(tx, y + 1, tz, 0);
+                fleeTarget = new BlockPos(tx, y, tz, 0);
             }
 
             Villager.OrderGoto(fleeTarget, MoveSpeeds.Run);

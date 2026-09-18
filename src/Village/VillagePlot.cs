@@ -163,6 +163,25 @@ namespace FoundriesFrontiers
 
         [JsonIgnore] public BlockPos Centre => new BlockPos(CentreX, Y, CentreZ, 0);
 
+        /// <summary>
+        /// Game day after which this plot is worth looking at again, or negative if it
+        /// never went quiet.
+        ///
+        /// A worker who sweeps a whole plot and finds nothing to do gives it up, which is
+        /// right: the day clock only retires a plot with nobody on it. What was wrong was
+        /// that the claim then handed the same plot straight back, because the claim picks
+        /// the plot of that kind with the fewest workers and the one just released had the
+        /// fewest. That is a villager standing in an empty field, striking out, giving it
+        /// up, re-claiming it and doing it again, forever, producing nothing and filling
+        /// the log. A quiet stamp is what breaks the ring.
+        ///
+        /// Quiet is not abandoned. Crops grow back and trees grow up, so this expires.
+        /// </summary>
+        [JsonProperty] public double QuietUntilTotalDays = -1;
+
+        /// <summary>Whether a worker should still be steered away from here.</summary>
+        public bool IsQuiet(double totalDays) => QuietUntilTotalDays > totalDays;
+
         [JsonIgnore] public bool IsWorkable => State == EnumPlotState.Planned || State == EnumPlotState.Active;
 
         [JsonIgnore] public bool HasRoom => IsWorkable && WorkerIds.Count < WorkerCap;

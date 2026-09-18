@@ -382,8 +382,14 @@ namespace FoundriesFrontiers
             /// <summary>Give up on a job site after this long and pick another.</summary>
             [JsonProperty] public float GiveUpAfterSec = 120f;
 
-            /// <summary>How far a job may look outside its plot for a target. Zero means never.</summary>
-            [JsonProperty] public int SearchSlackBlocks = 2;
+            /// <summary>
+            /// How many game days a plot that swept up empty is passed over for.
+            ///
+            /// Long enough that a worker does not walk straight back into the field they
+            /// just gave up on, short enough that a woodlot growing back or a field
+            /// ripening is picked up again without anyone intervening.
+            /// </summary>
+            [JsonProperty] public float PlotQuietDays = 1.5f;
 
             /// <summary>Replant this fraction of what gets felled, when the village has seed.</summary>
             [JsonProperty] public float ReplantChance = 1f;

@@ -181,10 +181,13 @@ namespace FoundriesFrontiers
             double toX = (here.X + village.CentreX) / 2;
             double toZ = (here.Z + village.CentreZ) / 2;
 
-            var probe = new BlockPos((int)toX, 0, (int)toZ, 0);
-            int y = entity.World.BlockAccessor.GetTerrainMapheightAt(probe);
+            // Real ground rather than the worldgen map. This is the recovery path for a
+            // villager who could not path home in one hop, so handing it a y that has
+            // been wrong since the first terrace was cut makes the recovery fail in
+            // exactly the case it exists for.
+            int y = Ground.StandableIn(entity.World.BlockAccessor, (int)toX, (int)toZ);
 
-            return y > 0 ? new BlockPos((int)toX, y + 1, (int)toZ, 0) : village.Centre;
+            return y > 0 ? new BlockPos((int)toX, y, (int)toZ, 0) : village.Centre;
         }
 
         private Village Home

@@ -116,11 +116,14 @@ namespace FoundriesFrontiers
                 int x = cx + entity.World.Rand.Next(-radius, radius + 1);
                 int z = cz + entity.World.Rand.Next(-radius, radius + 1);
 
-                var probe = new BlockPos(x, 0, z, 0);
-                int y = entity.World.BlockAccessor.GetTerrainMapheightAt(probe);
+                // Not the raw worldgen height. That map is written once when the world
+                // is made and never updated after a block moves, so in a village that
+                // has terraced a slope or raised a wall it names a spot that is now
+                // either buried or in mid-air, and the walk fails before it starts.
+                int y = Ground.StandableIn(entity.World.BlockAccessor, x, z);
                 if (y <= 0) continue;
 
-                var target = new BlockPos(x, y + 1, z, 0);
+                var target = new BlockPos(x, y, z, 0);
 
                 // Do not set off for somewhere already standing in. Picking the spot you
                 // are on reads as a villager twitching rather than strolling.

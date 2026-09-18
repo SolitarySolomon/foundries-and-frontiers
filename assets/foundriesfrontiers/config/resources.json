@@ -96,11 +96,11 @@
         "tier": 1
       },
       {
-        "code": "game:cheese-cheddar",
+        "code": "game:cheese-cheddar-4slice",
         "tier": 2
       },
       {
-        "code": "game:bread-spelt",
+        "code": "game:bread-spelt-perfect",
         "tier": 4,
         "primary": true
       }
@@ -267,12 +267,12 @@
         "primary": true
       },
       {
-        "code": "game:burnedbrick",
+        "code": "game:burnedbrick-red",
         "tier": 3,
         "primary": true
       },
       {
-        "code": "game:refractorybrick",
+        "code": "game:refractorybrick-fired-tier1",
         "tier": 4
       }
     ],
@@ -341,7 +341,7 @@
     },
     "forms": [
       {
-        "code": "game:nugget-copper",
+        "code": "game:nugget-nativecopper",
         "tier": 0,
         "primary": true
       },
@@ -419,7 +419,7 @@
         "primary": true
       },
       {
-        "code": "game:leather-normal",
+        "code": "game:leather-normal-plain",
         "tier": 3
       }
     ],

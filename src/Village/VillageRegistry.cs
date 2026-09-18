@@ -540,9 +540,11 @@ namespace FoundriesFrontiers
 
         private void AddOutlineBlock(List<BlockPos> into, int x, int z)
         {
-            var probe = new BlockPos(x, 0, z, 0);
-            int y = sapi.World.BlockAccessor.GetTerrainMapheightAt(probe);
-            into.Add(new BlockPos(x, y, z, 0));
+            // Real ground, so the outline is drawn on the village as it is rather than
+            // on the shape of the hill before anybody terraced it.
+            int y = Ground.StandableIn(sapi.World.BlockAccessor, x, z);
+            if (y <= 0) y = sapi.World.BlockAccessor.GetTerrainMapheightAt(new BlockPos(x, 0, z, 0)) + 1;
+            into.Add(new BlockPos(x, y - 1, z, 0));
         }
 
         // --- the day clock ---------------------------------------------------------

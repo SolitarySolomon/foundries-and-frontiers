@@ -1,0 +1,187 @@
+using System;
+using Vintagestory.API.Common;
+using Vintagestory.API.MathTools;
+
+namespace FoundriesFrontiers
+{
+    /// <summary>
+    /// Finding the ground in a column, in the one place, because every job needs it and
+    /// every job used to do it differently.
+    ///
+    /// The engine's worldgen height map is not an answer. It is a starting guess. It is
+    /// written once at world generation and, in the engine's own words, "not updated
+    /// after placing/removing blocks", so the moment a digger cuts a terrace or a builder
+    /// raises a wall, every job reading that map is looking at ground that is no longer
+    /// there. It also comes back as zero for a chunk the server has not loaded, which is
+    /// not bedrock but reads exactly like it.
+    ///
+    /// **The answer is the ground block's own Y, not the space above it.** The two engine
+    /// accessors differ by precisely that one: `GetTerrainMapheightAt` hands back the map
+    /// raw and `GetTerrainGenSurfacePosY` returns the same number plus one. Both
+    /// decompiled. Getting it backwards shifts every plot and every building up a block
+    /// and nothing anywhere reports it.
+    /// </summary>
+    public static class Ground
+    {
+        /// <summary>
+        /// Whether a block is the ground rather than what is lying on top of it.
+        ///
+        /// Tall grass, flowers, snow layers, crops and saplings are cover. A villager
+        /// works from the soil, not from the dandelion standing on it.
+        /// </summary>
+        public static bool IsStandable(Block b)
+        {
+            if (b == null || b.Id == 0) return false;
+            if (b.IsLiquid()) return false;
+
+            // Anything a player could place a block straight through is cover, and the
+            // engine already keeps that judgement on the block itself.
+            if (b.Replaceable >= 6000) return false;
+
+            return b.BlockMaterial != EnumBlockMaterial.Plant
+                && b.BlockMaterial != EnumBlockMaterial.Leaves
+                && b.BlockMaterial != EnumBlockMaterial.Snow;
+        }
+
+        /// <summary>
+        /// Whether a block is terrain: the ground itself, not something standing on it
+        /// and not something anybody built.
+        ///
+        /// This is the stricter of the two tests and it exists because of a real bug. A
+        /// tree trunk is Wood, it is not liquid, it is not replaceable and it is not a
+        /// plant, so it passes IsStandable, so a search that climbed while the block
+        /// above was "standable" walked straight up the trunk and called the top of a
+        /// birch the ground. Every tree in the woodlot then sat below the search window
+        /// and the lumberjack reported an empty plot. The same climb walked up village
+        /// walls, fence posts and haybales.
+        ///
+        /// Terrain is what worldgen and a digger both lay down, which is exactly the set
+        /// a climb from the worldgen height map should be allowed to follow.
+        /// </summary>
+        public static bool IsTerrain(Block b)
+        {
+            if (!IsStandable(b)) return false;
+
+            switch (b.BlockMaterial)
+            {
+                case EnumBlockMaterial.Soil:   // includes farmland
+                case EnumBlockMaterial.Gravel:
+                case EnumBlockMaterial.Sand:
+                case EnumBlockMaterial.Stone:
+                case EnumBlockMaterial.Ore:
+                case EnumBlockMaterial.Mantle:
+                case EnumBlockMaterial.Ice:
+                    return true;
+                default:
+                    return false;
+            }
+        }
+
+        /// <summary>
+        /// The surface of one column, walked from a hint, bounded.
+        ///
+        /// Bounded matters. This runs once per column inside a scan that covers hundreds
+        /// of columns on a server tick, so it cannot be a walk from the sky to bedrock.
+        /// From a hint that is roughly right it settles in one or two reads: standing on
+        /// ground it climbs while the ground continues, standing in air it drops until it
+        /// finds some.
+        ///
+        /// Returns -1 when there is no ground within <paramref name="slack"/> of the hint,
+        /// which is the honest answer for an unloaded chunk and means "do not guess",
+        /// not "the ground is at zero".
+        /// </summary>
+        public static int InColumn(IBlockAccessor ba, BlockPos probe, int x, int z, int hint, int slack)
+        {
+            if (ba == null || probe == null) return -1;
+            if (slack < 1) slack = 1;
+
+            int ceiling = ba.MapSizeY - 2;
+            if (ceiling < 1) return -1;
+
+            int start = GameMath.Clamp(hint, 1, ceiling);
+
+            probe.Set(x, start, z);
+            bool onGround = IsStandable(ba.GetBlock(probe));
+
+            if (onGround)
+            {
+                // Climb while the *terrain* keeps going, not while anything solid does.
+                // The worldgen map does not know about vegetation or about anything a
+                // village has built, so the hint under a tree lands on the soil and a
+                // climb that accepted any solid block would follow the trunk to the
+                // canopy: the lumberjack's window then sat above every tree in the
+                // woodlot and the plot read as empty. Soil piled on soil is followed,
+                // trunks, walls, fences and crates stop the climb dead.
+                //
+                // The drop below deliberately keeps the looser test. Coming down, the
+                // first thing that holds weight is the answer, whatever it is made of.
+                int y = start;
+                while (y < ceiling && y - start < slack)
+                {
+                    probe.Set(x, y + 1, z);
+                    if (!IsTerrain(ba.GetBlock(probe))) break;
+                    y++;
+                }
+                return y;
+            }
+
+            // In air, or in a crop, or over a hole a digger cut. Drop until something
+            // holds weight.
+            for (int y = start - 1; y >= 1 && start - y <= slack; y--)
+            {
+                probe.Set(x, y, z);
+                if (IsStandable(ba.GetBlock(probe))) return y;
+            }
+
+            return -1;
+        }
+
+        /// <summary>
+        /// How far above the ground to look for room for a person before giving up.
+        /// </summary>
+        private const int HeadroomSearch = 12;
+
+        /// <summary>
+        /// Somewhere a person could actually stand in this column, or -1.
+        ///
+        /// Not simply the ground plus one. The ground under a village is still the
+        /// original soil, because a building is placed on top of the world rather than
+        /// carved into it, so ground plus one inside a house is the floorboard and a
+        /// villager sent there walks into it until the stuck check gives up. This climbs
+        /// off whatever is sitting on the ground and returns the first place with two
+        /// clear blocks, which is the floor of the room rather than the floor itself.
+        ///
+        /// Walk targets want this. A pathfinder will accept a solid target because the
+        /// goal square is traversable by definition, which means a bad answer here does
+        /// not fail loudly: it produces a villager standing in a wall.
+        /// </summary>
+        public static int StandableIn(IBlockAccessor ba, int x, int z, int slack = 24)
+        {
+            if (ba == null) return -1;
+
+            var probe = new BlockPos(x, 0, z, 0);
+            int hint = ba.GetTerrainMapheightAt(probe);
+            if (hint <= 0) hint = ba.MapSizeY / 2;
+
+            int ground = InColumn(ba, probe, x, z, hint, slack);
+            if (ground < 0) return -1;
+
+            int ceiling = ba.MapSizeY - 2;
+
+            for (int y = ground + 1; y <= ceiling && y - ground <= HeadroomSearch; y++)
+            {
+                probe.Set(x, y, z);
+                if (IsStandable(ba.GetBlock(probe))) continue;
+
+                // A person is taller than one block, and half of the ways a walk fails
+                // are a head in a ceiling rather than feet in a floor.
+                probe.Set(x, y + 1, z);
+                if (IsStandable(ba.GetBlock(probe))) continue;
+
+                return y;
+            }
+
+            return -1;
+        }
+    }
+}
