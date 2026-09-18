@@ -169,11 +169,29 @@ locks before and after each command. Use it for every git call; plain `git` will
 
 ## State of play
 
-Version **0.13.0**. Phases A and B are done. Phase C's machinery is done, and 0.12.1 is
+Version **0.13.2**. Phases A and B are done. Phase C's machinery is done, and 0.12.1 is
 the audit that went looking for the parts of it that only looked done. Five defects, listed
 in `docs/BUILD_ORDER.md` under *Bug hunt, 0.12.1*. The one worth remembering: **building
 only ever added blocks and never removed any**, so a house sited on a meadow was built
 through the grass and a house with a sapling in it was built around the tree.
+
+0.13.2 is the first build that fixes the reasons a village looked broken in play rather
+than on paper: `personalities.json` had never parsed at all because of a `"// note"` key,
+six item codes in `resources.json` resolved to nothing, and the work scan read the worldgen
+height map raw, which put farmers at y=2. Two of the fixes were themselves wrong and were
+caught by review before shipping, which is the argument for the review rule in one line.
+
+**`src/Core/Ground.cs` is now the only place that answers "where is the ground".** Anything
+that needs a y in a column goes through it. `InColumn` walks from a hint, climbing only
+through *terrain* so it does not follow a tree trunk to the canopy, and `StandableIn` then
+finds somewhere with room for a person, which inside a building is the room and not the
+floorboard. Do not add a fourth way of doing this.
+
+**Still owed to Corey, decided but not built:** a seed economy so farmers plant what the
+village actually has seed for, one crop per field, and irrigation. Vanilla farmland takes
+its moisture from fresh water within Chebyshev distance 4 **on the farmland's own Y**, as
+`clamp(1 - dist/4, 0, 1)`, so anything four blocks out contributes exactly nothing. Rain
+tops it up when sky-exposed. Below 0.1 moisture a crop stops advancing; it does not die.
 
 **C5 terracing is genuinely not built**, and it is not a schematic problem. The digger cuts
 Terrace *plots*, which is Phase B work and a different thing from cutting the footprint of
