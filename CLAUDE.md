@@ -169,7 +169,7 @@ locks before and after each command. Use it for every git call; plain `git` will
 
 ## State of play
 
-Version **0.13.2**. Phases A and B are done. Phase C's machinery is done, and 0.12.1 is
+Version **0.14.0**. Phases A and B are done. Phase C's machinery is done, and 0.12.1 is
 the audit that went looking for the parts of it that only looked done. Five defects, listed
 in `docs/BUILD_ORDER.md` under *Bug hunt, 0.12.1*. The one worth remembering: **building
 only ever added blocks and never removed any**, so a house sited on a meadow was built
@@ -187,11 +187,43 @@ through *terrain* so it does not follow a tree trunk to the canopy, and `Standab
 finds somewhere with room for a person, which inside a building is the room and not the
 floorboard. Do not add a fourth way of doing this.
 
-**Still owed to Corey, decided but not built:** a seed economy so farmers plant what the
-village actually has seed for, one crop per field, and irrigation. Vanilla farmland takes
-its moisture from fresh water within Chebyshev distance 4 **on the farmland's own Y**, as
-`clamp(1 - dist/4, 0, 1)`, so anything four blocks out contributes exactly nothing. Rain
-tops it up when sky-exposed. Below 0.1 moisture a crop stops advancing; it does not die.
+0.14.0 is the farm and materials pass: the oak/granite remap, a real seed store, one crop
+per field, dead crops, and wells. Three review rounds found twenty-two defects in it, six
+of them in the fixes for the earlier ones, which is the argument for the review rule.
+
+**Blueprint materials are a contract with whoever builds the schematics.** Every one is
+hand-built in **oak and granite**, and `src/Build/MaterialRemap.cs` swaps those for the
+village's own wood and rock at placement through the engine's `CodeWithVariant`. Vanilla
+does the same for stone: `rocktypeRemapGroups` in `assets/survival/worldgen/structures.json`
+is a plain `"cobblestone-granite": "cobblestone-{rock}"` table. Never hardcode a species
+into a blueprint and never mix two in one file.
+
+**Farm numbers, all read from the game rather than typed:** farmland moisture comes from
+fresh water within Chebyshev 4 **on the farmland's own Y**, as `clamp(1 - dist/4, 0, 1)`,
+so four blocks out is exactly zero; below 0.1 a crop stops advancing but does **not** die.
+What kills a crop is 48 accumulated hours outside its own `ColdDamageBelow` /
+`HeatDamageAbove`, after which the tile becomes a `deadcrop` block holding the crop it was.
+Tier 0 farmland starts all three nutrients at 5, which is why an absolute "below 20 means
+exhausted" test marks every fresh field as starving.
+
+**Two engine traps found the hard way in this pass, both worth keeping:**
+`BlockEntityDeadCrop.GetDrops` appends a seed cloned off the crop's drop table **unscaled
+by the drop multiplier**, so the usual take-the-drops-then-break-at-zero trick mints seed
+out of nothing; dead crops are cleared with `SetBlock`. And `GetClimateAt` with
+`ForSuppliedDate_TemperatureOnly` does **not** return null for an unloaded map region the
+way every other mode does: it substitutes a hardcoded 4 degrees and skips the seasonal
+handler, so a whole year of samples comes back as exactly 4.0 and reads like a measurement.
+Ask `WorldGenValues` first; null from that is the engine saying it cannot see the ground.
+
+**A flag that says a job is done is set after the job, never before.** Two were written the
+other way round in this pass alone, and both produced the same shape of bug: a village
+permanently marked as having a seed kit it never got, and a field marked watered with no
+water in it.
+
+**Corey's outstanding jobs:** export the tier 0 blueprints with `/we export` into
+`VintagestoryData/WorldEdit/`; Claude picks them up from there. The bench needs redoing for
+the shifted tiers (tier 0 is the half-built ruin camp, every other description moves up one)
+before more building.
 
 **C5 terracing is genuinely not built**, and it is not a schematic problem. The digger cuts
 Terrace *plots*, which is Phase B work and a different thing from cutting the footprint of
