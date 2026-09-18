@@ -164,6 +164,28 @@ namespace FoundriesFrontiers
         [JsonIgnore] public BlockPos Centre => new BlockPos(CentreX, Y, CentreZ, 0);
 
         /// <summary>
+        /// The one crop this field grows, as a seed code, or null before it has been
+        /// decided.
+        ///
+        /// A field is one crop. Picking per square meant every field came up a patchwork
+        /// of six different plants, which looks like a garden centre rather than
+        /// agriculture, and made the whole field ripen at six different times so a
+        /// farmer never had a run of work in one place.
+        ///
+        /// It is not forever. It is re-chosen when the ground this crop feeds on runs
+        /// low, which is the game's own nutrient system deciding a rotation rather than
+        /// a timer.
+        /// </summary>
+        [JsonProperty] public string CropCode;
+
+        /// <summary>
+        /// Whether this field has had its wells dug. Its own flag rather than looking for
+        /// water, because a field whose wells a player filled in should not silently have
+        /// them dug again every day.
+        /// </summary>
+        [JsonProperty] public bool Irrigated;
+
+        /// <summary>
         /// Game day after which this plot is worth looking at again, or negative if it
         /// never went quiet.
         ///

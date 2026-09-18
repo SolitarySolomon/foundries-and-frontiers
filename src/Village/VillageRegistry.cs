@@ -172,6 +172,7 @@ namespace FoundriesFrontiers
             PlaceMarker(village);
             PlaceStorehouse(village);
             ScanFacilities(village);
+            EnsureFoundingSeed(village);
 
             sapi.Logger.Notification("[F&F] Founded {0} at {1}", village, centre);
             return village;
@@ -598,6 +599,12 @@ namespace FoundriesFrontiers
                     caughtUp++;
 
                     RepairMarkers(v);
+
+                    // Also here, not only at founding, so a village that predates the
+                    // seed store gets its kit rather than standing in a field it can
+                    // never plant. It is a no-op every day after the first.
+                    EnsureFoundingSeed(v);
+
                     AssignBeds(v);
                     AgePlots(v);
                     StockToolRack(v);
@@ -707,6 +714,7 @@ namespace FoundriesFrontiers
         {
             if (v == null) return;
             RepairMarkers(v);
+            EnsureFoundingSeed(v);
             AgePlots(v);
             StockToolRack(v);
             ConsiderBuilding(v);
@@ -991,6 +999,76 @@ namespace FoundriesFrontiers
         /// metre in the air. Rather than refuse, this walks up to find the first spot
         /// that will take a block and settles it onto the ground beneath.
         /// </summary>
+        /// <summary>
+        /// What this village builds out of, surveyed once and then remembered.
+        ///
+        /// Lazy rather than done at founding, because a village can be founded into a
+        /// chunk that is not loaded yet and a survey of unloaded ground answers "air"
+        /// with great confidence. Asking the first time a building actually goes up
+        /// means the ground is loaded by definition: somebody is standing on it.
+        ///
+        /// Both answers are kept even when they come back as the authored defaults, so a
+        /// village founded on granite does not re-survey every single build.
+        /// </summary>
+        /// <summary>
+        /// When a village whose survey came back empty may try again. In memory rather
+        /// than on the village, because it is a rate limit rather than a fact about the
+        /// place, and a reload is a perfectly good reason to look again.
+        /// </summary>
+        private readonly Dictionary<long, double> surveyRetryDay = new Dictionary<long, double>();
+
+        /// <summary>How many times a village's survey has come back empty.</summary>
+        private readonly Dictionary<long, int> surveyRetryAttempt = new Dictionary<long, int>();
+
+        /// <summary>A twentieth of a game day. Long enough not to be a loop, short enough
+        /// that a chunk finishing loading is picked up inside one building.</summary>
+        private const double SurveySoonDays = 0.05;
+
+        public void EnsureMaterials(Village village)
+        {
+            if (village == null) return;
+            if (village.WoodType != null && village.RockType != null) return;
+
+            IBlockAccessor ba = sapi.World.BlockAccessor;
+            BlockPos centre = village.Centre;
+            int radius = village.ClaimRadius;
+
+            // **Not more than once a day.**
+            //
+            // This is called from the block-placing tick, which runs every three seconds
+            // while a village is building, and the survey seeds its sampler from the
+            // village centre so it looks at the same two hundred and twenty columns every
+            // time. A village on a treeless claim would therefore repeat an identical,
+            // identically failing ten thousand block reads twenty times a minute, for the
+            // life of the save, silently. Coming back later is right. Coming back in
+            // three seconds to the same answer is not.
+            double now = sapi.World.Calendar.TotalDays;
+            if (surveyRetryDay.TryGetValue(village.Id, out double notBefore) && now < notBefore) return;
+
+            // Short the first few times, long after that. A survey usually fails because
+            // part of the claim is not loaded yet, which fixes itself in seconds, and
+            // waiting a whole game day for that means a house goes up entirely in the
+            // authored oak and granite and stays that way. A survey that keeps failing is
+            // a treeless claim, and asking that one again quickly is pure waste.
+            surveyRetryAttempt.TryGetValue(village.Id, out int tries);
+            surveyRetryAttempt[village.Id] = tries + 1;
+            surveyRetryDay[village.Id] = now + (tries < 5 ? SurveySoonDays : 1);
+
+            // A survey that saw nothing answers null, and null means come back later, not
+            // oak. Recording a guess here would freeze it for the life of the village,
+            // and the log line below would report it as a measurement.
+            village.WoodType ??= MaterialRemap.SurveyWood(ba, centre, radius);
+            village.RockType ??= MaterialRemap.SurveyRock(ba, centre, radius);
+
+            if (village.WoodType == null || village.RockType == null) return;
+
+            surveyRetryDay.Remove(village.Id);
+            surveyRetryAttempt.Remove(village.Id);
+
+            sapi.Logger.Notification(
+                "[F&F] {0} builds in {1} and {2}.", village.Name, village.WoodType, village.RockType);
+        }
+
         public BlockPos PlaceMarker(Village village)
         {
             if (village == null) return null;

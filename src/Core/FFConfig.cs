@@ -391,6 +391,37 @@ namespace FoundriesFrontiers
             /// </summary>
             [JsonProperty] public float PlotQuietDays = 1.5f;
 
+            /// <summary>
+            /// Move a field on to another crop when the nutrient this one eats falls
+            /// below this, out of 100. The game's own N, P and K, read off the ground.
+            /// </summary>
+            [JsonProperty] public float RotateBelowNutrient = 20f;
+
+            /// <summary>
+            /// Whether a village digs wells in its fields. Off means fields are rain-fed,
+            /// which in a dry climate means they mostly do not grow.
+            /// </summary>
+            [JsonProperty] public bool IrrigateFields = true;
+
+            /// <summary>
+            /// How far from a field's centre its wells go, in blocks.
+            ///
+            /// Three is not a taste. The game's moisture falls off as 1 - distance / 4
+            /// using the larger of the two horizontal gaps, so four is already zero.
+            /// Three at the corners of a thirteen-square field puts every single square
+            /// within three of water. Raise it and the middle of the field dries out.
+            /// </summary>
+            [JsonProperty] public int FieldWellSpacing = 3;
+
+            /// <summary>How many kinds of seed a village is founded with.</summary>
+            [JsonProperty] public int FoundingSeedKinds = 3;
+
+            /// <summary>How many of each kind. Roughly a field's worth between them.</summary>
+            [JsonProperty] public int FoundingSeedEach = 40;
+
+            /// <summary>Most of any one seed a village will hold.</summary>
+            [JsonProperty] public int SeedStockCap = 2000;
+
             /// <summary>Replant this fraction of what gets felled, when the village has seed.</summary>
             [JsonProperty] public float ReplantChance = 1f;
 

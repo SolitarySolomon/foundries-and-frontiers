@@ -304,6 +304,11 @@ namespace FoundriesFrontiers
                 site.Total = Math.Max(1, layout.Count);
             }
 
+            // What this village builds out of. Asked here rather than at founding
+            // because here the ground is loaded by definition, somebody is standing on
+            // it, and a survey of unloaded ground confidently answers "air".
+            EnsureMaterials(village);
+
             IBlockAccessor ba = sapi.World.BlockAccessor;
             BlockPos origin = site.Origin;
             int placed = 0;
@@ -321,8 +326,15 @@ namespace FoundriesFrontiers
 
             while (site.Placed < layout.Count && placed < blocks)
             {
-                (BlockPos offset, Block block) = layout[site.Placed++];
-                if (block == null || block.Id == 0) continue;
+                (BlockPos offset, Block authored) = layout[site.Placed++];
+                if (authored == null || authored.Id == 0) continue;
+
+                // Every blueprint is hand-built in oak and granite. This is where those
+                // become the wood and the rock this village actually stands in, so one
+                // exported file is an oak house in an oak wood and a pine house in a
+                // pine one. A block with no local equivalent is left as authored, which
+                // is a blemish rather than a hole.
+                Block block = MaterialRemap.Localise(sapi.World, authored, village.WoodType, village.RockType);
 
                 var at = new BlockPos(origin.X + offset.X, origin.Y + offset.Y, origin.Z + offset.Z, 0);
                 if (!ba.IsValidPos(at)) continue;
@@ -456,6 +468,18 @@ namespace FoundriesFrontiers
             try
             {
                 BlockSchematic turned = plan.SchematicFor(sapi.World, site.Rotation);
+
+                // The fittings go through the schematic's own block code table, so the
+                // trim and the furniture only follow the walls into the local materials
+                // if that table is localised too. On a clone, because the turned
+                // schematic is cached on the plan and shared by every village.
+                if (!MaterialRemap.IsAuthored(village.WoodType, village.RockType))
+                {
+                    BlockSchematic local = turned.ClonePacked();
+                    local.BlockCodes = MaterialRemap.LocaliseCodes(
+                        sapi.World, turned.BlockCodes, village.WoodType, village.RockType);
+                    turned = local;
+                }
 
                 turned.PlaceDecors(sapi.World.BlockAccessor, site.Origin);
                 turned.PlaceEntitiesAndBlockEntities(

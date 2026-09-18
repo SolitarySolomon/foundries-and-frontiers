@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
 using Vintagestory.API.Common;
+using Vintagestory.API.MathTools;
+using Vintagestory.API.Server;
 using Vintagestory.GameContent;
 
 namespace FoundriesFrontiers
@@ -392,6 +394,154 @@ namespace FoundriesFrontiers
         // --- crops ------------------------------------------------------------------
 
         public bool CanSow => cropForSeed.Count > 0;
+
+        /// <summary>Every seed code that has a crop block behind it.</summary>
+        public IEnumerable<string> SeedCodes => cropForSeed.Keys;
+
+        /// <summary>The crop a seed code grows, or null.</summary>
+        public Block CropFor(string seedCode)
+        {
+            if (seedCode == null) return null;
+            return cropForSeed.TryGetValue(seedCode, out Block crop) ? crop : null;
+        }
+
+        /// <summary>The seed item behind a seed code, or null.</summary>
+        public Item SeedFor(string seedCode)
+        {
+            Item seed = null;
+            return Resolve(seedCode, ref seed) ? seed : null;
+        }
+
+        // --- what will actually live here --------------------------------------------
+
+        /// <summary>
+        /// Degrees of headroom a crop needs at each end of the year before the mod calls
+        /// it viable.
+        ///
+        /// Crops in this game do not die of thirst. Dry ground stops them growing and
+        /// leaves them standing. What kills them is two days' worth of temperature below
+        /// the crop's own ColdDamageBelow or above its HeatDamageAbove. There used to be
+        /// a second survival test next to this one that nothing called; one number and
+        /// one code path, so the founding kit and the re-sowing check cannot disagree
+        /// about what lives here.
+        /// </summary>
+        public const float SurvivalMargin = 2f;
+
+        /// <summary>
+        /// The coldest and warmest it gets here over a year, sampled month by month.
+        ///
+        /// Twelve reads once per village, not per tile per tick. Returns false if the
+        /// world will not answer, and the caller should then let the crop through rather
+        /// than refuse everything: a village that plants nothing is worse than a village
+        /// that plants something risky.
+        /// </summary>
+        public static bool TemperatureRange(ICoreServerAPI sapi, BlockPos pos, out float low, out float high)
+        {
+            low = 0;
+            high = 0;
+
+            if (sapi?.World?.BlockAccessor == null || pos == null) return false;
+
+            // **Refuse to answer for ground the server has not loaded.**
+            //
+            // ForSuppliedDate_TemperatureOnly does not return null for an unloaded map
+            // region the way every other mode does. It returns a hardcoded four degrees
+            // and skips the seasonal handler entirely, so twelve samples all come back as
+            // exactly 4.0 and look for all the world like a mild, stable climate. A
+            // village founded on that gets a seed kit chosen from an engine placeholder,
+            // and the rule in this project is that numbers come from the game rather than
+            // from anybody typing them, which an engine fallback constant is not.
+            // Asked through the engine rather than by working out which map region this
+            // is: every other climate mode returns null for an unloaded region, and only
+            // this one substitutes a constant, so a null from WorldGenValues is the
+            // engine itself saying it cannot see the ground here.
+            if (sapi.World.BlockAccessor.GetClimateAt(pos, EnumGetClimateMode.WorldGenValues) == null)
+            {
+                return false;
+            }
+
+            double year = sapi.World.Calendar.DaysPerYear;
+            float hoursPerDay = sapi.World.Calendar.HoursPerDay;
+            if (year <= 0 || hoursPerDay <= 0) return false;
+
+            double day0 = Math.Floor(sapi.World.Calendar.TotalDays);
+
+            // **Both ends of the day as well as both ends of the year.**
+            //
+            // The seasonal handler adds a time-of-day term worth up to nine degrees
+            // either side, coldest around the fourth hour. Sampling twelve months at the
+            // same hour therefore misses the coldest hour of the coldest night by most of
+            // that, and the cold that kills a crop happens at night. Two reads a month:
+            // the coldest hour and the warmest.
+            double coldHour = 4.0 / hoursPerDay;
+            double warmHour = 16.0 / hoursPerDay;
+
+            bool any = false;
+
+            for (int i = 0; i < 12; i++)
+            {
+                double month = day0 + year * i / 12.0;
+
+                for (int half = 0; half < 2; half++)
+                {
+                    ClimateCondition c = sapi.World.BlockAccessor.GetClimateAt(
+                        pos, EnumGetClimateMode.ForSuppliedDate_TemperatureOnly,
+                        month + (half == 0 ? coldHour : warmHour));
+
+                    if (c == null) continue;
+
+                    if (!any) { low = high = c.Temperature; any = true; continue; }
+
+                    if (c.Temperature < low) low = c.Temperature;
+                    if (c.Temperature > high) high = c.Temperature;
+                }
+            }
+
+            return any;
+        }
+
+        /// <summary>
+        /// The seed codes worth handing a village founded here, best first.
+        ///
+        /// Ordered by how much room the crop has at both ends of the year, so a village
+        /// on a margin gets the hardiest thing that grows there rather than whatever came
+        /// first out of the dictionary.
+        /// </summary>
+        public List<string> SeedsThatSurvive(ICoreServerAPI sapi, BlockPos pos, out bool measured, float margin = SurvivalMargin)
+        {
+            var ok = new List<string>();
+            measured = false;
+            if (sapi == null || pos == null) return ok;
+
+            measured = TemperatureRange(sapi, pos, out float low, out float high);
+
+            // Nothing measurable, so nothing to say. An empty list from an unmeasured
+            // spot means "ask again later", not "nothing grows here", and the caller has
+            // to be able to tell those apart or a village gets written off for standing
+            // in an unloaded chunk.
+            if (!measured) return ok;
+
+            var scored = new List<(string Code, float Room)>();
+
+            foreach (var kv in cropForSeed)
+            {
+                BlockCropProperties props = kv.Value?.CropProps;
+                if (props == null) continue;
+
+                // SurvivalMargin at both ends, the one number the whole mod judges
+                // survival by. A kit chosen to a finer tolerance than the re-sowing check
+                // would hand a village crops the same code would later call doomed.
+                float coldRoom = low - (props.ColdDamageBelow + margin);
+                float heatRoom = (props.HeatDamageAbove - margin) - high;
+                if (coldRoom <= 0 || heatRoom <= 0) continue;
+
+                scored.Add((kv.Key, Math.Min(coldRoom, heatRoom)));
+            }
+
+            scored.Sort((a, b) => b.Room.CompareTo(a.Room));
+            foreach (var one in scored) ok.Add(one.Code);
+            return ok;
+        }
 
         /// <summary>
         /// A seed the village would sow, and the crop it becomes.

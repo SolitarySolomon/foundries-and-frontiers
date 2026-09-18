@@ -31,6 +31,56 @@ namespace FoundriesFrontiers
         /// <summary>Calendar day the village was founded, for age and for the event log.</summary>
         [JsonProperty] public double FoundedTotalDays;
 
+        /// <summary>
+        /// The wood the trees round here are made of, and the rock underneath.
+        ///
+        /// Every blueprint is hand-built in oak and granite and these are what it gets
+        /// swapped to when it goes up, so a village in a pine forest on basalt builds
+        /// pine houses on basalt footings from the same file as one in an oak wood. Null
+        /// until somebody has looked; surveyed once and then kept, because a village
+        /// whose architecture changes every time a lumberjack fells a tree is not a
+        /// village with a style.
+        /// </summary>
+        [JsonProperty] public string WoodType;
+
+        /// <summary>See WoodType. Null until surveyed.</summary>
+        [JsonProperty] public string RockType;
+
+        /// <summary>
+        /// Seed the village holds, by seed code, and how many of each.
+        ///
+        /// A real store rather than a charge against the food pool. Sowing used to spend
+        /// half a unit of food and then plant whatever crop the dictionary handed back,
+        /// which is why farmers were seen planting things the village could not possibly
+        /// have had seed for. A village now plants what it has, gets seed back when it
+        /// reaps, and can run out.
+        ///
+        /// It is founded with a kit, and the kit is chosen from the crops that actually
+        /// survive where the village was put, or a village in the far north starves in a
+        /// field full of dead spelt.
+        /// </summary>
+        [JsonProperty] public Dictionary<string, int> SeedStock = new Dictionary<string, int>();
+
+        /// <summary>
+        /// Whether the founding kit has been handed over. Its own flag rather than
+        /// "is the store empty", because a village that has spent its kit has an empty
+        /// store and must not be given another one.
+        /// </summary>
+        [JsonProperty] public bool SeedKitGranted;
+
+        /// <summary>
+        /// The seed codes whose crops survive a year here, worked out once from the
+        /// crops' own temperature limits and the local climate. Empty until measured.
+        /// </summary>
+        [JsonProperty] public List<string> ViableSeeds = new List<string>();
+
+        /// <summary>
+        /// Whether ViableSeeds is an answer rather than an absence. An empty measured
+        /// list means nothing grows here, which is a real result and must not be mistaken
+        /// for "nobody has looked".
+        /// </summary>
+        [JsonProperty] public bool ViableSeedsMeasured;
+
         [JsonProperty] public int CentreX;
         [JsonProperty] public int CentreY;
         [JsonProperty] public int CentreZ;

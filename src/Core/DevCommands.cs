@@ -847,6 +847,22 @@ namespace FoundriesFrontiers
             return TextCommandResult.Success(sb.ToString().TrimEnd());
         }
 
+        /// <summary>The seed store, or why there isn't one.</summary>
+        private static string DescribeSeed(Village v)
+        {
+            if (!v.SeedKitGranted) return "(not yet granted)";
+            if (v.SeedStock == null || v.SeedStock.Count == 0) return "none left";
+
+            var bits = new List<string>();
+            foreach (var kv in v.SeedStock)
+            {
+                string name = kv.Key.StartsWith("seeds-") ? kv.Key.Substring("seeds-".Length) : kv.Key;
+                bits.Add(kv.Value + "x " + name);
+            }
+            bits.Sort();
+            return string.Join(", ", bits);
+        }
+
         private static TextCommandResult OnVillageInfo(ICoreServerAPI sapi, TextCommandCallingArgs args)
         {
             var reg = Registry(sapi);
@@ -861,12 +877,17 @@ namespace FoundriesFrontiers
                 if (player?.Entity == null) return TextCommandResult.Error("Give an id, or stand in a village.");
                 v = reg.VillageAt(player.Entity.Pos.AsBlockPos) ?? reg.Nearest(player.Entity.Pos.AsBlockPos, 200);
                 if (v == null) return TextCommandResult.Error("No village within 200 blocks. /ff village list");
+
             }
 
             double age = sapi.World.Calendar.TotalDays - v.FoundedTotalDays;
             var sb = new System.Text.StringBuilder();
             sb.AppendLine("--- " + v.Name + " (#" + v.Id + ") ---");
             sb.AppendLine("Culture    " + v.CultureCode);
+            sb.AppendLine("Builds in  " + (v.WoodType ?? "(not surveyed)") + " and "
+                          + (v.RockType ?? "(not surveyed)")
+                          + "   [blueprints are authored in " + MaterialRemap.AuthoredWood
+                          + " and " + MaterialRemap.AuthoredRock + "]");
             sb.AppendLine("Tier       " + v.Tier);
             sb.AppendLine("Founded    day " + (int)v.FoundedTotalDays + " (" + (int)age + " days ago)");
             sb.AppendLine("Centre     " + v.Centre);
@@ -881,6 +902,7 @@ namespace FoundriesFrontiers
                           + reg.LoadedMembers(v.Id).Count + " loaded");
 
             sb.AppendLine(VillageRegistry.DescribeFacilities(v));
+            sb.AppendLine("Seed       " + DescribeSeed(v));
             sb.AppendLine("Day        " + (int)v.LastSimulatedDay + ", " + v.DaysAtCurrentTier + " day(s) at this tier");
             sb.AppendLine();
             sb.AppendLine(v.Ledger.Describe());

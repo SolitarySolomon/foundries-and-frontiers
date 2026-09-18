@@ -134,6 +134,12 @@ namespace FoundriesFrontiers
             };
 
             village.Plots.Add(plot);
+
+            // A field with no water in it grows nothing in a dry season, and a village
+            // that starves next to a full green field is the least readable failure this
+            // mod could produce. Dug now, while the ground is still bare.
+            Irrigate(village, plot);
+
             RefreshShownPlots(village.Id);
             return plot;
         }
@@ -392,6 +398,13 @@ namespace FoundriesFrontiers
                 if (now - p.LastWorkedTotalDays < idle) continue;
 
                 p.State = EnumPlotState.Exhausted;
+            }
+
+            // Fields that predate the wells, and fields whose siting could not reach the
+            // ground at the time. Once each; Irrigate carries its own flag.
+            foreach (VillagePlot p in village.Plots)
+            {
+                if (p.Kind == EnumPlotKind.Field && !p.Irrigated && p.IsWorkable) Irrigate(village, p);
             }
 
             // Reconcile the roster: an entity that no longer exists is not a worker.

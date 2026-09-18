@@ -975,6 +975,13 @@ namespace FoundriesFrontiers
         /// exactly what a player would have got. Anything that will not fit in their hands
         /// is left where it fell rather than deleted.
         /// </summary>
+        /// <summary>
+        /// A chance to take some of a drop before it goes to the pools, answering how
+        /// many were taken. Zero by default: most jobs want the whole thing valued and
+        /// carried home.
+        /// </summary>
+        protected virtual int ClaimFromDrop(ItemStack drop) => 0;
+
         protected int BreakAndCarry(BlockPos pos)
         {
             IBlockAccessor ba = entity.World.BlockAccessor;
@@ -995,6 +1002,15 @@ namespace FoundriesFrontiers
             foreach (ItemStack drop in drops)
             {
                 if (drop == null) continue;
+
+                // A job may want part of a drop for something other than the pools. The
+                // farmer takes the seed out of a reaped crop this way, so how much seed a
+                // harvest returns is the crop's own drop table rather than a number
+                // somebody picked.
+                int claimed = ClaimFromDrop(drop);
+                if (claimed >= drop.StackSize) { taken += claimed; continue; }
+                if (claimed > 0) drop.StackSize -= claimed;
+
                 int got = Harvest(drop);
                 taken += got;
 

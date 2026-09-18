@@ -78,6 +78,12 @@ namespace FoundriesFrontiers
         public override void StartServerSide(ICoreServerAPI sapi)
         {
             base.StartServerSide(sapi);
+
+            // Block ids belong to one world and the remap's lookup table does not, so it
+            // starts every server empty. Without this a player who leaves to the menu and
+            // loads a different world gets the first world's blocks built into the
+            // second one's houses.
+            MaterialRemap.Reset();
             this.sapi = sapi;
 
             Log("Foundries & Frontiers {0} starting (game {1})",

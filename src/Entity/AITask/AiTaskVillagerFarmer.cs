@@ -46,8 +46,9 @@ namespace FoundriesFrontiers
         {
             if (block == null || block.Id == 0) return false;
 
+            if (IsDeadCrop(block)) return true;
             if (WorldCatalogue.IsRipeCrop(entity.World, block, pos)) return true;
-            if (NeedsRelaying(block)) return true;
+            if (NeedsRelaying(block, pos)) return true;
             if (NeedsTilling(block, pos)) return true;
             if (NeedsSowing(block, pos)) return true;
 
@@ -59,8 +60,9 @@ namespace FoundriesFrontiers
             Block block = entity.World.BlockAccessor.GetBlock(pos);
             if (block == null || block.Id == 0) return false;
 
+            if (IsDeadCrop(block)) return ClearDead(pos);
             if (WorldCatalogue.IsRipeCrop(entity.World, block, pos)) return Reap(pos);
-            if (NeedsRelaying(block)) return Relay(pos, block);
+            if (NeedsRelaying(block, pos)) return Relay(pos, block);
             if (NeedsTilling(block, pos)) return Till(pos);
             if (NeedsSowing(block, pos)) return Sow(pos);
 
@@ -71,11 +73,90 @@ namespace FoundriesFrontiers
 
         private bool Reap(BlockPos pos)
         {
-            int taken = BreakAndCarry(pos);
+            BreakAndCarry(pos);
 
-            // A field that is reaped and never sown is a field that empties. The next
-            // pass over the plot will find bare farmland and put something in it.
-            return taken > 0;
+            // **Did the crop come up, not was it worth anything.**
+            //
+            // This used to answer "was any of it valued", which is nearly always the same
+            // thing and occasionally not: a crop whose only drop is seed pays nothing into
+            // the pools, because seed is deliberately excluded from the food table and
+            // goes to the seed store instead, and at the seed cap it goes nowhere at all.
+            // The square was still reaped. Answering false there tells the task the work
+            // did not happen, so the plot is never credited and the farmer skips a square
+            // they have just cleared.
+            //
+            // A field that is reaped and never sown is a field that empties. The next pass
+            // over the plot will find bare farmland and put something in it.
+            Block now = entity.World.BlockAccessor.GetBlock(pos);
+            return now == null || now.Id == 0 || !WorldCatalogue.IsRipeCrop(entity.World, now, pos);
+        }
+
+        // --- dead crops --------------------------------------------------------------
+
+        /// <summary>
+        /// A crop the weather killed.
+        ///
+        /// Crops in this game do not die of thirst. Dry ground stops them growing and
+        /// leaves them standing. What kills them is two days' worth of temperature below
+        /// the crop's own ColdDamageBelow or above its HeatDamageAbove, at which point
+        /// the tile becomes a deadcrop block holding the crop it used to be.
+        ///
+        /// Nothing in the mod knew that block existed, so a farmer walked past a field of
+        /// blackened stalks forever and the field never recovered. Clearing one is a
+        /// first-class job, ahead of reaping, because until it is cleared that square
+        /// produces nothing and cannot be sown.
+        /// </summary>
+        private static bool IsDeadCrop(Block block)
+        {
+            return block?.Code != null && block.FirstCodePart() == "deadcrop";
+        }
+
+        private bool ClearDead(BlockPos pos)
+        {
+            IBlockAccessor ba = entity.World.BlockAccessor;
+
+            // **Not through BreakAndCarry.** That takes the drops once and then breaks the
+            // block with a drop multiplier of zero so the engine does not spawn a second
+            // set, which is right for every block in this mod except this one.
+            //
+            // BlockEntityDeadCrop.GetDrops asks the crop it used to be for its drops, and
+            // if none of them is a seed it appends one straight off the crop's own drop
+            // table, cloned, **unscaled by the multiplier**. At multiplier zero the first
+            // call yields nothing so the fallback always fires, which means breaking a
+            // dead crop spawns a seed on the ground however hard you tell it not to. Take
+            // the drops once, bank them, and clear the block ourselves.
+            Block block = ba.GetBlock(pos);
+            if (block == null || block.Id == 0) return false;
+
+            ItemStack[] drops = block.GetDrops(entity.World, pos, null) ?? Array.Empty<ItemStack>();
+
+            // Clear before banking, the same order BreakAndCarry uses. Setting a block in
+            // an unloaded chunk is a silent no-op, and doing it the other way round would
+            // pay the village for a dead crop still standing, which the farmer would come
+            // back and be paid for again.
+            ba.SetBlock(0, pos);
+            ba.TriggerNeighbourBlockUpdate(pos);
+
+            Block now = ba.GetBlock(pos);
+            if (now != null && now.Id != 0 && IsDeadCrop(now)) return false;
+
+            foreach (ItemStack drop in drops)
+            {
+                if (drop == null) continue;
+
+                int claimed = ClaimFromDrop(drop);
+                if (claimed >= drop.StackSize) continue;
+                if (claimed > 0) drop.StackSize -= claimed;
+
+                int got = Harvest(drop);
+                if (got >= drop.StackSize) continue;
+
+                ItemStack rest = drop.Clone();
+                rest.StackSize = drop.StackSize - got;
+                entity.World.SpawnItemEntity(rest, pos.ToVec3d().Add(0.5, 0.5, 0.5));
+            }
+
+            return true;
         }
 
         // --- relaying ----------------------------------------------------------------
@@ -85,12 +166,20 @@ namespace FoundriesFrontiers
         /// a hamlet lays very poor ground, and the same field is rich by the time the
         /// place is a town.
         /// </summary>
-        private bool NeedsRelaying(Block block)
+        private bool NeedsRelaying(Block block, BlockPos pos)
         {
             if (block is not BlockFarmland) return false;
 
             Village village = Home;
             if (village == null) return false;
+
+            // Not under water. Older saves have four tiles of farmland one level below
+            // each of a field's wells, left there by a tilling bug that is now fixed, and
+            // without this the village pays to upgrade the soil of all four at every tier
+            // step forever. Nothing can grow on them and nothing ever will, so they are
+            // not worth two earth apiece.
+            Block over = entity.World.BlockAccessor.GetBlock(pos.UpCopy());
+            if (over != null && over.IsLiquid()) return false;
 
             int have = WorldCatalogue.GradeOfFarmland(block);
             int want = WorldCatalogue.GradeForTier(village.Tier);
@@ -156,6 +245,16 @@ namespace FoundriesFrontiers
             if (Catalogue?.FarmlandFor(Home?.Tier ?? 0) == null) return false;
 
             Block above = entity.World.BlockAccessor.GetBlock(pos.UpCopy());
+
+            // **Not under water.** A field's own irrigation wells are water sitting at
+            // ground level, and soil counts as replaceable by water, so without this the
+            // farmer digs down beside each well and tills the block under it. That tile
+            // is then farmland one level below the field, which reads its moisture on its
+            // own level where there is no water, cannot be sown because there is water
+            // over it, and still costs the village earth every time the soil grade goes
+            // up. Four of them per field, forever.
+            if (above != null && above.IsLiquid()) return false;
+
             return above == null || above.Id == 0 || above.IsReplacableBy(block);
         }
 
@@ -193,7 +292,7 @@ namespace FoundriesFrontiers
 
         // --- sowing ------------------------------------------------------------------
 
-        /// <summary>Empty farmland, and a village with food to spare for seed.</summary>
+        /// <summary>Empty farmland, and a village that actually holds seed for it.</summary>
         private bool NeedsSowing(Block block, BlockPos pos)
         {
             if (block is not BlockFarmland) return false;
@@ -201,10 +300,159 @@ namespace FoundriesFrontiers
 
             Village village = Home;
             if (village == null) return false;
-            if (village.Ledger.Get(EnumVillageResource.Food) < SeedCost) return false;
 
-            return entity.World.BlockAccessor.GetBlockEntity(pos) is BlockEntityFarmland farm
-                && farm.CanPlant();
+            if (entity.World.BlockAccessor.GetBlockEntity(pos) is not BlockEntityFarmland farm) return false;
+            if (!farm.CanPlant()) return false;
+
+            return PeekSeedForField(village, farm) != null;
+        }
+
+        /// <summary>
+        /// Which seed goes in this field.
+        ///
+        /// **One field, one crop.** The plot remembers its crop and every square gets the
+        /// same thing, so the spelt is all in one place and the cabbage is all in
+        /// another. Choosing per square, which is what this used to do, produced a
+        /// patchwork that ripened at six different times and never gave a farmer a run of
+        /// work anywhere.
+        ///
+        /// **Reading this does not change it.** It used to, and it was called from
+        /// NeedsSowing, which the scan calls once per square, so a hundred and sixty-nine
+        /// reads a pass rewrote the field's crop a hundred and sixty-nine times and the
+        /// field ended up growing whatever the last square scanned happened to say. The
+        /// choice is committed in one place now, by the farmer who is actually about to
+        /// put a seed in the ground.
+        /// </summary>
+        private string PeekSeedForField(Village village, BlockEntityFarmland farm)
+        {
+            VillagePlot plot = Plot;
+            if (plot == null) return null;
+
+            string chosen = plot.CropCode;
+
+            if (chosen != null
+                && Registry.SeedCount(village, chosen) > 0
+                && Registry.SeedSurvivesHere(village, chosen)
+                && !Exhausted(chosen, farm))
+            {
+                return chosen;
+            }
+
+            // Either the field has never been sown, the ground is spent, the climate kills
+            // this crop, or the village has run out of it. Work out what it would be
+            // instead, without writing it down.
+            return Choose(village, farm);
+        }
+
+        /// <summary>Peek, then write down what was chosen. Only the sowing itself calls this.</summary>
+        private string CommitSeedForField(Village village, BlockEntityFarmland farm)
+        {
+            string want = PeekSeedForField(village, farm);
+            if (want != null && Plot != null) Plot.CropCode = want;
+            return want;
+        }
+
+        /// <summary>
+        /// Whether the ground has run out of what this crop eats.
+        ///
+        /// **Relative, not absolute.** This used to ask whether the nutrient was below a
+        /// flat twenty, which sounds reasonable until you look at what fresh ground
+        /// actually holds: tier 0 lays "verylow" farmland, and the game starts all three
+        /// of its nutrients at five. Every crop was therefore permanently starving on
+        /// every new field, so the field's crop was thrown away and re-picked on every
+        /// single square, and a village's first field came up in stripes.
+        ///
+        /// What actually means "move on" is that this nutrient is the depleted one:
+        /// low in absolute terms **and** meaningfully worse than what else is in the
+        /// ground. On fresh soil all three are equal, so nothing is exhausted and the
+        /// field grows one crop, which is the whole point.
+        /// </summary>
+        private bool Exhausted(string seedCode, BlockEntityFarmland farm)
+        {
+            Block crop = Catalogue?.CropFor(seedCode);
+            if (crop?.CropProps == null) return false;
+
+            float[] n = farm?.Nutrients;
+            if (n == null || n.Length < 3) return false;
+
+            int want = (int)crop.CropProps.RequiredNutrient;
+            if (want < 0 || want >= 3) return false;
+
+            float threshold = FFConfig.Current.Work.RotateBelowNutrient;
+            if (n[want] >= threshold) return false;
+
+            float bestOther = 0;
+            for (int i = 0; i < 3; i++)
+            {
+                if (i == want) continue;
+                if (n[i] > bestOther) bestOther = n[i];
+            }
+
+            // Only worth moving on if there is somewhere better to move to.
+            return bestOther - n[want] >= threshold / 2f;
+        }
+
+        /// <summary>
+        /// The crop for a field about to be sown for the first time, or re-sown after the
+        /// ground gave out.
+        ///
+        /// Rotation is a tier gate, not a switch. A hamlet plants whatever it has most
+        /// of; a settlement that has been farming a while picks the crop that eats the
+        /// nutrient the ground still has spare. Gating it means the village is seen to
+        /// get better at farming rather than being born knowing how.
+        ///
+        /// Either way it can only choose something the village holds seed for **and**
+        /// something that survives the winters here. The first stops a farmer planting a
+        /// crop nobody in the village has ever owned a seed of. The second stops the
+        /// other loop: clear the frozen crop, plant the same thing, watch it freeze.
+        /// </summary>
+        private string Choose(Village village, BlockEntityFarmland farm)
+        {
+            if (village?.SeedStock == null || village.SeedStock.Count == 0) return null;
+
+            bool rotates = village.Tier >= FFConfig.Current.Work.RotateCropsFromTier;
+
+            if (rotates && farm?.Nutrients != null && farm.Nutrients.Length >= 3)
+            {
+                float[] n = farm.Nutrients;
+                int best = 0;
+                for (int i = 1; i < 3; i++) if (n[i] > n[best]) best = i;
+                var spare = (EnumSoilNutrient)best;
+
+                string match = null;
+                int matchCount = 0;
+
+                foreach (var kv in village.SeedStock)
+                {
+                    if (kv.Value <= 0) continue;
+                    if (!Registry.SeedSurvivesHere(village, kv.Key)) continue;
+
+                    Block crop = Catalogue?.CropFor(kv.Key);
+                    if (crop?.CropProps?.RequiredNutrient != spare) continue;
+                    if (kv.Value <= matchCount) continue;
+
+                    match = kv.Key;
+                    matchCount = kv.Value;
+                }
+
+                if (match != null) return match;
+            }
+
+            // Nothing in the store eats what this ground has spare, or the village has
+            // not learned to rotate yet. Plant whatever there is most of that will live.
+            string fallback = null;
+            int fallbackCount = 0;
+
+            foreach (var kv in village.SeedStock)
+            {
+                if (kv.Value <= fallbackCount) continue;
+                if (!Registry.SeedSurvivesHere(village, kv.Key)) continue;
+
+                fallback = kv.Key;
+                fallbackCount = kv.Value;
+            }
+
+            return fallback;
         }
 
         private bool Sow(BlockPos pos)
@@ -214,27 +462,19 @@ namespace FoundriesFrontiers
 
             if (entity.World.BlockAccessor.GetBlockEntity(pos) is not BlockEntityFarmland farm) return false;
 
-            // Rotation is a tier gate, not a switch. A hamlet scatters whatever seed it
-            // has; a settlement that has been farming for a while sows against the
-            // ground's own nitrogen, phosphorus and potassium, so a field that has been
-            // growing cabbage until its nitrogen is gone gets something that eats
-            // phosphorus next and the nitrogen recovers underneath it.
-            //
-            // Gating it on tier means the village visibly gets better at farming rather
-            // than being born knowing how, which is the same shape as every other rung on
-            // the ladder.
-            bool rotates = village.Tier >= FFConfig.Current.Work.RotateCropsFromTier;
+            string seedCode = CommitSeedForField(village, farm);
+            if (seedCode == null) return false;
 
-            bool picked = rotates
-                ? Catalogue.PickSeedFor(farm.Nutrients, entity.World.Rand, out Item seed, out Block crop)
-                : Catalogue.PickSeed(entity.World.Rand, out seed, out crop);
+            Item seed = Catalogue?.SeedFor(seedCode);
+            Block crop = Catalogue?.CropFor(seedCode);
+            if (seed == null || crop == null) return false;
 
-            if (!picked) return false;
-
-            // Seed comes out of the village's own food, which is what makes sowing a real
-            // decision rather than free growth. A village down to its last meal cannot
-            // plant its way out, and that is the pressure the design wants.
-            if (!Registry.Spend(village, EnumVillageResource.Food, SeedCost)) return false;
+            // Seed comes out of the village's own store, one per square. That is what
+            // makes sowing a real decision rather than free growth: a village that has
+            // eaten its seed corn cannot plant its way out, and that is the pressure the
+            // design wants. It also means a farmer can only ever plant something the
+            // village has actually got, which is the bug this replaced.
+            if (!Registry.TakeSeed(village, seedCode)) return false;
 
             var slot = new DummySlot(new ItemStack(seed));
             var selection = new BlockSelection
@@ -258,19 +498,29 @@ namespace FoundriesFrontiers
             if (!planted)
             {
                 // Give the seed back rather than charging for nothing. Silently eating a
-                // village's food on a failed action is the kind of leak nobody notices
-                // until the food pool is inexplicably empty. A refund, not a deposit:
-                // nobody carried this home, and the measured flow must never be told
-                // otherwise.
-                Registry.Unspend(village, EnumVillageResource.Food, SeedCost);
+                // village's seed on a failed action is the kind of leak nobody notices
+                // until the field is inexplicably bare.
+                Registry.AddSeed(village, seedCode, 1);
                 return false;
             }
 
             return true;
         }
 
-        /// <summary>Food value spent on the seed for one square.</summary>
-        private static float SeedCost => 0.5f;
+        /// <summary>
+        /// Seed out of a harvest goes to the seed store, not to the food pool.
+        ///
+        /// How much comes back is the crop's own drop table, which is the difference
+        /// between a village that farms sustainably and one that does not: a good harvest
+        /// replaces the seed that planted it and leaves some over, a poor one does not,
+        /// and neither outcome is a number anybody typed here.
+        /// </summary>
+        protected override int ClaimFromDrop(ItemStack drop)
+        {
+            Village village = Home;
+            if (village == null) return 0;
+            return Registry.HarvestSeed(village, drop);
+        }
 
         public override string DebugLabel() => base.DebugLabel();
     }
