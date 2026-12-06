@@ -86,7 +86,8 @@
       "cassava": 1,
       "cattailroot": 1,
       "papyrusroot": 1,
-      "tuleroot": 1
+      "tuleroot": 1,
+      "rawcheese": 3
     },
     "forms": [
       {
@@ -189,7 +190,8 @@
       "stonecrucible",
       "touchstone",
       "muddygravel",
-      "crock"
+      "crock",
+      "meteorite"
     ],
     "defaultWeight": 1,
     "weights": {
@@ -234,7 +236,7 @@
       "refractorybrick",
       "claybrick",
       "shingle",
-      "tile-clay",
+      "claytile",
       "daub",
       "bowl-",
       "crock",
@@ -248,7 +250,8 @@
       "clayworkitem",
       "clayform",
       "clayoven",
-      "claykiln"
+      "claykiln",
+      "roofing"
     ],
     "defaultWeight": 1,
     "weights": {
@@ -259,8 +262,8 @@
       "refractorybrick": 2,
       "claybrick": 1,
       "shingle": 0.25,
-      "tile-clay": 0.5,
-      "daub": 0.5,
+      "claytile": 0.5,
+      "daub": 0.25,
       "ceramic": 1,
       "bowl-": 0.5,
       "crock": 1,
@@ -299,14 +302,15 @@
       "metallamellae",
       "metalnailsandstrips",
       "solderbar",
-      "crystalizedore",
-      "metalchain"
+      "metalchain",
+      "stone-meteorite"
     ],
     "exclude": [
       "uranium",
       "ore-gem",
       "oreblock",
-      "orehandbook"
+      "orehandbook",
+      "crystalizedore"
     ],
     "defaultWeight": 1,
     "weights": {
@@ -347,7 +351,6 @@
       "ore-rich-chromite": 2.5,
       "ore-bountiful-chromite": 3.5,
       "metalbit": 0.1,
-      "crystalizedore": 1.5,
       "metalchain": 4,
       "metalscale": 2,
       "metallamellae": 2,
@@ -377,7 +380,8 @@
       "ingot-zinc": 4,
       "ingot-bismuth": 4,
       "ingot-titanium": 3,
-      "ingot-molybdochalkos": 2
+      "ingot-molybdochalkos": 2,
+      "stone-meteorite": 4
     },
     "forms": [
       {
@@ -422,7 +426,8 @@
       "papyrustops"
     ],
     "exclude": [
-      "clothesrack"
+      "clothesrack",
+      "pulp"
     ],
     "defaultWeight": 1,
     "weights": {
@@ -488,13 +493,14 @@
       "muskgrass",
       "seagrass",
       "sandwich",
-      "composter"
+      "composter",
+      "roofing"
     ],
     "excludeExact": [],
     "defaultWeight": 0.5,
     "weights": {
       "drygrass": 0.5,
-      "thatch": 1,
+      "thatch": 0.25,
       "sand": 0.5,
       "peat": 1,
       "peatpile": 0.25,
