@@ -366,7 +366,11 @@ namespace FoundriesFrontiers
             // loadAsset defaults to true and must stay that way. Passing false leaves
             // every asset unhydrated, so ToText returns "" and each schematic fails to
             // parse with no error text at all. That looked exactly like an empty folder.
-            List<IAsset> all = api.Assets.GetMany("worldgen/schematics", FoundriesFrontiersMod.ModId);
+            //
+            // The trailing slash matters: GetMany is an ordinal prefix match with no path
+            // boundary, so without it a folder called worldgen/schematics-old would be
+            // read as schematics too.
+            List<IAsset> all = api.Assets.GetMany("worldgen/schematics/", FoundriesFrontiersMod.ModId);
 
             // GetMany returns everything under the path, not just schematics, and the
             // folder has a README in it telling whoever builds these how to export one.
@@ -386,45 +390,65 @@ namespace FoundriesFrontiers
                 }
             }
 
+            // Every complaint gathered from here on is written out at the end, whichever
+            // way this goes. The empty-folder branch used to return before the warning
+            // loop, and an empty folder is how the mod ships, so a missing or unparsable
+            // buildcosts.json or buildings.json said nothing in the log at all.
+            var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
             if (assets.Count == 0)
             {
                 api.Logger.Notification(
                     "[F&F] No building schematics found. Villages will not build anything until "
                     + "some are exported into assets/foundriesfrontiers/worldgen/schematics/.");
-                return;
             }
-
-            var table = api.ModLoader.GetModSystem<ResourceTable>();
-
-            foreach (IAsset asset in assets)
+            else
             {
-                // Case insensitively, to match the filter above. Stripping ordinally left
-                // a file exported as Cottage.JSON carrying its extension in its code, so it
-                // missed its manifest entry and complained that it had none.
-                string code = asset.Name;
-                if (code.EndsWith(".json", StringComparison.OrdinalIgnoreCase))
+                var table = api.ModLoader.GetModSystem<ResourceTable>();
+
+                foreach (IAsset asset in assets)
                 {
-                    code = code.Substring(0, code.Length - 5);
+                    // Case insensitively, to match the filter above. Stripping ordinally left
+                    // a file exported as Cottage.JSON carrying its extension in its code, so it
+                    // missed its manifest entry and complained that it had none.
+                    string code = asset.Name;
+                    if (code.EndsWith(".json", StringComparison.OrdinalIgnoreCase))
+                    {
+                        code = code.Substring(0, code.Length - 5);
+                    }
+
+                    // asset.Name is the bare file name, so two schematics with the same name in
+                    // different subfolders would silently overwrite one another and a village
+                    // would build whichever won. Checked against every name seen, not every
+                    // plan loaded, so a broken first copy does not let a second one in.
+                    if (!seen.Add(code))
+                    {
+                        complaints.Add("There is more than one schematic called " + code
+                            + ". Only the first is used; rename the others.");
+                        continue;
+                    }
+
+                    BuildingPlan plan = LoadOne(api, asset, code, manifests, table);
+                    if (plan != null) plans[code] = plan;
                 }
 
-                // asset.Name is the bare file name, so two schematics with the same name in
-                // different subfolders would silently overwrite one another and a village
-                // would build whichever won.
-                if (plans.ContainsKey(code))
-                {
-                    complaints.Add("There is more than one schematic called " + code
-                        + ". Only the first is used; rename the others.");
-                    continue;
-                }
+                CheckCultures(api);
 
-                BuildingPlan plan = LoadOne(api, asset, code, manifests, table);
-                if (plan != null) plans[code] = plan;
+                api.Logger.Notification("[F&F] Loaded {0} building schematic(s).", plans.Count);
+                if (plans.Count > 0) api.Logger.Notification("[F&F] Block prices: {0}.", pricer.Report());
             }
 
-            CheckCultures(api);
-
-            api.Logger.Notification("[F&F] Loaded {0} building schematic(s).", plans.Count);
-            if (plans.Count > 0) api.Logger.Notification("[F&F] Block prices: {0}.", pricer.Report());
+            // The other half of "this schematic has no manifest entry": a manifest entry
+            // with no schematic, which is a typo in a code or a file that never got
+            // exported, and was never checked at all.
+            foreach (string code in manifests.Keys)
+            {
+                if (!seen.Contains(code))
+                {
+                    complaints.Add("config/buildings.json lists " + code
+                        + " but there is no schematic of that name in worldgen/schematics/.");
+                }
+            }
 
             foreach (string complaint in complaints) api.Logger.Warning("[F&F] {0}", complaint);
         }
