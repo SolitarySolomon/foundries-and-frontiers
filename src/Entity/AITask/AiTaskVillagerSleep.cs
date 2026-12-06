@@ -3,6 +3,7 @@ using Vintagestory.API.Common.Entities;
 using Vintagestory.API.Datastructures;
 using Vintagestory.API.MathTools;
 using Vintagestory.API.Server;
+using Vintagestory.API.Util;
 using Vintagestory.GameContent;
 
 namespace FoundriesFrontiers
@@ -22,6 +23,8 @@ namespace FoundriesFrontiers
     {
         private BlockPos bedPos;
         private bool mounted;
+        private bool shelteringByBed;
+        private SystemTemporalStability stability;
         private double gaveUpChasingAt;
         private double retryAt;
 
@@ -66,6 +69,7 @@ namespace FoundriesFrontiers
         protected override void OnStart()
         {
             mounted = false;
+            shelteringByBed = false;
             retryAt = 0;
             gaveUpChasingAt = entity.World.ElapsedMilliseconds / 1000.0 + WalkTimeoutSeconds;
 
@@ -78,33 +82,48 @@ namespace FoundriesFrontiers
             EnumDayPhase phase = Phase;
             if (phase != EnumDayPhase.Sleep && phase != EnumDayPhase.Shelter) return false;
 
-            // Still actually in it?
-            //
-            // Beds throw people out. A temporal storm unmounts a sleeper within a fifth
-            // of a second unless the server allows storm sleeping, and this task used to
-            // set a flag and believe it for the rest of the night, holding the slot while
-            // the villager stood beside the bed in the open.
+            // Still actually in it? Beds throw people out: a temporal storm, a broken
+            // bed. The flag is only a record of the last mount, so check the outcome.
             if (mounted && entity.MountedOn == null) mounted = false;
 
             if (mounted) return true;
 
-            double now2 = entity.World.ElapsedMilliseconds / 1000.0;
+            double now = entity.World.ElapsedMilliseconds / 1000.0;
 
             if (bedPos == null)
             {
                 // No bed to go to, or could not get to the one they had. End and wait a
                 // while before asking again, so the tether gets a turn.
-                standDownUntil = now2 + GaveUpStandDownSec;
+                standDownUntil = now + GaveUpStandDownSec;
                 return false;
             }
 
             double distSq = entity.Pos.XYZ.SquareDistanceTo(bedPos.ToVec3d().Add(0.5, 0, 0.5));
             float arrival = FFConfig.Current.Schedule.BedArrivalBlocks;
 
-            double now = entity.World.ElapsedMilliseconds / 1000.0;
-
             if (distSq <= arrival * arrival)
             {
+                // Got here, so the walk timeout is spent. Without this a villager tipped
+                // out of bed hours after arriving was a block from the bed and already
+                // past the deadline, and gave up on it as unreachable.
+                gaveUpChasingAt = now + WalkTimeoutSeconds;
+
+                // A storm the bed will not let anyone sleep through. The engine's bed
+                // unmounts its sleeper on its next 200 ms rest tick and teleports them
+                // to a free block beside it, so mounting here was a five-times-a-second
+                // mount, unmount and teleport loop for the whole storm, per villager.
+                // Detecting the unmount was never enough; the fix is not to get in.
+                // Stay by the bed instead, which is indoors, which is what sheltering
+                // asks for. When the storm passes the phase changes and this either
+                // ends (daytime) or gets into bed (night).
+                if (BedRefusesSleepers())
+                {
+                    Villager.CancelGoto();
+                    shelteringByBed = true;
+                    return true;
+                }
+                shelteringByBed = false;
+
                 if (TryGetIntoBed()) return true;
 
                 // Standing at the bed and cannot use it: somebody broke it, somebody else
@@ -187,10 +206,27 @@ namespace FoundriesFrontiers
             return mounted;
         }
 
+        /// <summary>
+        /// Whether the game's bed would throw a sleeper out right now.
+        ///
+        /// Exactly the test BlockEntityBed.RestPlayer makes in 1.22.7, decompiled rather
+        /// than inferred: storm sleeping off in the world config and any storm strength
+        /// at all. Deliberately not VillageSchedule.IsStorming, which also asks about
+        /// local stability, because what matters here is what the bed will do.
+        /// </summary>
+        private bool BedRefusesSleepers()
+        {
+            if (entity.World.Config.GetString("temporalStormSleeping", "0").ToInt() != 0) return false;
+
+            stability ??= entity.Api.ModLoader.GetModSystem<SystemTemporalStability>();
+            return stability != null && stability.StormStrength > 0f;
+        }
+
         protected override void OnStop(bool cancelled)
         {
             if (mounted) entity.TryUnmount();
             mounted = false;
+            shelteringByBed = false;
 
             // Deliberately does not cancel the walk. This task hands the actual walking
             // to ffgoto, and ffgoto outranks it, so being stopped is the normal way a
@@ -216,7 +252,7 @@ namespace FoundriesFrontiers
 
         public override string DebugLabel()
             => Phase == EnumDayPhase.Shelter
-                ? (mounted ? "sheltering in bed" : "sheltering")
+                ? (mounted ? "sheltering in bed" : shelteringByBed ? "sheltering by bed" : "sheltering")
                 : (mounted ? "asleep" : bedPos == null ? "no bed" : "going to bed");
     }
 }
