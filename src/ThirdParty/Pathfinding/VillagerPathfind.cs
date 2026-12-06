@@ -24,9 +24,9 @@ public class VillagerPathfind
 		villagerAStar = new VillagerAStarNew(cachingBlockAccessor, sapi.World);
 	}
 
-	public BlockPos GetStartPos(Vec3d startPos, Entity owner = null)
+	public BlockPos GetStartPos(Vec3d startPos)
 	{
-		return villagerAStar.GetStartPos(startPos, owner);
+		return villagerAStar.GetStartPos(startPos);
 	}
 
 	/// <param name="owner">Who will walk it. Passed per call because this instance is

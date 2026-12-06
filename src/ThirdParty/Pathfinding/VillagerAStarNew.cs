@@ -55,20 +55,17 @@ public class VillagerAStarNew
 	// reads, synchronously on the server tick. The callers retry (the tether every four
 	// seconds, bedtime the same), so one villager with no route paid that over and over.
 	//
-	// 1. A search that has not got any closer to the goal in this many expansions gives
-	//    up. A* only stops improving its closest approach while it floods round an
-	//    obstacle, and a flood this size without one step of progress is a flood with no
-	//    way through. Chosen, not measured: big enough to go the long way round a walled
-	//    compound to a gate on the far side, well short of the full depth.
-	public const int StallLimit = 6000;
-
-	// 2. The same start and goal refused within this long are refused again at once.
+	// (A "no closer in N expansions" bail was tried and removed after review: a goal
+	// inside a walled compound with its gate on the far side keeps the same distance the
+	// whole way round, and needs most of the depth to find the gate.)
+	//
+	// 1. The same start and goal refused within this long are refused again at once.
 	//    Nothing a retry four seconds later could change is likely to have changed, and
 	//    a villager stuck in place asks from the same cell every time. Short enough that
 	//    a door opened or a wall finished is noticed on the next try or the one after.
 	public const long RefusalMemoryMs = 20000;
 
-	// 3. A goal or start in an unloaded chunk is refused without searching. Unloaded
+	// 2. A goal or start in an unloaded chunk is refused without searching. Unloaded
 	//    chunks read as air through this accessor (decompiled: GetBlockId returns 0 with
 	//    no chunk), which can never be stood on, so no path can reach one anyway.
 
@@ -76,7 +73,6 @@ public class VillagerAStarNew
 
 	public const string StatRefusedCached = "path.search_refused_cached";
 	public const string StatUnloaded = "path.search_unloaded";
-	public const string StatStalled = "path.search_stalled";
 	public const string StatExhausted = "path.search_exhausted";
 
 	public const float stepHeight = 1.2f;
@@ -93,12 +89,15 @@ public class VillagerAStarNew
 
 	protected CollisionTester collTester;
 
-	// The probe the collision tests use. Wider than a seraph's 0.6 on purpose, which with
-	// the near-centre offset below is what stops paths slipping between fence posts, so
-	// only its height follows the walker. See ProbeFor.
-	protected Cuboidf entityCollBox = new Cuboidf(-0.4f, 0f, -0.4f, 0.4f, DefaultProbeHeight, 0.4f);
-
-	private const float DefaultProbeHeight = 1.8f;
+	// The probe the collision tests use. Fixed, not the walker's hitbox, on purpose:
+	// - wider than a seraph's 0.6, which with the near-centre offset below is what stops
+	//   paths slipping between fence posts;
+	// - 1.8 tall although the villager is 1.85, because the step-up test below lifts the
+	//   probe 0.2 above the step. At 1.8 its top just touches the block two above a full
+	//   step, which the strict collision test (alsoCheckTouch false) allows; at 1.85 it
+	//   overlaps, and every one-block step with two blocks of headroom, a raised doorway
+	//   included, became impassable. Tried and reverted after review.
+	protected Cuboidf entityCollBox = new Cuboidf(-0.4f, 0f, -0.4f, 0.4f, 1.8f, 0.4f);
 
 	protected double centerOffsetX = 0.5;
 
@@ -165,8 +164,6 @@ public class VillagerAStarNew
 			return null;
 		}
 
-		ProbeFor(owner);
-
 		// Refresh nearby villager positions for soft crowd-avoidance. Bounded radius around start.
 		RefreshOccupiedCells(start, owner);
 
@@ -183,10 +180,6 @@ public class VillagerAStarNew
 		openSet.Add(startNode);
 		openLookup[start] = startNode;
 
-		float closestH = startNode.hCost;
-		int sinceCloser = 0;
-		bool stalled = false;
-
 		int iterations = 0;
 		while (iterations++ < searchDepth && openSet.Count > 0)
 		{
@@ -197,18 +190,6 @@ public class VillagerAStarNew
 
 			if (current.BlockPos.Equals(end))
 				return current.RetracePath();
-
-			// Half a block, so wobbling along a contour does not count as progress.
-			if (current.hCost < closestH - 0.5f)
-			{
-				closestH = current.hCost;
-				sinceCloser = 0;
-			}
-			else if (++sinceCloser > StallLimit)
-			{
-				stalled = true;
-				break;
-			}
 
 			foreach (Cardinal cardinal in Cardinal.ALL)
 			{
@@ -222,6 +203,15 @@ public class VillagerAStarNew
 				// a cell already expanded. Re-expanding it was wasted work in exactly the
 				// searches that already cost the most.
 				if (closedSet.Contains(neighbour)) continue;
+
+				// Villager- or player-occupied cells cost extra so paths bend around them.
+				// Charged here, on the cell the node finally landed on, not inside
+				// traversable() where it would hit the cell before a step or a drop moved it.
+				// Never on the goal: that is where the walker is going, whoever stands there.
+				if (occupiedCells != null && !neighbour.BlockPos.Equals(end) && occupiedCells.Contains(neighbour.BlockPos))
+				{
+					extraCost += CrowdPathPenalty;
+				}
 
 				neighbour.SetGCostFromParent(current, extraCost);
 				neighbour.Init(end, isDoor(blockAccessor.GetBlock(neighbour.BlockPos)));
@@ -243,7 +233,7 @@ public class VillagerAStarNew
 			}
 		}
 
-		DevStats.Bump(stalled ? StatStalled : StatExhausted);
+		DevStats.Bump(StatExhausted);
 		Refuse(refusalKey, nowMs);
 		return null;
 	}
@@ -314,10 +304,9 @@ public class VillagerAStarNew
 		return result;
 	}
 
-	public BlockPos GetStartPos(Vec3d startPos, Vintagestory.API.Common.Entities.Entity owner = null)
+	public BlockPos GetStartPos(Vec3d startPos)
 	{
 		blockAccessor.Begin();
-		ProbeFor(owner);
 		BlockPos asBlockPos = startPos.AsBlockPos;
 		tmpVec.Set(startPos.X, startPos.Y, startPos.Z);
 		BlockPos result;
@@ -416,8 +405,6 @@ public class VillagerAStarNew
 			// reinforcement?. handles "no reinforcement mod loaded"; GetReinforcment?. handles "no entry for this pos".
 			if (forceTraversable && isDoor(nodeBlock) && reinforcement?.GetReinforcment(node.BlockPos)?.Locked == true) return false;
 
-			// Villager- or player-occupied cells cost extra so paths bend around them.
-			if (occupiedCells != null && occupiedCells.Contains(node.BlockPos)) extraCost += CrowdPathPenalty;
 
 			if (forceTraversable || !collTester.IsColliding(blockAccessor, entityCollBox, tmpVec, alsoCheckTouch: false))
 			{
@@ -551,16 +538,6 @@ public class VillagerAStarNew
 		return result;
 	}
 
-	// CHANGED FROM UPSTREAM: the two SetEntityCollisionBox overloads were never called, so
-	// the probe was always the hardcoded 1.8 tall box whatever the walker's hitboxSize.
-	// This is per call because the instance is shared. The probe is never shorter than
-	// the default, so a walker without a collision box changes nothing.
-	private void ProbeFor(Vintagestory.API.Common.Entities.Entity owner)
-	{
-		float height = DefaultProbeHeight;
-		Cuboidf box = owner?.CollisionBox;
-		if (box != null) height = Math.Max(DefaultProbeHeight, box.Y2 - box.Y1);
-
-		if (entityCollBox.Y2 != height) entityCollBox = new Cuboidf(-0.4f, 0f, -0.4f, 0.4f, height, 0.4f);
-	}
+	// CHANGED FROM UPSTREAM: the two SetEntityCollisionBox overloads are gone. They were
+	// never called, and the fixed probe above is deliberate; see its comment.
 }
