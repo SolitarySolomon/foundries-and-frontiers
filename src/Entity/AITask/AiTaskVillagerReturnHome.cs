@@ -49,6 +49,17 @@ namespace FoundriesFrontiers
 
         private const int StageAfterRefusals = 2;
 
+        /// <summary>
+        /// Longest stage to try next. Shortened past the last stage tried whenever one
+        /// fails, so the next try aims nearer rather than asking for the same refused
+        /// leg again from the same cell. Over a lake the furthest ground is often the far
+        /// shore, no more reachable than home.
+        /// </summary>
+        private double stageLimit = StageMaxBlocks;
+
+        /// <summary>How far out the stage in flight was, so a failure can shorten past it.</summary>
+        private double lastStageDist;
+
         /// <summary>Wait this long before asking for a path again after one fails.</summary>
         private const double RetryDelaySeconds = 4;
 
@@ -92,7 +103,15 @@ namespace FoundriesFrontiers
             Village village = Home;
             if (village == null) return false;
 
-            return !WithinTether(village, entity.Pos.AsBlockPos);
+            if (WithinTether(village, entity.Pos.AsBlockPos))
+            {
+                // Home by whatever means, a job's walk or a stroll as much as this task.
+                // Only resetting in this task's own OnTick left a villager who gave up and
+                // later got in some other way starting their next trip already staged.
+                directRefusals = 0;
+                return false;
+            }
+            return true;
         }
 
         protected override void OnStart()
@@ -107,6 +126,7 @@ namespace FoundriesFrontiers
             retryAt = 0;
 
             tries = 0;
+            stageLimit = StageMaxBlocks;
             OrderLeg(village);
 
             entity.Api.Logger.Notification(
@@ -163,11 +183,17 @@ namespace FoundriesFrontiers
                 {
                     directRefusals = Math.Min(StageAfterRefusals, directRefusals + 1);
                 }
-                else if (!aimedDirect && !failed)
+                else if (!aimedDirect && failed)
+                {
+                    // That stage was no more reachable than home. Aim nearer next time.
+                    stageLimit = lastStageDist - StageMinBlocks;
+                }
+                else if (!aimedDirect)
                 {
                     // A stage landed. From nearer in the direct journey may work now, so
-                    // allow it one more go before staging again.
+                    // allow it one more go before staging again, with full-length stages.
                     directRefusals = Math.Min(directRefusals, StageAfterRefusals - 1);
+                    stageLimit = StageMaxBlocks;
                 }
 
                 string previous = Villager.LastGotoResult;
@@ -243,8 +269,9 @@ namespace FoundriesFrontiers
             dx /= dist;
             dz /= dist;
 
-            for (double d = Math.Min(dist / 2, StageMaxBlocks); d >= StageMinBlocks; d -= StageMinBlocks)
+            for (double d = Math.Min(dist / 2, stageLimit); d >= StageMinBlocks; d -= StageMinBlocks)
             {
+                lastStageDist = d;
                 int x = (int)Math.Floor(here.X + dx * d);
                 int z = (int)Math.Floor(here.Z + dz * d);
 
