@@ -858,11 +858,16 @@ namespace FoundriesFrontiers
                 // first pass gets a footprint to find the middle with, the second gets
                 // the facing that middle deserves. Anchoring on the corner instead put
                 // the door a quarter turn wrong for anything sited near a centre line.
-                int turn = FacingFrom(village, x, z);
+                //
+                // And settled to an angle the schematic can actually take. A turn that fails
+                // is placed facing north, and asking CanFace only after siting meant a 5x11
+                // plan passed the overlap test as 11 by 5 and was then built 5 by 11, six
+                // blocks into whatever was next to it.
+                int turn = BuildableTurn(plan, FacingFrom(village, x, z));
                 int w = Math.Max(1, plan.SizeXFor(sapi.World, turn));
                 int d = Math.Max(1, plan.SizeZFor(sapi.World, turn));
 
-                turn = FacingFrom(village, x + w / 2, z + d / 2);
+                turn = BuildableTurn(plan, FacingFrom(village, x + w / 2, z + d / 2));
                 w = Math.Max(1, plan.SizeXFor(sapi.World, turn));
                 d = Math.Max(1, plan.SizeZFor(sapi.World, turn));
 
@@ -950,6 +955,10 @@ namespace FoundriesFrontiers
             if (Math.Abs(dz) >= Math.Abs(dx)) return dz < 0 ? 0 : 180;
             return dx > 0 ? 90 : 270;
         }
+
+        /// <summary>The angle a building will really be placed at if this one is asked for.</summary>
+        private int BuildableTurn(BuildingPlan plan, int wanted)
+            => plan.CanFace(sapi.World, wanted) ? wanted : 0;
 
         private static IEnumerable<(int, int)> Corners(int x, int z, int w, int d)
         {
