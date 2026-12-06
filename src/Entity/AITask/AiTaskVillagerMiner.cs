@@ -86,6 +86,13 @@ namespace FoundriesFrontiers
             int rock = 0, ore = 0, looked = 0;
             var kinds = new Dictionary<string, int>();
 
+            // Whether each kind of ore gives the village anything, asked once per kind
+            // rather than once per block. Coal, quartz, sulfur and the rest are ore to the
+            // game but no pool takes them, so a seam of them is rock as far as the village
+            // is concerned. Counting them as ore made a coal seam the mine's seam ore,
+            // whose first strike then gave nothing and logged a broken ore code.
+            var worth = new Dictionary<int, bool>();
+
             for (int x = plot.MinX; x <= plot.MaxX; x++)
             {
                 for (int z = plot.MinZ; z <= plot.MaxZ; z++)
@@ -94,11 +101,28 @@ namespace FoundriesFrontiers
                     {
                         if (++looked > MaxSurveyLookups) goto done;
 
-                        Block block = ba.GetBlock(new BlockPos(x, y, z, 0));
+                        var at = new BlockPos(x, y, z, 0);
+                        Block block = ba.GetBlock(at);
                         if (block == null || block.Id == 0) continue;
 
                         bool isOre = block.BlockMaterial == EnumBlockMaterial.Ore
                                   || (block.Code?.Path?.StartsWith("ore-") ?? false);
+
+                        if (isOre)
+                        {
+                            if (!worth.TryGetValue(block.Id, out bool useful))
+                            {
+                                useful = WorthTaking(block, at);
+                                worth[block.Id] = useful;
+                            }
+                            if (!useful)
+                            {
+                                // Still rock to cut through, and paid as rock when struck.
+                                if (block.BlockMaterial == EnumBlockMaterial.Ore
+                                    || block.BlockMaterial == EnumBlockMaterial.Stone) rock++;
+                                continue;
+                            }
+                        }
 
                         if (isOre)
                         {
@@ -215,9 +239,16 @@ namespace FoundriesFrontiers
             if (got == null)
             {
                 entity.Api.Logger.Warning(
-                    "[F&F] Mine #{0} has seam ore '{1}' that gives nothing. Re-survey it.",
+                    "[F&F] Mine #{0} has seam ore '{1}' that gives nothing. Surveying it again.",
                     plot.Id, plot.SeamOre);
                 plot.SeamOre = null;
+
+                // Mark it unsurveyed so the next shift reads the seam again. Clearing the
+                // ore alone left the old richness standing, so a plot surveyed before
+                // coal stopped counting as metal kept a richness the coal had inflated,
+                // striking forever and paying stone, until the village next tiered up.
+                plot.SeamRichness = -1f;
+                nextSurveyAt = Now + FailedSurveyRetrySec;   // a genuinely broken code warns at this pace, not every strike
                 struckOre = false;
                 return null;
             }

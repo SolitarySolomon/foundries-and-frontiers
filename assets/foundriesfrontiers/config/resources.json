@@ -312,6 +312,24 @@
       "orehandbook",
       "crystalizedore"
     ],
+    "excludeExact": [
+      "ore-alum",
+      "ore-lapislazuli",
+      "ore-corundum",
+      "ore-anthracite",
+      "ore-borax",
+      "ore-cinnabar",
+      "ore-lignite",
+      "ore-bituminouscoal",
+      "ore-sylvite",
+      "ore-quartz",
+      "ore-olivine",
+      "ore-sulfur",
+      "ore-fluorite",
+      "ore-graphite",
+      "ore-kernite",
+      "ore-phosphorite"
+    ],
     "defaultWeight": 1,
     "weights": {
       "nugget-": 0.2,
@@ -408,8 +426,7 @@
         "tier": 5,
         "primary": true
       }
-    ],
-    "excludeExact": []
+    ]
   },
   "cloth": {
     "match": [

@@ -58,10 +58,23 @@ review on top.
   face stands idle, because it holds a pickaxe and so does not forage. A stone worker
   holding the wrong tool (a shovel from `/ff give`) forages but never fetches a pickaxe,
   because FetchTool only runs for empty hands.
-- **Economy bug found, not fixed (section A, `resources.json`):** the metal pool matches
-  every `ore-` code, and loose coal, sulfur, quartz, olivine, fluorite and the rest drop
-  `ore-*`, so each counts as 1 metal, five times a copper bit. That swamps the bootstrap
-  trickle with metal that is not metal.
+- **Ore-as-metal, fixed:** the metal pool matched every `ore-` code, so loose coal,
+  sulfur, quartz and the rest counted as 1 metal each, five times a copper bit. The pool
+  now has an `excludeExact` list of all 16 ungraded ores from
+  `worldproperties/block/ore-ungraded.json`. Every ungraded ore in 1.22.7 is non-metal,
+  and every metal ore is graded (`ore-{grade}-{ore}-{rock}`), so the exact codes cannot
+  catch a metal ore. Checked with a script against every vanilla ore and nugget code.
+  These ores are now unclassified: foragers leave them, and the storehouse values them at
+  0. Coal is no longer worth anything to a village. If fuel should be a pool, it needs a
+  pool of its own.
+  - The mine survey now counts only ore that gives the village something. Coal or quartz
+    in a seam counts as rock. Without that, a coal-majority seam became the seam ore, its
+    first strike gave nothing, and the mine fell back to stone for good.
+  - A seam ore that gives nothing now marks the plot for a fresh survey (at most once per
+    120 s) instead of keeping the old richness. That recovers saves surveyed before this
+    fix.
+  - The duplicate `excludeExact: []` key in the metal pool is gone. JSON keeps the last
+    key it sees, so a list added above the empty one did nothing.
 - A face skipped for any reason other than the tool strikes after about four minutes, so a
   dead face still releases its plot.
 - The digger matches whole codes with the hyphen. It now digs natural `rawclay`, including
