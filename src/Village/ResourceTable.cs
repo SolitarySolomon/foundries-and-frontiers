@@ -129,6 +129,7 @@ namespace FoundriesFrontiers
                 }
                 api.Logger.Notification("[F&F] Resource table loaded for {0} pool(s).", rules.Count);
                 VerifyForms(api);
+                if (api.Side == EnumAppSide.Server) ReportOverlaps(api);
             }
             catch (Exception e)
             {
@@ -229,6 +230,55 @@ namespace FoundriesFrontiers
                 }
             }
             if (bad == 0) api.Logger.Notification("[F&F] All resource forms resolve.");
+        }
+
+        /// <summary>
+        /// Logs every item or block in the game that more than one pool would claim.
+        ///
+        /// Classify takes the first pool that matches, in enum order, and the weights
+        /// table only arbitrates inside one pool. So when two pools both match, the
+        /// earlier one wins silently and at its own weight. That is how every crock in
+        /// the game became stone: "crock-burned" contains "rock-", and stone comes before
+        /// clay. The two fragments do not look related in the config, which is why it
+        /// was missed, and why this is checked against the real item list rather than
+        /// left to whoever edits the file next. Server only, so it is logged once.
+        /// </summary>
+        private void ReportOverlaps(ICoreAPI api)
+        {
+            if (api.World?.Collectibles == null) return;
+
+            const int Shown = 20;
+            int found = 0;
+            var pools = new List<string>();
+            foreach (CollectibleObject obj in api.World.Collectibles)
+            {
+                if (obj?.Code == null) continue;
+                string code = obj.Code.ToShortString().ToLowerInvariant();
+
+                pools.Clear();
+                foreach (EnumVillageResource r in VillageResources.All)
+                {
+                    if (rules.TryGetValue(r, out ResourceRule rule) && Matches(rule, code))
+                    {
+                        pools.Add(r.ToString().ToLowerInvariant());
+                    }
+                }
+                if (pools.Count < 2) continue;
+
+                found++;
+                if (found <= Shown)
+                {
+                    api.Logger.Warning(
+                        "[F&F] '{0}' matches {1}. It is filed under {2}; add an exclude to the others if that is wrong.",
+                        code, string.Join(" and ", pools), pools[0]);
+                }
+            }
+
+            if (found > Shown)
+            {
+                api.Logger.Warning("[F&F] ...and {0} more codes match more than one pool.", found - Shown);
+            }
+            if (found == 0) api.Logger.Notification("[F&F] No item or block matches more than one resource pool.");
         }
 
         /// <summary>

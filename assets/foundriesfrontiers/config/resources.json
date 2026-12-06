@@ -182,7 +182,8 @@
       "knappingsurface",
       "stonecrucible",
       "touchstone",
-      "muddygravel"
+      "muddygravel",
+      "crock"
     ],
     "defaultWeight": 1,
     "weights": {
