@@ -847,6 +847,7 @@ namespace FoundriesFrontiers
                     // never plant. It is a no-op every day after the first.
                     EnsureFoundingSeed(v);
 
+                    PruneFacilities(v);
                     AssignBeds(v);
                     AgePlots(v);
                     StockToolRack(v);
