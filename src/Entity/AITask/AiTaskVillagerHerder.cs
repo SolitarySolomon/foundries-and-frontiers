@@ -375,11 +375,56 @@ namespace FoundriesFrontiers
                     if (stack == null || stack.StackSize <= 0) continue;
                 }
 
-                result.Add(stack);
+                AddSplit(result, stack);
                 if (drop.LastDrop) break;
             }
 
+            // The extras other behaviours add to a harvest, the same as GenerateDrops
+            // asks for. Vanilla's antler growth is one: sheep, goats and pigs carry it, and
+            // leaving this out lost their horns and tusks. Each is called with no player,
+            // which the game never does, so one that cannot cope is logged and skipped
+            // rather than allowed to take the cull down with it.
+            List<IHarvestableDrops> extras = animal.GetInterfaces<IHarvestableDrops>();
+            if (extras != null)
+            {
+                foreach (IHarvestableDrops extra in extras)
+                {
+                    try
+                    {
+                        ItemStack[] more = extra.GetHarvestableDrops(world, animal.Pos.AsBlockPos, null);
+                        if (more == null) continue;
+                        foreach (ItemStack s in more)
+                        {
+                            if (s != null && s.StackSize > 0) AddSplit(result, s);
+                        }
+                    }
+                    catch (Exception ex)
+                    {
+                        entity.Api.Logger.Warning(
+                            "[F&F] {0} on {1} threw giving harvest drops with no player: {2}",
+                            extra.GetType().Name, animal.Code, ex.Message);
+                    }
+                }
+            }
+
             return result;
+        }
+
+        /// <summary>
+        /// Adds a stack in pieces no larger than its own maximum, the way GenerateDrops
+        /// does, so nothing downstream ever handles an impossible stack.
+        /// </summary>
+        private static void AddSplit(List<ItemStack> into, ItemStack stack)
+        {
+            int max = Math.Max(1, stack.Collectible?.MaxStackSize ?? 1);
+            while (stack.StackSize > max)
+            {
+                ItemStack part = stack.GetEmptyClone();
+                part.StackSize = max;
+                stack.StackSize -= max;
+                into.Add(part);
+            }
+            into.Add(stack);
         }
 
         /// <summary>The drops entry of this animal's harvestable behaviour, or null.</summary>

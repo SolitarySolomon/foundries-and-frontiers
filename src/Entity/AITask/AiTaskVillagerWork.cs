@@ -93,6 +93,14 @@ namespace FoundriesFrontiers
         protected virtual bool StillBusyAt(BlockPos pos) => false;
 
         /// <summary>
+        /// How much a successful Work call counts toward the plot's yield and its "worked
+        /// recently" stamp. One by default. A job whose work comes in several steps, such
+        /// as felling a tree and then gathering it, credits the step that produced
+        /// something and not the clean-up after it, or one tree books as five.
+        /// </summary>
+        protected virtual float PlotCreditFor(BlockPos done) => 1f;
+
+        /// <summary>
         /// How far out from the plot's recorded ground level to look. Most jobs work at
         /// the surface; a quarry cuts down into it.
         /// </summary>
@@ -446,7 +454,8 @@ namespace FoundriesFrontiers
             {
                 workedThisVisit++;
                 AfterWork(done);
-                Registry.NotePlotWorked(village, Plot, 1f);
+                float credit = PlotCreditFor(done);
+                if (credit > 0) Registry.NotePlotWorked(village, Plot, credit);
             }
             else if (DeferForFullHands && Villager.IsCarrying)
             {
@@ -794,6 +803,18 @@ namespace FoundriesFrontiers
         /// The lumberjack does not call this. Its swing goes through the axe itself,
         /// which damages the slot on the way past.
         /// </summary>
+        /// <summary>
+        /// Whether the villager holds a tool that breaking blocks wears down, which is
+        /// exactly the condition under which WearTool costs anything.
+        /// </summary>
+        protected bool HoldsToolThatWears()
+        {
+            ItemSlot slot = entity.RightHandItemSlot;
+            if (slot?.Itemstack?.Collectible?.Tool == null) return false;
+            if (slot.Itemstack.Collectible.GetDamagedBy(slot) is not EnumItemDamageSource[] by) return false;
+            return Array.IndexOf(by, EnumItemDamageSource.BlockBreaking) >= 0;
+        }
+
         protected void WearTool(int amount = 1)
         {
             ItemSlot slot = entity.RightHandItemSlot;

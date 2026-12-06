@@ -117,8 +117,10 @@ namespace FoundriesFrontiers
             // Still picking up the last tree, if this is still the last tree. A target
             // anywhere else means the gathering was left unfinished, and the right thing
             // is to let it go rather than gather round a stump fifteen blocks away.
+            lastWasGather = false;
             if (gathering > 0 && lastStump != null && lastStump.Equals(pos))
             {
+                lastWasGather = true;
                 gathering--;
                 int got = Gather(lastStump);
 
@@ -191,6 +193,16 @@ namespace FoundriesFrontiers
             // makes a tool worth making.
             return BreakAndCarry(pos) > 0;
         }
+
+        /// <summary>Whether the last Work call was picking up after a fell rather than a fell.</summary>
+        private bool lastWasGather;
+
+        /// <summary>
+        /// The fell is the work. Picking up after it is not another unit of yield, and
+        /// counting it as one booked a single tree five times over and kept clearing the
+        /// woodlot's quiet stamp while the lumberjack only stood at a stump.
+        /// </summary>
+        protected override float PlotCreditFor(BlockPos done) => lastWasGather ? 0f : 1f;
 
         /// <summary>Whether every block the felling would take is inside this woodlot.</summary>
         private bool AllInsidePlot(IEnumerable<BlockPos> blocks)
@@ -391,8 +403,13 @@ namespace FoundriesFrontiers
         {
             string path = block?.Code?.Path;
             if (path == null) return false;
-            if (path.StartsWith("log-placed")) return false;
-            return path.StartsWith("log-grown") || path.StartsWith("logsection");
+            // Any placed variant, not just log-placed. Redwood log sections are
+            // logsection-placed-* when a player puts them down, and they matched
+            // StartsWith("logsection"). They have no felling group, so FindTree finds
+            // nothing, the plot check had nothing to check, and the axe's fallback broke
+            // the block anyway: a player's redwood wall came down one block at a time.
+            if (path.Contains("-placed")) return false;
+            return path.StartsWith("log-grown") || path.StartsWith("logsection-grown");
         }
 
         public override string DebugLabel()

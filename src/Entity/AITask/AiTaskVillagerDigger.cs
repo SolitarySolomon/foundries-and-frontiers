@@ -66,11 +66,18 @@ namespace FoundriesFrontiers
             string path = block.Code?.Path;
             if (path == null) return false;
 
-            return path.StartsWith("soil") || path.StartsWith("sand") || path.StartsWith("gravel")
-                || path.StartsWith("forestfloor") || path.StartsWith("peat")
-                || path.StartsWith("muddygravel") || path.StartsWith("clay")
-                || path.StartsWith("tallgrass") || path.StartsWith("flower")
-                || path.StartsWith("fern") || path.StartsWith("mushroom");
+            // **Whole block codes, with the hyphen, not bare prefixes.** The bare ones took
+            // things people build: "clay" matched no natural block at all in 1.22.7 (the
+            // ground is rawclay) and only matched claybricks, clay shingles, chimneys,
+            // ovens, planters and pots; "peat" matched peatbrick and peatpile; "flower"
+            // matched flowerpot; "fern" matched ferntree. Codes read from the 1.22.7
+            // blocktypes.
+            return path.StartsWith("soil-") || path.StartsWith("sand-") || path.StartsWith("sandwavy-")
+                || path.StartsWith("gravel-") || path.StartsWith("forestfloor-")
+                || path.StartsWith("peat-") || path == "muddygravel"   // no variants, so no hyphen
+                || path.StartsWith("rawclay-")
+                || path.StartsWith("tallgrass-") || path.StartsWith("flower-")
+                || path.StartsWith("fern-") || path.StartsWith("mushroom-");
         }
 
         protected override bool Work(BlockPos pos)

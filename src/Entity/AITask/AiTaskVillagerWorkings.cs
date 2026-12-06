@@ -98,18 +98,14 @@ namespace FoundriesFrontiers
         private bool faceReady;
 
         /// <summary>
-        /// The tool tier this worker held when the face last refused them for it, or -1.
+        /// Set by the last NextCutBlock when the face column's cut was refused only for
+        /// the tool.
         ///
         /// "My pickaxe is too crude" and "this ground is worked out" are different answers.
         /// Treating the first as the second retired the plot permanently, and the village
         /// sited another one somewhere else, cut its topsoil off, failed on the rock again
-        /// and left a permanent hole in the landscape each time for no stone. A face the
-        /// tool cannot work is reported as an unfinished look, not an empty plot, until the
-        /// worker turns up with a better tool.
+        /// and left a permanent hole in the landscape each time for no stone.
         /// </summary>
-        private int crudeAtTier = -1;
-
-        /// <summary>Set by the last NextCutBlock when a cut was refused only for the tool.</summary>
         private bool cutBlockedByTool;
 
         // --- the shape of the workings ------------------------------------------------
@@ -151,12 +147,13 @@ namespace FoundriesFrontiers
             BlockPos face = FacePos(plot);
             if (face == null) return null;
 
-            bool tooCrude = crudeAtTier >= 0 && crudeAtTier == (Villager?.ToolTier ?? 0);
-            if (!tooCrude) crudeAtTier = -1;
-
             if (IsSkipped(face))
             {
-                if (tooCrude) scanTruncated = true;
+                // A skip is temporary by definition, so a skipped face is not an empty
+                // plot whatever the reason. Striking on it retired quarries for good after
+                // a minute of a flooded or briefly unreachable pit, and Quarry and MineHead
+                // never regrow, so the village dug a new hole somewhere else.
+                scanTruncated = true;
                 return null;
             }
 
@@ -264,10 +261,20 @@ namespace FoundriesFrontiers
                         // overflow the first time a worker looks at a finished pit.
                         if (!IsCuttable(block, at))
                         {
-                            if (IsGroundToCut(block) && !ToolIsGoodEnough(block, at)) cutBlockedByTool = true;
+                            // Only the face column counts. A ring of hard rock out at the
+                            // edge does not stop the face opening, and letting it count
+                            // held a worker on a pit blocked by something else entirely,
+                            // blaming the pickaxe.
+                            if (x == plot.CentreX && z == plot.CentreZ
+                                && IsGroundToCut(block) && !ToolIsGoodEnough(block, at)) cutBlockedByTool = true;
                             break;
                         }
-                        if (IsSkipped(at)) break;
+                        if (IsSkipped(at))
+                        {
+                            // Temporarily out of play is not finished. See FindWork.
+                            scanTruncated = true;
+                            break;
+                        }
 
                         double d = entity.Pos.SquareDistanceTo(at.ToVec3d().Add(0.5, 0, 0.5));
                         if (d < bestDist) { bestDist = d; best = at; }
@@ -301,13 +308,20 @@ namespace FoundriesFrontiers
 
                 // Asked of the block the material actually comes from, never of whatever
                 // happens to be underfoot.
-                if (!ToolIsGoodEnough(source, face))
+                // And a tool in hand that the work wears down. A tier test alone passes
+                // for gravel and soil with empty hands, and the face breaks no block, so
+                // a bare-handed quarrier on a gravel pit took stone every shift forever
+                // with nothing broken and nothing worn. A player digging the same gravel
+                // breaks it; a face that never breaks anything must cost a tool instead.
+                //
+                // A refusal here makes the base skip the face for a while, and FindWork
+                // reports a skipped face as an unfinished look, never as an empty plot.
+                // "My pickaxe is too crude" is not "this ground is worked out".
+                if (!ToolIsGoodEnough(source, face) || !HoldsToolThatWears())
                 {
-                    crudeAtTier = Villager?.ToolTier ?? 0;
                     NoteBlockedFace(Plot, face, source);
                     return false;
                 }
-                crudeAtTier = -1;
 
                 // Asked before producing, because what a face gives is not decided until
                 // the swing lands and the base cannot check it in advance the way it does
@@ -450,7 +464,10 @@ namespace FoundriesFrontiers
             if (block.BlockMaterial == EnumBlockMaterial.Leaves && path.Contains("-placed")) return false;
             if (path.StartsWith("cob") || path.StartsWith("mudbrick") || path.StartsWith("rammed")
                 || path.StartsWith("packeddirt") || path.StartsWith("drypackeddirt")
-                || path.StartsWith("peatbrick") || path.StartsWith("strawbedding")) return false;
+                || path.StartsWith("peatbrick") || path.StartsWith("strawbedding")
+                || path.StartsWith("hay") || path.StartsWith("pumpkin")
+                || path.StartsWith("peatpile") || path.StartsWith("charcoalpile")
+                || path.StartsWith("coalpile")) return false;
 
             return true;
         }

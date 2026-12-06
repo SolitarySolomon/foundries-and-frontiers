@@ -53,7 +53,7 @@ namespace FoundriesFrontiers
             // between foraging and stripping the countryside.
             if (block is BlockBerryBush)
             {
-                return path.EndsWith("-ripe");
+                return path.EndsWith("-ripe") && EmptyBushFor(block) != null;
             }
 
             // Mushrooms, reeds and the small ground plants worth bending down for. Worth
@@ -113,6 +113,33 @@ namespace FoundriesFrontiers
         /// wants a player, and a villager is not one. Taking the drops and swapping the
         /// bush to its empty variant is the same outcome by the same rules.
         /// </summary>
+        /// <summary>Bush codes already reported as unpickable, so each is said once a session.</summary>
+        private static readonly System.Collections.Generic.HashSet<string> warnedNoEmpty
+            = new System.Collections.Generic.HashSet<string>();
+
+        /// <summary>
+        /// The picked state of this bush, or null if it has none. Asked in IsTarget too,
+        /// so a bush that cannot be put back is never chosen at all, rather than walked to
+        /// and refused every time its skip runs out.
+        /// </summary>
+        private Block EmptyBushFor(Block bush)
+        {
+            Block empty = entity.World.GetBlock(bush.CodeWithVariant("state", "empty"));
+            if (empty != null && empty.Id != 0) return empty;
+
+            string code = bush.Code?.ToString() ?? "?";
+            lock (warnedNoEmpty)
+            {
+                if (warnedNoEmpty.Add(code))
+                {
+                    entity.Api.Logger.Warning(
+                        "[F&F] {0} has no 'state-empty' variant, so foragers cannot pick it without stripping it, and will leave it alone.",
+                        code);
+                }
+            }
+            return null;
+        }
+
         private bool Pick(Block bush, BlockPos pos)
         {
             // The empty bush first, before anything is taken. If it does not resolve,
@@ -120,14 +147,8 @@ namespace FoundriesFrontiers
             // anyway left it ripe: a free berry tap on one block, picked every visit,
             // with no log line. Vanilla resolves; a modded bush with a different variant
             // scheme need not.
-            Block empty = entity.World.GetBlock(bush.CodeWithVariant("state", "empty"));
-            if (empty == null || empty.Id == 0)
-            {
-                entity.Api.Logger.Warning(
-                    "[F&F] {0} has no 'state-empty' variant, so it cannot be picked without stripping it. Leaving it.",
-                    bush.Code);
-                return false;
-            }
+            Block empty = EmptyBushFor(bush);
+            if (empty == null) return false;
 
             ItemStack[] drops = bush.GetDrops(entity.World, pos, null);
             int taken = 0;
