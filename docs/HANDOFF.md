@@ -19,14 +19,15 @@ review on top.
 
 **Fixed:**
 - A1 to A3, A5 to A8, A11, A12, A14 (economy) and A4, A9, A10 (storehouse).
-- B3 to B10.
+- All of section B, B1 to B13 and the minor items, after 0.15.0 (commits 55d7697 to
+  522435e, not yet in a release). Two adversarial review rounds; the second found a
+  regression in the first round's fixes, which is fixed. See **B after 0.15.0** below.
 - All of section C, including C-D7 and C-D14.
 - All of section D.
 - E1 to E3 and E5 to E16. E4 is fixed in `GroundAt`, and siting also refuses a footprint
   that touches an unloaded chunk.
 
 **Still open:**
-- **B1, B2, B11 to B13.** B1 and B2, the herder, are CRITICAL.
 - **A13.** Explosions bypass the storehouse break refusal. It needs a detonation in game
   to settle.
 - **E11 is only partly fixed.** A ridge or a trunk through the roof refuses a site. A short
@@ -38,6 +39,30 @@ review on top.
 - **Known leftovers from the build fixes.** Sand or gravel can pass the read-back and fall
   later. Siting refuses any spot with a tree taller than the house, which may rule out a
   lot of forest. Measure both in game.
+
+**B after 0.15.0, what changed and what is left:**
+- **Herder (B1, B2).** A cull now rolls the animal's `harvestable` drops itself. The game's
+  `GenerateDrops` cannot be called, because it reads `byPlayer.Entity.Stats` with no null
+  check. Owned (`ownedby`), roped (`clothIds`) and name-tagged animals are never culled and
+  do not count toward the cap. Hare and rabbit are off the list.
+- **Behaviour change worth testing first: a quarry or mine face now needs a tool in hand
+  that breaking wears.** Before this, a bare-handed quarrier on a gravel or soil pit took
+  stone and earth every shift with nothing broken or worn. Every vanilla pickaxe is metal,
+  so **a village with no metal now gets nothing from its quarry** and its quarrier waits on
+  the plot. That follows the tool-gate rule, but it removes an early-game stone source.
+  Watch whether villages stall on it; if they do, the fix belongs in how they get their
+  first pickaxe, not in reopening the face.
+- A face skipped for any reason other than the tool strikes after about four minutes, so a
+  dead face still releases its plot.
+- The digger matches whole codes with the hyphen. It now digs natural `rawclay`, including
+  fire clay, which it never matched before. It no longer touches clay bricks, shingles,
+  peat bricks or flowerpots.
+- **Known, left open (all LOW to MED):** a woodlot whose only remaining trees stand near its
+  edge is given up as empty, because those trees' canopies cross the boundary; it rests
+  and comes back, but the edge ring is never felled. If an axe breaks mid-fell, the stump
+  stays and the cut logs are not gathered. Gather's time filter can admit an old item when
+  its chunk reloads during the four-tick window. The face's tool test accepts any wearing
+  tool, so a knife passes; the rack only hands out pickaxes.
 
 **Balance that moved in 0.15.0 (A3):**
 - A planks block costs 1 wood, not 4.
