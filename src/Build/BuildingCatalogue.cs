@@ -94,6 +94,13 @@ namespace FoundriesFrontiers
         public BuildingManifest Manifest;
         public BlockSchematic Schematic;
 
+        /// <summary>
+        /// Whether config/buildings.json has an entry for this schematic. A plan without one
+        /// has a placeholder manifest so it can be inspected and built by command, and is
+        /// never chosen by a village.
+        /// </summary>
+        public bool Listed;
+
         /// <summary>Block code to how many of it the building needs.</summary>
         public readonly Dictionary<string, int> BillOfBlocks = new Dictionary<string, int>();
 
@@ -457,16 +464,31 @@ namespace FoundriesFrontiers
                 return null;
             }
 
-            if (!manifests.TryGetValue(code, out BuildingManifest manifest))
+            bool listed = manifests.TryGetValue(code, out BuildingManifest manifest);
+            if (!listed)
             {
-                // A schematic with no manifest entry still loads and can be inspected,
-                // but no village will choose it, because nothing knows what it is for.
+                // A schematic with no manifest entry still loads and can be inspected, and
+                // the build command can still put one up by name, but no village chooses
+                // it, because nothing knows what it is for. The comment always said so;
+                // the code used to hand it a default manifest that read as an every-culture
+                // tier 0 house with no limit, which ranked it near the top for everyone.
                 complaints.Add(code + " has no entry in config/buildings.json, so no village will build it.");
                 manifest = new BuildingManifest { Code = code, Name = code };
             }
 
-            var plan = new BuildingPlan { Code = code, Manifest = manifest, Schematic = schematic };
+            var plan = new BuildingPlan { Code = code, Manifest = manifest, Schematic = schematic, Listed = listed };
             Cost(api, plan, table);
+
+            // A JSON file that is not a schematic at all deserialises into an empty one
+            // without throwing, and an empty one costs nothing and has nothing to place.
+            // Kept, it is a free house a village sites every day and abandons every day.
+            if (plan.Layout.Count == 0)
+            {
+                complaints.Add(code + " has no blocks in it that this world knows, so it is not loaded. "
+                    + "Is it a schematic?");
+                return null;
+            }
+
             return plan;
         }
 
@@ -672,7 +694,7 @@ namespace FoundriesFrontiers
             var servingNeed = new int[Enum.GetValues(typeof(EnumBuildingNeed)).Length];
             foreach (BuildingPlan plan in plans.Values)
             {
-                if (plan.Manifest == null) continue;
+                if (plan.Manifest == null || !plan.Listed) continue;
                 servingNeed[(int)plan.Manifest.Need] += countBuilt?.Invoke(plan) ?? 0;
             }
 
@@ -680,7 +702,7 @@ namespace FoundriesFrontiers
 
             foreach (BuildingPlan plan in plans.Values)
             {
-                if (plan.Manifest == null) continue;
+                if (plan.Manifest == null || !plan.Listed) continue;
                 if (plan.Manifest.Tier > village.Tier) continue;
                 if (!plan.BuiltBy(village.CultureCode)) continue;
 
