@@ -667,7 +667,11 @@ namespace FoundriesFrontiers
 
             var cfg = FFConfig.Current.Village;
 
-            if (!v.HasMarker)
+            // Asked before spending, not only inside the placement. The placement refuses
+            // unloaded ground on its own, but charging and refunding every day for a
+            // village nobody is near is churn in the ledger for no reason. Tomorrow will
+            // do; the ground will be there when somebody is.
+            if (!v.HasMarker && MarkerGroundLoaded(v))
             {
                 if (!Spend(v, EnumVillageResource.Stone, cfg.MarkerRepairStone))
                 {
@@ -687,7 +691,7 @@ namespace FoundriesFrontiers
                 }
             }
 
-            if (!v.HasStorehouse)
+            if (!v.HasStorehouse && StorehouseGroundLoaded(v))
             {
                 if (!Spend(v, EnumVillageResource.Wood, cfg.StorehouseRepairWood))
                 {
@@ -1083,6 +1087,15 @@ namespace FoundriesFrontiers
                 return null;
             }
 
+            // **Only on ground that is actually in memory.**
+            //
+            // The day clock repairs every village, loaded or not, and an unloaded chunk
+            // answers "air" to every read and silently drops every write. Against one,
+            // the climb below ran zero times, the descent ran all eight, SetBlock did
+            // nothing, and the village was charged, told it had a cairn eight blocks
+            // underground, and never tried again.
+            if (!MarkerGroundLoaded(village)) return null;
+
             // Up out of any solid ground first.
             for (int i = 0; i < 8 && !IsFree(ba, pos); i++) pos.Y++;
             if (!IsFree(ba, pos)) return null;
@@ -1092,11 +1105,19 @@ namespace FoundriesFrontiers
 
             ba.SetBlock(cairn.BlockId, pos);
 
-            if (ba.GetBlockEntity(pos) is BlockEntityVillageCairn be)
+            // Read it back rather than trusting the write. Only a cairn that is standing
+            // there with its block entity counts as placed.
+            if (ba.GetBlock(pos)?.BlockId != cairn.BlockId
+                || ba.GetBlockEntity(pos) is not BlockEntityVillageCairn be)
             {
-                be.VillageId = village.Id;
-                be.MarkDirty(true);
+                if (ba.GetBlock(pos)?.BlockId == cairn.BlockId) ba.SetBlock(0, pos);
+                sapi.Logger.Warning("[F&F] {0}'s cairn did not take at {1}. Nothing was placed.", village.Name, pos);
+                return null;
             }
+
+            be.VillageId = village.Id;
+            be.RuinedName = "";
+            be.MarkDirty(true);
 
             village.MarkerX = pos.X;
             village.MarkerY = pos.Y;
@@ -1176,6 +1197,46 @@ namespace FoundriesFrontiers
                 new AssetLocation(FoundriesFrontiersMod.ModId, "villagecairn-granite-" + stage));
         }
 
+        /// <summary>
+        /// Whether every chunk touching this box is in memory.
+        ///
+        /// WalkBlocks skips a missing chunk, GetBlock answers air from one and SetBlock into
+        /// one is a silent no-op, so anything that reads or writes the world has to ask
+        /// this first or it will mistake "cannot see" for "nothing there".
+        /// </summary>
+        private bool AreaLoaded(int x0, int y0, int z0, int x1, int y1, int z1)
+        {
+            int top = sapi.WorldManager.MapSizeY - 1;
+            y0 = GameMath.Clamp(y0, 0, top);
+            y1 = GameMath.Clamp(y1, 0, top);
+
+            for (int cx = Math.Min(x0, x1) >> 5; cx <= Math.Max(x0, x1) >> 5; cx++)
+            {
+                for (int cy = Math.Min(y0, y1) >> 5; cy <= Math.Max(y0, y1) >> 5; cy++)
+                {
+                    for (int cz = Math.Min(z0, z1) >> 5; cz <= Math.Max(z0, z1) >> 5; cz++)
+                    {
+                        if (sapi.WorldManager.GetChunk(cx, cy, cz) == null) return false;
+                    }
+                }
+            }
+            return true;
+        }
+
+        /// <summary>
+        /// Everything PlaceMarker can read: the centre column from nine below to eight
+        /// above, which is as far as its climb and its descent can reach.
+        /// </summary>
+        private bool MarkerGroundLoaded(Village v)
+            => AreaLoaded(v.CentreX, v.CentreY - 9, v.CentreZ, v.CentreX, v.CentreY + 8, v.CentreZ);
+
+        /// <summary>
+        /// Everything PlaceStorehouse can read: the ring four out from the centre, over the
+        /// same height band as the cairn.
+        /// </summary>
+        private bool StorehouseGroundLoaded(Village v)
+            => AreaLoaded(v.CentreX - 4, v.CentreY - 9, v.CentreZ - 4, v.CentreX + 4, v.CentreY + 8, v.CentreZ + 4);
+
         private static bool IsFree(IBlockAccessor ba, BlockPos pos)
         {
             Block b = ba.GetBlock(pos);
@@ -1202,13 +1263,24 @@ namespace FoundriesFrontiers
 
             IBlockAccessor ba = sapi.World.BlockAccessor;
 
+            // Same rule as the cairn: nothing is placed, cleared or recorded against ground
+            // that is not in memory. Doing it anyway is how a village paid sixteen wood for
+            // a storehouse that never appeared, with every hauler sent eight blocks
+            // underground to find it and a crate nobody had linked to the village.
+            if (!StorehouseGroundLoaded(village)) return null;
+
             // Clear whatever is at the recorded spot first. A crate left in a bad state by
             // an older build would otherwise sit there refusing to be replaced.
             if (village.HasStorehouse)
             {
                 var was = new BlockPos(village.StorehouseX, village.StorehouseY, village.StorehouseZ, 0);
-                if (ba.GetBlockEntity(was) is BlockEntityStorehouse stale && !stale.Abandoned)
+                if (!IsChunkLoaded(was.X, was.Y, was.Z)) return null;
+                if (ba.GetBlockEntity(was) is BlockEntityStorehouse stale && !stale.Abandoned
+                    && (stale.VillageId == village.Id || stale.VillageId == 0))
                 {
+                    // Emptied first. The shelves are a copy of the ledger, and a crate
+                    // removed with them still on it would spill that copy on the ground.
+                    stale.Inventory?.Clear();
                     ba.SetBlock(0, was);
                 }
                 village.HasStorehouse = false;
@@ -1231,12 +1303,20 @@ namespace FoundriesFrontiers
 
                     ba.SetBlock(crate.BlockId, pos);
 
-                    if (ba.GetBlockEntity(pos) is BlockEntityStorehouse be)
+                    // Read back. A crate with no block entity is a crate the break
+                    // refusal cannot see and the ledger cannot fill, so it is not a
+                    // storehouse and must not be recorded as one.
+                    if (ba.GetBlock(pos)?.BlockId != crate.BlockId
+                        || ba.GetBlockEntity(pos) is not BlockEntityStorehouse be)
                     {
-                        be.VillageId = village.Id;
-                        be.RebuildFromLedger();
-                        be.MarkDirty(true);
+                        if (ba.GetBlock(pos)?.BlockId == crate.BlockId) ba.SetBlock(0, pos);
+                        sapi.Logger.Warning("[F&F] {0}'s storehouse did not take at {1}. Nothing was placed.", village.Name, pos);
+                        return null;
                     }
+
+                    be.VillageId = village.Id;
+                    be.RebuildFromLedger();
+                    be.MarkDirty(true);
 
                     village.StorehouseX = pos.X;
                     village.StorehouseY = pos.Y;
