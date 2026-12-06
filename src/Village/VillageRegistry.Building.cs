@@ -348,7 +348,13 @@ namespace FoundriesFrontiers
             if (!site.Cleared)
             {
                 if (site.Placed > 0) site.Cleared = true;
-                else ClearFootprint(plan, site);
+                else if (!ClearFootprint(plan, site))
+                {
+                    // Building now would put the house up through whatever is standing in
+                    // the part that could not be seen. Wait until it can.
+                    site.Holdup = "part of the site is not loaded, so it cannot be cleared yet";
+                    return 0;
+                }
             }
 
             HashSet<int> ownBlocks = null;
@@ -524,9 +530,13 @@ namespace FoundriesFrontiers
         /// a site would have found the cheapest forestry in the game, and felling trees is
         /// the lumberjack's work and is paid for in axe wear.
         /// </summary>
-        private void ClearFootprint(BuildingPlan plan, VillageBuildSite site)
+        private bool ClearFootprint(BuildingPlan plan, VillageBuildSite site)
         {
-            site.Cleared = true;
+            // The flag is set at the end, and only if every column could be seen. It used
+            // to be the first statement here, so a footprint partly in an unloaded chunk
+            // read air there, cut nothing, and was marked cleared for good: the house then
+            // went up through the grass at chunk boundaries.
+            bool unseen = false;
 
             IBlockAccessor ba = sapi.World.BlockAccessor;
             BlockPos origin = site.Origin;
@@ -546,6 +556,7 @@ namespace FoundriesFrontiers
                     {
                         pos.Set(origin.X + dx, origin.Y + dy, origin.Z + dz);
                         if (!ba.IsValidPos(pos)) continue;
+                        if (ba.GetChunkAtBlockPos(pos) == null) { unseen = true; continue; }
 
                         Block b = ba.GetBlock(pos);
                         if (!IsGrowth(pos, b)) continue;
@@ -562,6 +573,11 @@ namespace FoundriesFrontiers
                     "[F&F] Cleared {0} block(s) of growth from the {1} site at {2}.",
                     cut, plan.Name, origin);
             }
+
+            if (unseen) return false;
+
+            site.Cleared = true;
+            return true;
         }
 
         /// <summary>
