@@ -374,7 +374,7 @@ namespace FoundriesFrontiers
             {
                 Villager.CancelGoto();
                 Note("could not reach " + Target);
-                DevStats.Bump(DevStats.PathsFailed);
+                DevStats.Bump(StatGaveUpWalking);
                 Skip(Target, SkipUnreachableSec);
                 Target = null;
                 Step = EnumWorkStep.Choosing;

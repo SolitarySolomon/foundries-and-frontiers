@@ -31,8 +31,21 @@ namespace FoundriesFrontiers
         /// <summary>How many failed attempts before a field's dry corner is worth a line.</summary>
         private const int StubbornWellWarnAt = 10;
 
-        /// <summary>Plots whose wells keep coming back out of reach, and how often.</summary>
-        private readonly Dictionary<int, int> stubbornWells = new Dictionary<int, int>();
+        /// <summary>
+        /// Plots whose wells keep coming back out of reach, and how often. Keyed by village
+        /// and plot together: plot ids restart at 1 in every village, so keying by plot id
+        /// alone made two villages share one counter and the warning name the wrong one.
+        /// </summary>
+        private readonly Dictionary<(long, int), int> stubbornWells = new Dictionary<(long, int), int>();
+
+        /// <summary>Drops the retry count for one plot, or for every plot of a village.</summary>
+        private void ForgetStubbornWells(long villageId, int? plotId = null)
+        {
+            if (plotId.HasValue) { stubbornWells.Remove((villageId, plotId.Value)); return; }
+            var gone = new List<(long, int)>();
+            foreach (var key in stubbornWells.Keys) if (key.Item1 == villageId) gone.Add(key);
+            foreach (var key in gone) stubbornWells.Remove(key);
+        }
 
 
         /// <summary>
@@ -114,8 +127,8 @@ namespace FoundriesFrontiers
                 // one of its columns sits in a chunk nobody loads or under a crop nobody
                 // reaps, is invisible otherwise, and "why is this field dry" is exactly
                 // the question the log should be able to answer.
-                stubbornWells.TryGetValue(plot.Id, out int tries);
-                stubbornWells[plot.Id] = tries + 1;
+                stubbornWells.TryGetValue((village.Id, plot.Id), out int tries);
+                stubbornWells[(village.Id, plot.Id)] = tries + 1;
 
                 if (tries + 1 == StubbornWellWarnAt)
                 {
@@ -128,7 +141,7 @@ namespace FoundriesFrontiers
                 return dug > 0 || upgraded;
             }
 
-            stubbornWells.Remove(plot.Id);
+            ForgetStubbornWells(village.Id, plot.Id);
 
             plot.Irrigated = true;
 

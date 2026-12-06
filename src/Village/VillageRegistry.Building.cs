@@ -450,14 +450,6 @@ namespace FoundriesFrontiers
         }
 
         /// <summary>
-        /// How many in-game days a site may sit behind something that is not the village's
-        /// before the village gives it up. Long enough for a player who dropped a torch in
-        /// the way to notice the holdup and move it; short enough that one stray block does
-        /// not hold the village's only build slot for good.
-        /// </summary>
-        private const double ObstructedGiveUpDays = 2.0;
-
-        /// <summary>
         /// Whether the block found at a layout position may be written over: air, growth,
         /// terrain, or a block of this same building left over from an earlier attempt
         /// that was restarted, as long as it holds nothing.
@@ -510,11 +502,14 @@ namespace FoundriesFrontiers
         private void Stuck(Village village, VillageBuildSite site, string why)
         {
             double now = sapi.World.Calendar.TotalDays;
-            if (site.BlockedSinceTotalDays < 0) site.BlockedSinceTotalDays = now;
+            // Unset, or stamped in the future by a calendar rollback or a restored save,
+            // which would otherwise stop the site from ever giving up.
+            if (site.BlockedSinceTotalDays < 0 || site.BlockedSinceTotalDays > now) site.BlockedSinceTotalDays = now;
 
-            if (now - site.BlockedSinceTotalDays >= ObstructedGiveUpDays)
+            double giveUp = FFConfig.Current.Build.ObstructedGiveUpDays;
+            if (now - site.BlockedSinceTotalDays >= giveUp)
             {
-                Abandon(village, site, why + ", for " + ObstructedGiveUpDays.ToString("0") + " days");
+                Abandon(village, site, why + ", for " + giveUp.ToString("0.#") + " days");
                 return;
             }
 
@@ -991,6 +986,11 @@ namespace FoundriesFrontiers
                 if (score <= bestScore) continue;
 
                 if (!FootprintIsFree(x, minY, z, w, d, height, cfg.FlatnessTolerance)) continue;
+
+                // FootprintIsFree reads the volume the house will fill. This reads the
+                // ground under it, column by column, the same test plot siting uses, so a
+                // player's paved yard is refused as a house site as well as a field.
+                if (!IsUnbuiltFootprint(x, z, x + w - 1, z + d - 1)) continue;
 
                 {
                     bestScore = score;

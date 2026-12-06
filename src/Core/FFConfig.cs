@@ -595,6 +595,14 @@ namespace FoundriesFrontiers
 
             /// <summary>How close a builder stands to the site while working.</summary>
             [JsonProperty] public float WorkFromBlocks = 3.5f;
+
+            /// <summary>
+            /// How many in-game days a site may sit behind something that is not the
+            /// village's before the village gives it up. Long enough for a player who
+            /// dropped a torch in the way to notice the holdup and move it; short enough
+            /// that one stray block does not hold the village's only build slot for good.
+            /// </summary>
+            [JsonProperty] public double ObstructedGiveUpDays = 2.0;
         }
 
         // --- loading ---------------------------------------------------------------
@@ -625,6 +633,16 @@ namespace FoundriesFrontiers
             if (Plots == null) { Plots = new PlotConfig(); fixedUp.Add(nameof(Plots)); }
             if (Work == null) { Work = new WorkConfig(); fixedUp.Add(nameof(Work)); }
             if (Build == null) { Build = new BuildConfig(); fixedUp.Add(nameof(Build)); }
+
+            // Zero or less abandons a site on the first blocked tick, so a dropped torch
+            // cancels every build. NaN fails every comparison, so a site would never give up
+            // and would hold the village's only build slot for good.
+            double giveUp = Build.ObstructedGiveUpDays;
+            if (double.IsNaN(giveUp) || double.IsInfinity(giveUp) || giveUp < 0.1)
+            {
+                api.Logger.Warning("[F&F] Build.ObstructedGiveUpDays {0} is not usable. Using 0.1 days at the least.", giveUp);
+                Build.ObstructedGiveUpDays = double.IsNaN(giveUp) || double.IsPositiveInfinity(giveUp) ? 2.0 : 0.1;
+            }
 
             if (fixedUp.Count > 0)
             {

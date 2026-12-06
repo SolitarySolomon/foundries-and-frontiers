@@ -1014,7 +1014,8 @@ namespace FoundriesFrontiers
                     if (plot == null)
                     {
                         return TextCommandResult.Error(
-                            "That would overlap an existing plot. /ff village plot list to see them.");
+                            "That would overlap an existing plot, this village's or a neighbour's. "
+                            + "/ff village plot list shows this village's own.");
                     }
                     reg.ShowPlots(player, v);
                     return TextCommandResult.Success("Added " + plot + ".");
@@ -1288,6 +1289,14 @@ namespace FoundriesFrontiers
                     if (!int.TryParse(what, out int id)) return TextCommandResult.Error("Which site? /ff village build cancel <id>");
                     VillageBuildSite site = reg.SiteById(v, id);
                     if (site == null) return TextCommandResult.Error("No site #" + id + " in " + v.Name + ".");
+
+                    // Abandon does nothing to a finished or already abandoned site, so do
+                    // not report a refund that never happened.
+                    if (!site.IsOpen)
+                    {
+                        return TextCommandResult.Error("Site #" + id + " is already "
+                            + site.State.ToString().ToLowerInvariant() + ". Nothing changed.");
+                    }
 
                     // Through Abandon, so the ledger gets its materials back. Setting the
                     // state directly was quietly charging a village for a building it was

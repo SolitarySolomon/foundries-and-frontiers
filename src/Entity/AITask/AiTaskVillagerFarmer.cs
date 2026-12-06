@@ -274,7 +274,7 @@ namespace FoundriesFrontiers
 
             // Only if the village can actually pay for the better soil. Ground does not
             // improve because somebody wished it would.
-            return village.Ledger.Get(EnumVillageResource.Earth) >= RelayCost;
+            return village.Ledger.CanAfford(EnumVillageResource.Earth, RelayCost);
         }
 
         private bool Relay(BlockPos pos, Block old)

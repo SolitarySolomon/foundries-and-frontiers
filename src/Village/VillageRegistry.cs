@@ -355,6 +355,7 @@ namespace FoundriesFrontiers
             // misfire, but they were never removed either and simply accumulated.
             surveyRetryDay.Remove(v.Id);
             surveyRetryAttempt.Remove(v.Id);
+            ForgetStubbornWells(v.Id);
         }
 
         /// <summary>
@@ -1349,16 +1350,19 @@ namespace FoundriesFrontiers
             float stone = At(cfg.ToolStoneCostByTier, tier);
             float wood = cfg.ToolWoodCost;
 
-            if (village.Ledger.Get(EnumVillageResource.Metal) < metal
-                || village.Ledger.Get(EnumVillageResource.Stone) < stone
-                || village.Ledger.Get(EnumVillageResource.Wood) < wood)
+            // CanAfford also refuses a negative or NaN cost, so a bad config value cannot
+            // hand the tool out free while every Withdraw below quietly answers no.
+            if (!village.Ledger.CanAfford(EnumVillageResource.Metal, metal)
+                || !village.Ledger.CanAfford(EnumVillageResource.Stone, stone)
+                || !village.Ledger.CanAfford(EnumVillageResource.Wood, wood))
             {
                 outcome = "cannot afford a " + tool.Code.Path + " (" + Cost(metal, stone, wood) + ")";
                 return false;
             }
 
             // All three or none. Taking the wood and then failing on the metal would
-            // charge a village for a tool it never received.
+            // charge a village for a tool it never received. CanAfford and Withdraw share
+            // one tolerance, so after the check above none of these can refuse.
             village.Ledger.Withdraw(EnumVillageResource.Metal, metal);
             village.Ledger.Withdraw(EnumVillageResource.Stone, stone);
             village.Ledger.Withdraw(EnumVillageResource.Wood, wood);
@@ -1533,6 +1537,15 @@ namespace FoundriesFrontiers
             }
 
             float value = table.ValueOf(stack);
+
+            // Deposit silently ignores a zero or NaN value. Without this check the item
+            // would then be taken from the villager's hands and destroyed for nothing.
+            if (!(value > 0) || float.IsInfinity(value))
+            {
+                outcome = stack.GetName() + " is worth nothing to " + village.Name + ".";
+                return false;
+            }
+
             village.Ledger.Deposit(pool.Value, value, stack.Collectible?.Code?.ToShortString());
 
             // A meal arrives in something, and the shelves get rebuilt from the ledger, so

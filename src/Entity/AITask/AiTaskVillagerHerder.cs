@@ -90,7 +90,7 @@ namespace FoundriesFrontiers
         private bool CanAffordFeed()
         {
             Village village = Home;
-            return village != null && village.Ledger.Get(EnumVillageResource.Food) >= FeedCost;
+            return village != null && village.Ledger.CanAfford(EnumVillageResource.Food, FeedCost);
         }
 
         /// <summary>

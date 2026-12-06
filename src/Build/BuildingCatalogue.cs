@@ -842,7 +842,7 @@ namespace FoundriesFrontiers
 
             foreach (EnumVillageResource r in VillageResources.All)
             {
-                if (village.Ledger.Get(r) < plan.LedgerCost[(int)r]) return false;
+                if (!village.Ledger.CanAfford(r, plan.LedgerCost[(int)r])) return false;
             }
             return true;
         }

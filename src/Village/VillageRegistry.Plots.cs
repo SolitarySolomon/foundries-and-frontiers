@@ -167,6 +167,7 @@ namespace FoundriesFrontiers
             }
 
             village.Plots.Remove(plot);
+            ForgetStubbornWells(village.Id, plot.Id);
             RefreshShownPlots(village.Id);
             return true;
         }
@@ -229,9 +230,30 @@ namespace FoundriesFrontiers
             return Math.Max(1, caps[i]);
         }
 
-        private static VillagePlot Overlapping(Village village, int minX, int minZ, int maxX, int maxZ)
+        /// <summary>
+        /// The first live plot this rectangle would crowd, the village's own or any other
+        /// village's. Founding now refuses overlapping claims, but saves made before that
+        /// can still hold them, and a village must not site over a neighbour's field.
+        /// </summary>
+        private VillagePlot Overlapping(Village village, int minX, int minZ, int maxX, int maxZ)
         {
             int margin = FFConfig.Current.Plots.SeparationBlocks;
+
+            VillagePlot own = OverlappingIn(village, minX, minZ, maxX, maxZ, margin);
+            if (own != null) return own;
+
+            foreach (Village other in byId.Values)
+            {
+                if (other == village) continue;
+                VillagePlot theirs = OverlappingIn(other, minX, minZ, maxX, maxZ, margin);
+                if (theirs != null) return theirs;
+            }
+            return null;
+        }
+
+        private static VillagePlot OverlappingIn(Village village, int minX, int minZ, int maxX, int maxZ, int margin)
+        {
+            if (village?.Plots == null) return null;
             foreach (VillagePlot p in village.Plots)
             {
                 if (p.State == EnumPlotState.Abandoned) continue;
@@ -404,6 +426,11 @@ namespace FoundriesFrontiers
             {
                 if (p.State != EnumPlotState.Active) continue;
                 if (p.WorkerIds.Count > 0) continue;
+
+                // The old ForceDay could stamp a plot in the future. Left alone, that plot
+                // could not age out until the real clock caught up with the stamp.
+                if (p.LastWorkedTotalDays > now) p.LastWorkedTotalDays = now;
+
                 if (now - p.LastWorkedTotalDays < idle) continue;
 
                 p.State = EnumPlotState.Exhausted;
