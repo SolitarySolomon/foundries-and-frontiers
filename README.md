@@ -63,34 +63,52 @@ That gives you `dist/foundriesfrontiers_<version>.zip`. Drop it in `Vintagestory
 
 ## Status
 
-Pre-alpha. Phase A is finished and Phase B is under way. Villagers exist and act like
-people, villages exist as real records with claims and stores, but nobody is producing
-anything yet.
+Pre-alpha. Do not put this in a world you care about yet.
 
-The full plan and where it currently stands lives in
-[docs/BUILD_ORDER.md](docs/BUILD_ORDER.md).
+The plan has eight phases, A to H, and lives in
+[docs/BUILD_ORDER.md](docs/BUILD_ORDER.md) along with the reasoning behind it. Where it
+stands:
+
+- **Phase A, foundations: done.** The villager, the AI framework, pathfinding, carrying.
+- **Phase B, village and economy: done.** Villages are real records that work their own
+  plots and fill their own stores.
+- **Phase C, construction: the machinery is done, the buildings are not.** A village can
+  queue a building, pay for it, and have a builder put it up block by block. There are no
+  finished schematics yet, so in practice nothing gets built. Terracing a building's
+  footprint before it goes up is also still to do.
+- **Phase D, the brain: not started.** Nothing decides what a village needs next, where it
+  should go, or who should do it. Right now those are set by hand with dev commands.
+
+So a village today will gather, farm, herd, quarry and mine on its own, but it will not
+plan, grow its population or build itself a town. That is Phase D and beyond.
 
 Working so far:
 
-- Build, packaging and deploy
-- Villager entity built on the seraph player model, with randomized appearance and voices
+- Villager entity built on the seraph player model, with randomized appearance, voices
   and hair that match the villager's gender
-- Cultures kept as data rather than code. Norman and Norse so far, each with their own
-  names, spoken lines and nametags
+- Cultures kept as data rather than code. Four ship (Norman, Norse, Woodfolk and
+  Emberkin), each with its own names, spoken lines and nametags, and another mod can add
+  one by dropping a file in
 - Greetings and short conversations between villagers as they go about their day
+- A daily schedule: work by day, sleep in an owned bed at night, shelter from bad weather
+- Villages as records: claim, roster, culture, tier and a ledger of resource pools, saved
+  with the world, with a cairn at the centre that names the place
+- Plots the village shapes and works, and nothing outside them. A village does not strip
+  the world around it
+- Jobs that produce something: lumberjack, farmer, herder, forager, deadfall gatherer,
+  digger, quarrier and miner. Tools are walked to, carried and worn down, and the game's
+  own mining tiers apply
+- Farming that follows the game's own rules: seed has to be owned to be sown, crops are
+  chosen for the local climate, fields get wells, and the soil's real nutrients drive
+  rotation
+- The construction pipeline: a schematic catalogue, build sites, and builders who draw
+  materials from the store and place them over several in-game days
+- Pathfinding adapted from VS Village
 - Dev tooling: state dump, time skip, live debug labels, counters
-- An AI task framework that staggers thinking across villagers and skips work when nobody
-  is nearby to see it
-- Pathfinding adapted from VS Village, and a goto task built on it
-- Carrying tools and loads, with tool tier feeding into how fast work gets done
 
-- Villages as records: claim, roster, culture, tier, saved with the world, with a stone
-  cairn at the centre that names the place when you look at it
-- A ledger of six pools with a daily flow figure that is measured from real deposits
-  rather than granted, because everything downstream depends on that number being honest
-
-Next up in Phase B: the storehouse, beds and workstations, a daily schedule, and the
-first jobs that actually produce something.
+Known rough edges: a review in December 2026 turned up a long list of defects across the
+existing systems, and those are being worked through before Phase D starts. Expect
+villagers to do odd things.
 
 ## Commands
 
