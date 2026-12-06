@@ -1,0 +1,30 @@
+// Bench §11, tier 0. Build 5 x 5 x 3, inside 3 x 3. Housing, 1 bed.
+// "Rammed earth to waist height on three sides, the fourth a reed screen."
+// The screen is stacked bamboo, the nearest standing reed block. North at the top.
+{
+  "code": "shelter-emberkin",
+  "manifest": { "name": "Earth Screen", "need": "Housing", "cultures": ["emberkin"], "tier": 0, "quality": 1, "maxPerVillage": 0 },
+  "palette": {
+    "r": "rammed-light-plain",
+    "b": "stackedbamboo-ud",
+    "H": "bed-hay-head-south",
+    "f": "bed-hay-feet-south"
+  },
+  "layers": [
+    [ "bb.bb",
+      "rH..r",
+      "rf..r",
+      "r...r",
+      "rrrrr" ],
+    [ "bb.bb",
+      "r...r",
+      "r...r",
+      "r...r",
+      "rrrrr" ],
+    [ "bb.bb",
+      ".....",
+      ".....",
+      ".....",
+      "....." ]
+  ]
+}

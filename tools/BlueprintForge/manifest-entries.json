@@ -1,0 +1,284 @@
+[
+  {
+    "code": "campfire",
+    "name": "Campfire",
+    "need": "Amenity",
+    "cultures": [],
+    "tier": 0,
+    "quality": 1,
+    "maxPerVillage": 1
+  },
+  {
+    "code": "camplarder",
+    "name": "Camp Larder",
+    "need": "Storage",
+    "cultures": [],
+    "tier": 0,
+    "quality": 1,
+    "maxPerVillage": 1
+  },
+  {
+    "code": "commonsfirepit-emberkin",
+    "name": "Cook Yard",
+    "need": "Amenity",
+    "cultures": [
+      "emberkin"
+    ],
+    "tier": 1,
+    "quality": 1,
+    "maxPerVillage": 1
+  },
+  {
+    "code": "commonsfirepit-norman",
+    "name": "Fire Yard",
+    "need": "Amenity",
+    "cultures": [
+      "norman"
+    ],
+    "tier": 1,
+    "quality": 1,
+    "maxPerVillage": 1
+  },
+  {
+    "code": "commonsfirepit-norse",
+    "name": "Fire Hall",
+    "need": "Amenity",
+    "cultures": [
+      "norse"
+    ],
+    "tier": 1,
+    "quality": 1,
+    "maxPerVillage": 1
+  },
+  {
+    "code": "commonsfirepit-woodfolk",
+    "name": "Fire Ring",
+    "need": "Amenity",
+    "cultures": [
+      "woodfolk"
+    ],
+    "tier": 1,
+    "quality": 1,
+    "maxPerVillage": 1
+  },
+  {
+    "code": "headmanshut-emberkin",
+    "name": "Courtyard House",
+    "need": "Housing",
+    "cultures": [
+      "emberkin"
+    ],
+    "tier": 1,
+    "quality": 2,
+    "maxPerVillage": 1
+  },
+  {
+    "code": "headmanshut-norman",
+    "name": "Hall House",
+    "need": "Housing",
+    "cultures": [
+      "norman"
+    ],
+    "tier": 1,
+    "quality": 2,
+    "maxPerVillage": 1
+  },
+  {
+    "code": "headmanshut-norse",
+    "name": "Long Hall",
+    "need": "Housing",
+    "cultures": [
+      "norse"
+    ],
+    "tier": 1,
+    "quality": 2,
+    "maxPerVillage": 1
+  },
+  {
+    "code": "headmanshut-woodfolk",
+    "name": "Great Round House",
+    "need": "Housing",
+    "cultures": [
+      "woodfolk"
+    ],
+    "tier": 1,
+    "quality": 2,
+    "maxPerVillage": 1
+  },
+  {
+    "code": "hovel-emberkin-a",
+    "name": "Flat Roof House",
+    "need": "Housing",
+    "cultures": [
+      "emberkin"
+    ],
+    "tier": 1,
+    "quality": 1,
+    "maxPerVillage": 0
+  },
+  {
+    "code": "hovel-emberkin-b",
+    "name": "Yard House",
+    "need": "Housing",
+    "cultures": [
+      "emberkin"
+    ],
+    "tier": 1,
+    "quality": 1,
+    "maxPerVillage": 0
+  },
+  {
+    "code": "hovel-emberkin-c",
+    "name": "Party Wall House",
+    "need": "Housing",
+    "cultures": [
+      "emberkin"
+    ],
+    "tier": 1,
+    "quality": 1,
+    "maxPerVillage": 0
+  },
+  {
+    "code": "hovel-norman-a",
+    "name": "Cot",
+    "need": "Housing",
+    "cultures": [
+      "norman"
+    ],
+    "tier": 1,
+    "quality": 1,
+    "maxPerVillage": 0
+  },
+  {
+    "code": "hovel-norman-b",
+    "name": "Two Bay House",
+    "need": "Housing",
+    "cultures": [
+      "norman"
+    ],
+    "tier": 1,
+    "quality": 1,
+    "maxPerVillage": 0
+  },
+  {
+    "code": "hovel-norman-c",
+    "name": "Stone Footed House",
+    "need": "Housing",
+    "cultures": [
+      "norman"
+    ],
+    "tier": 1,
+    "quality": 2,
+    "maxPerVillage": 0
+  },
+  {
+    "code": "hovel-norse-a",
+    "name": "Turf Hall",
+    "need": "Housing",
+    "cultures": [
+      "norse"
+    ],
+    "tier": 1,
+    "quality": 1,
+    "maxPerVillage": 0
+  },
+  {
+    "code": "hovel-norse-b",
+    "name": "Stave Hall",
+    "need": "Housing",
+    "cultures": [
+      "norse"
+    ],
+    "tier": 1,
+    "quality": 1,
+    "maxPerVillage": 0
+  },
+  {
+    "code": "hovel-norse-c",
+    "name": "Byre House",
+    "need": "Housing",
+    "cultures": [
+      "norse"
+    ],
+    "tier": 1,
+    "quality": 1,
+    "maxPerVillage": 0
+  },
+  {
+    "code": "hovel-woodfolk-a",
+    "name": "Stilt Hut",
+    "need": "Housing",
+    "cultures": [
+      "woodfolk"
+    ],
+    "tier": 1,
+    "quality": 1,
+    "maxPerVillage": 0
+  },
+  {
+    "code": "hovel-woodfolk-b",
+    "name": "Twin Huts",
+    "need": "Housing",
+    "cultures": [
+      "woodfolk"
+    ],
+    "tier": 1,
+    "quality": 1,
+    "maxPerVillage": 0
+  },
+  {
+    "code": "hovel-woodfolk-c",
+    "name": "Tree House",
+    "need": "Housing",
+    "cultures": [
+      "woodfolk"
+    ],
+    "tier": 1,
+    "quality": 1,
+    "maxPerVillage": 0
+  },
+  {
+    "code": "shelter-emberkin",
+    "name": "Earth Screen",
+    "need": "Housing",
+    "cultures": [
+      "emberkin"
+    ],
+    "tier": 0,
+    "quality": 1,
+    "maxPerVillage": 0
+  },
+  {
+    "code": "shelter-norman",
+    "name": "Cob Stubs",
+    "need": "Housing",
+    "cultures": [
+      "norman"
+    ],
+    "tier": 0,
+    "quality": 1,
+    "maxPerVillage": 0
+  },
+  {
+    "code": "shelter-norse",
+    "name": "Turf Shelter",
+    "need": "Housing",
+    "cultures": [
+      "norse"
+    ],
+    "tier": 0,
+    "quality": 1,
+    "maxPerVillage": 0
+  },
+  {
+    "code": "shelter-woodfolk",
+    "name": "Pole Ring",
+    "need": "Housing",
+    "cultures": [
+      "woodfolk"
+    ],
+    "tier": 0,
+    "quality": 1,
+    "maxPerVillage": 0
+  }
+]

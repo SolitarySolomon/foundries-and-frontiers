@@ -1,0 +1,52 @@
+// Bench 11b, tier 1. Build 7 x 7 x 5, inside 5 x 3. Housing, 1 bed.
+// A mud brick room with a flat roof and one blank wall: the west wall has no opening, so
+// the next house can be built against it. The door is set two blocks back from the south
+// face at the end of a passage through a thick front wall. A high window to the east.
+// North at the top.
+{
+  "code": "hovel-emberkin-c",
+  "manifest": { "name": "Party Wall House", "need": "Housing", "cultures": ["emberkin"], "tier": 1, "quality": 1, "maxPerVillage": 0 },
+  "palette": {
+    "m": "mudbrick-light",
+    "D": { "door": "door-solid-oak", "facing": "south" },
+    "H": "bed-wood-head-south",
+    "f": "bed-wood-feet-south"
+  },
+  "layers": [
+    [ "mmmmmmm",
+      "mH....m",
+      "mf....m",
+      "m.....m",
+      "mmmDmmm",
+      "mmm.mmm",
+      "mmm.mmm" ],
+    [ "mmmmmmm",
+      "m.....m",
+      "m.....m",
+      "m.....m",
+      "mmmDmmm",
+      "mmm.mmm",
+      "mmm.mmm" ],
+    [ "mmmmmmm",
+      "m.....m",
+      "m......",
+      "m.....m",
+      "mmmmmmm",
+      "mmm.mmm",
+      "mmm.mmm" ],
+    [ "mmmmmmm",
+      "m.....m",
+      "m.....m",
+      "m.....m",
+      "mmmmmmm",
+      "mmmmmmm",
+      "mmmmmmm" ],
+    [ "mmmmmmm",
+      "mmmmmmm",
+      "mmmmmmm",
+      "mmmmmmm",
+      "mmmmmmm",
+      "mmmmmmm",
+      "mmmmmmm" ]
+  ]
+}
