@@ -185,9 +185,30 @@ namespace FoundriesFrontiers
             {
                 if (!s.IsOpen) continue;
                 if (s.BuilderEntityId == builderId) return s;
-                if (free == null && s.BuilderEntityId == 0) free = s;
+                if (free == null && !HeldByAWorkingBuilder(village, s)) free = s;
             }
             return free;
+        }
+
+        /// <summary>
+        /// Whether the builder a site names is really there to work it.
+        ///
+        /// The holder's id is persisted, and nothing clears it if the server stops while a
+        /// builder holds a site or if that builder dies or leaves. A site held by somebody
+        /// who will never come back stayed open, so the village's one build slot was full,
+        /// and it never built anything again with no line in any log. A holder that is not
+        /// a loaded, living builder of this village is treated as nobody. One that is
+        /// merely unloaded is not working the site either, and whoever is here may take it.
+        /// </summary>
+        private bool HeldByAWorkingBuilder(Village village, VillageBuildSite s)
+        {
+            if (s.BuilderEntityId == 0) return false;
+
+            FFVillager holder = sapi.World.GetEntityById(s.BuilderEntityId) as FFVillager;
+            return holder != null
+                && holder.Alive
+                && holder.Trade == EnumTrade.Builder
+                && holder.VillageId == village.Id;
         }
 
         // --- paying --------------------------------------------------------------------
