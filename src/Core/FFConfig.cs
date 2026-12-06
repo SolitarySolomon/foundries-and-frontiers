@@ -443,6 +443,12 @@ namespace FoundriesFrontiers
             /// <summary>How far from a field's centre the outer wells of the grid go.</summary>
             [JsonProperty] public int FieldGridSpacing = 4;
 
+            /// <summary>
+            /// How long a field remembers that a crop died in it, in game years. While it
+            /// remembers, that field will not grow that crop and picks the hardiest crop
+            /// it holds instead. The length of a year comes from the world's calendar.
+            /// </summary>
+            [JsonProperty] public float DeadCropMemoryYears = 1f;
 
             /// <summary>How many kinds of seed a village is founded with.</summary>
             [JsonProperty] public int FoundingSeedKinds = 3;

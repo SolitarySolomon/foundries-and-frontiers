@@ -192,6 +192,12 @@ namespace FoundriesFrontiers
         /// </summary>
         [JsonProperty] public bool IrrigationUpgraded;
 
+        /// <summary>
+        /// Crops that died in this field, by seed code, and the game day each last died.
+        /// A field remembers this for a while and will not sow a crop that has just
+        /// proved the weather here kills it.
+        /// </summary>
+        [JsonProperty] public Dictionary<string, double> CropDeaths = new Dictionary<string, double>();
 
         /// <summary>
         /// Game day after which this plot is worth looking at again, or negative if it

@@ -187,6 +187,158 @@ namespace FoundriesFrontiers
             return village.ViableSeeds.Contains(seedCode);
         }
 
+        // --- crops that died ---------------------------------------------------------
+
+        /// <summary>
+        /// The field's own climate read, hardiest crop first, kept for the session.
+        ///
+        /// Keyed by village and plot together, because plot ids are only unique inside
+        /// one village. Not saved: it is a measurement, and measuring again after a
+        /// restart costs twenty-four climate reads once per field that has lost a crop.
+        /// </summary>
+        private readonly Dictionary<(long Village, int Plot), List<string>> fieldClimate =
+            new Dictionary<(long, int), List<string>>();
+
+        /// <summary>How long a field remembers a death, in game days, from the world's own calendar.</summary>
+        private double DeadCropMemoryDays()
+        {
+            double year = sapi.World.Calendar.DaysPerYear;
+            return Math.Max(0, FFConfig.Current.Work.DeadCropMemoryYears) * year;
+        }
+
+        /// <summary>
+        /// Writes down that a crop died in this field.
+        ///
+        /// Called once per dead square, so a frost that takes a whole field calls it a
+        /// hundred and sixty-nine times. Only the first in a spell says anything, and the
+        /// field's crop is dropped so the next sowing has to choose again rather than
+        /// putting the same plant back into the ground that just killed it.
+        /// </summary>
+        public void RecordCropDeath(Village village, VillagePlot plot, string seedCode)
+        {
+            if (village == null || plot == null || seedCode == null) return;
+
+            plot.CropDeaths ??= new Dictionary<string, double>();
+
+            bool fresh = !DiedHereRecently(plot, seedCode);
+            plot.CropDeaths[seedCode] = sapi.World.Calendar.TotalDays;
+
+            if (plot.CropCode == seedCode) plot.CropCode = null;
+
+            if (fresh)
+            {
+                string name = seedCode.StartsWith("seeds-") ? seedCode.Substring("seeds-".Length) : seedCode;
+                sapi.Logger.Notification(
+                    "[F&F] The {0} in {1}'s field #{2} died of the weather. That field will not grow it "
+                    + "for {3:0} days and will sow the hardiest crop it has instead.",
+                    name, village.Name, plot.Id, DeadCropMemoryDays());
+            }
+        }
+
+        /// <summary>Whether this crop died in this field within the remembered spell.</summary>
+        public bool DiedHereRecently(VillagePlot plot, string seedCode)
+        {
+            if (plot?.CropDeaths == null || seedCode == null) return false;
+            if (!plot.CropDeaths.TryGetValue(seedCode, out double when)) return false;
+
+            return sapi.World.Calendar.TotalDays - when < DeadCropMemoryDays();
+        }
+
+        /// <summary>Whether this field has lost any crop recently. Cheap, and asked once per square.</summary>
+        public bool FieldHasRecentDeath(VillagePlot plot)
+        {
+            if (plot?.CropDeaths == null || plot.CropDeaths.Count == 0) return false;
+
+            double now = sapi.World.Calendar.TotalDays;
+            double span = DeadCropMemoryDays();
+
+            foreach (var kv in plot.CropDeaths)
+            {
+                if (now - kv.Value < span) return true;
+            }
+            return false;
+        }
+
+        /// <summary>
+        /// The seed to re-sow a field that has lost a crop, chosen the way the founding
+        /// kit is: hardiest first.
+        ///
+        /// The ordinary choice goes by how much seed there is, or by what the ground
+        /// has spare, and only asks whether a crop survives at all. That is the right
+        /// question for a healthy field. For a field where something has just died it
+        /// is the wrong one, because the crop that died had already passed it. So this
+        /// asks the same thing the kit asks, which crop has the most room at both ends of
+        /// the year, and asks it **at the field** rather than at the village centre, since
+        /// a field up a hillside is colder than the square.
+        ///
+        /// Never a crop that died here within the remembered spell, and never one the
+        /// village has no seed of. Null when nothing qualifies, which leaves the field
+        /// resting until the memory runs out. That is a real outcome: a field where
+        /// everything the village owns keeps dying should not be fed more seed.
+        /// </summary>
+        public string HardiestSeedFor(Village village, VillagePlot plot)
+        {
+            if (village?.SeedStock == null || plot == null) return null;
+
+            List<string> order = FieldClimate(village, plot, out bool measured);
+
+            if (measured)
+            {
+                foreach (string code in order)
+                {
+                    if (SeedCount(village, code) <= 0) continue;
+                    if (DiedHereRecently(plot, code)) continue;
+                    return code;
+                }
+
+                return null;
+            }
+
+            // Nobody can read the climate, here or at the centre. Same rule as
+            // SeedSurvivesHere: a village that plants nothing is worse than one that plants
+            // something risky, so take whatever there is most of that has not just died
+            // here.
+            string best = null;
+            int bestCount = 0;
+
+            foreach (var kv in village.SeedStock)
+            {
+                if (kv.Value <= bestCount) continue;
+                if (DiedHereRecently(plot, kv.Key)) continue;
+                best = kv.Key;
+                bestCount = kv.Value;
+            }
+
+            return best;
+        }
+
+        private List<string> FieldClimate(Village village, VillagePlot plot, out bool measured)
+        {
+            measured = true;
+
+            var key = (village.Id, plot.Id);
+            if (fieldClimate.TryGetValue(key, out List<string> had)) return had;
+
+            var catalogue = sapi.ModLoader.GetModSystem<WorldCatalogue>();
+            if (catalogue != null)
+            {
+                List<string> viable = catalogue.SeedsThatSurvive(sapi, plot.Centre, out bool seen);
+                if (seen)
+                {
+                    fieldClimate[key] = viable;
+                    return viable;
+                }
+            }
+
+            // Cannot see the field's own ground. Fall back to the village's read, which
+            // is the same measurement taken at the centre and is sorted the same way,
+            // hardiest first. Not cached, so the field is measured properly once it can be.
+            if (village.ViableSeedsMeasured && village.ViableSeeds != null) return village.ViableSeeds;
+
+            measured = false;
+            return new List<string>();
+        }
+
         /// <summary>
         /// Takes the seed out of a stack a harvest produced, and says how many it took.
         ///

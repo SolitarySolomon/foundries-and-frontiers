@@ -164,6 +164,9 @@ namespace FoundriesFrontiers
 
             ItemStack[] drops = block.GetDrops(entity.World, pos, null) ?? Array.Empty<ItemStack>();
 
+            // Which crop this was, read before the block entity holding it goes away.
+            string died = DeadSeedCode(pos, drops);
+
             // Clear before banking, the same order BreakAndCarry uses. Setting a block in
             // an unloaded chunk is a silent no-op, and doing it the other way round would
             // pay the village for a dead crop still standing, which the farmer would come
@@ -173,6 +176,11 @@ namespace FoundriesFrontiers
 
             Block now = ba.GetBlock(pos);
             if (now != null && now.Id != 0 && IsDeadCrop(now)) return false;
+
+            // Written down after the clear succeeded, not before. The field now knows
+            // this crop dies here and will choose something hardier for this square.
+            Village village = Home;
+            if (village != null && Plot != null) Registry.RecordCropDeath(village, Plot, died);
 
             if (ReservedForWater(pos)) TryUpgradeWater();
 
@@ -193,6 +201,35 @@ namespace FoundriesFrontiers
             }
 
             return true;
+        }
+
+        /// <summary>
+        /// The seed code of the crop a dead crop block used to be.
+        ///
+        /// The block entity holds the crop itself, so that is asked first. Failing that,
+        /// whatever seed the drops carry. Failing that, the field's own crop, which is
+        /// what was sown there in every case but a field that changed crop while this
+        /// square stood dead.
+        /// </summary>
+        private string DeadSeedCode(BlockPos pos, ItemStack[] drops)
+        {
+            if (entity.World.BlockAccessor.GetBlockEntity(pos) is BlockEntityDeadCrop dead
+                && dead.Inventory != null && dead.Inventory.Count > 0 && !dead.Inventory[0].Empty)
+            {
+                Block was = dead.Inventory[0].Itemstack?.Block;
+                if (was?.Code != null && was.FirstCodePart() == "crop")
+                {
+                    string code = "seeds-" + was.FirstCodePart(1);
+                    if (Catalogue?.CropFor(code) != null) return code;
+                }
+            }
+
+            foreach (ItemStack drop in drops)
+            {
+                if (drop?.Item is ItemPlantableSeed && drop.Item.Code?.Path != null) return drop.Item.Code.Path;
+            }
+
+            return Plot?.CropCode;
         }
 
         // --- relaying ----------------------------------------------------------------
@@ -369,6 +406,15 @@ namespace FoundriesFrontiers
             if (plot == null) return null;
 
             string chosen = plot.CropCode;
+
+            // **A field that has just lost a crop chooses the way the founding kit does.**
+            //
+            // The ordinary rules below only ask whether a crop survives here at all, and
+            // the crop that died had already passed that test, which is how a farmer
+            // clears a frozen field and sows the same thing straight back. So for as long
+            // as the field remembers the death it sows the hardiest crop it holds, read
+            // at the field itself, and never the one that died.
+            if (Registry.FieldHasRecentDeath(plot)) return Registry.HardiestSeedFor(village, plot);
 
             if (chosen != null
                 && Registry.SeedCount(village, chosen) > 0
