@@ -90,6 +90,21 @@ namespace FoundriesFrontiers
 
         [JsonProperty] public double StartedTotalDays;
 
+        /// <summary>
+        /// When the next block's position was first found taken by something that is not
+        /// the village's, or -1 when nothing is in the way. Persisted so that a restart
+        /// does not reset the clock on a site that can never finish.
+        /// </summary>
+        [JsonProperty] public double BlockedSinceTotalDays = -1;
+
+        /// <summary>
+        /// Whether this site was started again from block zero because its layout changed
+        /// under it. Only then may placement write over blocks of its own plan that are
+        /// already standing, since those are its own walls from the first attempt. Any
+        /// other time a matching block in the way is a player's, made of the same planks.
+        /// </summary>
+        [JsonProperty] public bool Restarted;
+
         /// <summary>Who is working on it, or 0 for nobody.</summary>
         [JsonProperty] public long BuilderEntityId;
 

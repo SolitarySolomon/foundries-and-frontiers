@@ -301,6 +301,7 @@ namespace FoundriesFrontiers
 
                 site.Placed = 0;
                 site.LayoutCount = layout.Count;
+                site.Restarted = true;
                 site.Total = Math.Max(1, layout.Count);
             }
 
@@ -324,10 +325,12 @@ namespace FoundriesFrontiers
                 else ClearFootprint(plan, site);
             }
 
+            HashSet<int> ownBlocks = null;
+
             while (site.Placed < layout.Count && placed < blocks)
             {
-                (BlockPos offset, Block authored) = layout[site.Placed++];
-                if (authored == null || authored.Id == 0) continue;
+                (BlockPos offset, Block authored) = layout[site.Placed];
+                if (authored == null || authored.Id == 0) { site.Placed++; continue; }
 
                 // Every blueprint is hand-built in oak and granite. This is where those
                 // become the wood and the rock this village actually stands in, so one
@@ -337,14 +340,38 @@ namespace FoundriesFrontiers
                 Block block = MaterialRemap.Localise(sapi.World, authored, village.WoodType, village.RockType);
 
                 var at = new BlockPos(origin.X + offset.X, origin.Y + offset.Y, origin.Z + offset.Z, 0);
-                if (!ba.IsValidPos(at)) continue;
 
                 // Water and lava live on their own layer. Writing a fluid into the solid
                 // layer erases the block placed underneath it a moment earlier, which is
                 // how a well ends up as a hole.
-                ba.SetBlock(block.BlockId, at, block.ForFluidsLayer ? 2 : 1);
+                int layer = block.ForFluidsLayer ? BlockLayersAccess.Fluid : BlockLayersAccess.Solid;
+
+                // Siting checked the footprint, but days can pass between siting and this
+                // block, and a player can build in that time. Look before writing:
+                // SetBlock over a chest removes its block entity and everything in it with
+                // no drops, and nothing would ever say so.
+                Block there = ba.IsValidPos(at) ? ba.GetBlock(at, layer) : null;
+                if (there != null && there.Id == block.BlockId)
+                {
+                    // Already standing, from before a restart. Nothing to do.
+                    site.Placed++;
+                    placed++;
+                    continue;
+                }
+
+                if (there == null || !MayPlaceOver(at, there, layer, site, plan, village, ref ownBlocks))
+                {
+                    if (placed > 0) site.BlockedSinceTotalDays = -1;
+                    Obstructed(village, site, at, there);
+                    return placed;
+                }
+
+                ba.SetBlock(block.BlockId, at, layer);
+                site.Placed++;
                 placed++;
             }
+
+            if (placed > 0) { site.BlockedSinceTotalDays = -1; site.Holdup = ""; }
 
             if (site.Placed >= layout.Count)
             {
@@ -352,6 +379,69 @@ namespace FoundriesFrontiers
             }
 
             return placed;
+        }
+
+        /// <summary>
+        /// How many in-game days a site may sit behind something that is not the village's
+        /// before the village gives it up. Long enough for a player who dropped a torch in
+        /// the way to notice the holdup and move it; short enough that one stray block does
+        /// not hold the village's only build slot for good.
+        /// </summary>
+        private const double ObstructedGiveUpDays = 2.0;
+
+        /// <summary>
+        /// Whether the block found at a layout position may be written over: air, growth,
+        /// terrain, or a block of this same building left over from an earlier attempt
+        /// that was restarted, as long as it holds nothing.
+        /// </summary>
+        private bool MayPlaceOver(
+            BlockPos at, Block there, int layer, VillageBuildSite site, BuildingPlan plan, Village village,
+            ref HashSet<int> own)
+        {
+            if (there.Id == 0) return true;
+
+            if (layer == BlockLayersAccess.Fluid) return there.IsLiquid();
+
+            if (MayBuildOver(at, there)) return true;
+            if (sapi.World.BlockAccessor.GetBlockEntity(at) != null) return false;
+
+            // A site whose layout changed under it starts again from block zero, and its
+            // own walls are then the thing standing in the way. Those are the village's.
+            // Only then: a player's plank wall is made of the same planks as the plan.
+            if (!site.Restarted) return false;
+            if (own == null)
+            {
+                own = new HashSet<int>();
+                foreach ((BlockPos _, Block b) in plan.LayoutFor(sapi.World, site.Rotation))
+                {
+                    if (b == null) continue;
+                    own.Add(MaterialRemap.Localise(sapi.World, b, village.WoodType, village.RockType).BlockId);
+                }
+            }
+            return own.Contains(there.BlockId);
+        }
+
+        /// <summary>
+        /// Something that is not the village's is standing where the next block goes.
+        /// The site stops and says so, and after a couple of days of that it is given up,
+        /// because an open site holds the village's build slot and a site that can never
+        /// finish would hold it forever.
+        /// </summary>
+        private void Obstructed(Village village, VillageBuildSite site, BlockPos at, Block there)
+        {
+            double now = sapi.World.Calendar.TotalDays;
+            string what = there?.Code?.ToShortString() ?? "the edge of the world";
+
+            if (site.BlockedSinceTotalDays < 0) site.BlockedSinceTotalDays = now;
+
+            if (now - site.BlockedSinceTotalDays >= ObstructedGiveUpDays)
+            {
+                Abandon(village, site, "a " + what + " that is not the village's has been in the way at "
+                    + at + " for " + ObstructedGiveUpDays.ToString("0") + " days");
+                return;
+            }
+
+            site.Holdup = "a " + what + " that is not the village's is in the way at " + at;
         }
 
         /// <summary>
@@ -655,7 +745,13 @@ namespace FoundriesFrontiers
                 double dx = x - village.CentreX, dz = z - village.CentreZ;
                 float score = -(float)Math.Sqrt(dx * dx + dz * dz) - (maxY - minY) * 2f;
 
-                if (score > bestScore)
+                // Only a candidate that would win is worth reading block by block. The
+                // walk is the expensive part of this, and doing it after the cheap tests
+                // and the score keeps it to a handful of footprints a day.
+                if (score <= bestScore) continue;
+
+                if (!FootprintIsFree(x, minY, z, w, d, Math.Max(1, plan.SizeY), cfg.FlatnessTolerance)) continue;
+
                 {
                     bestScore = score;
                     best = new BlockPos(x, minY, z, 0);
@@ -698,6 +794,81 @@ namespace FoundriesFrontiers
             yield return (x, z + d - 1);
             yield return (x + w - 1, z + d - 1);
             yield return (x + w / 2, z + d / 2);
+        }
+
+        /// <summary>
+        /// Whether every block in a building's volume is something the village may build
+        /// over, read block by block.
+        ///
+        /// Siting used to sample five columns for height and water and never look at what
+        /// was standing there, and placement then wrote every block unconditionally. Writing
+        /// over a chest removes its block entity with no drops, so a cottage sited across a
+        /// player's cabin took the cabin and everything in it, and the log said the village
+        /// had finished a cottage.
+        ///
+        /// What may be built over: air, growth the clearing pass would cut, and terrain.
+        /// **Terrain has to pass**, because the origin is the lowest corner, so on any slope
+        /// the high side of the footprint has hillside in it, and refusing that would
+        /// refuse every site that is not perfectly flat. But only up to the flatness
+        /// tolerance: terrain higher than that inside the footprint is a ridge the five
+        /// samples missed, and it is refused rather than built through.
+        ///
+        /// Also refused: liquid anywhere in the volume, a position outside the world, and
+        /// any part of the volume in a chunk that is not loaded, because a read there
+        /// answers air and air passes everything. And a grown trunk in the course just above
+        /// the roof, because the clearing pass cuts only inside the volume and would leave
+        /// the rest of the tree floating over the house.
+        /// </summary>
+        private bool FootprintIsFree(int x, int y, int z, int w, int d, int h, int tolerance)
+        {
+            IBlockAccessor ba = sapi.World.BlockAccessor;
+            var pos = new BlockPos(0, 0, 0, 0);
+            tolerance = Math.Max(0, tolerance);
+
+            for (int dx = 0; dx < w; dx++)
+            {
+                for (int dz = 0; dz < d; dz++)
+                {
+                    for (int dy = 0; dy <= h; dy++)
+                    {
+                        pos.Set(x + dx, y + dy, z + dz);
+                        if (!ba.IsValidPos(pos)) return false;
+                        if (ba.GetChunkAtBlockPos(pos) == null) return false;
+
+                        Block b = ba.GetBlock(pos, BlockLayersAccess.Solid);
+
+                        if (dy == h)
+                        {
+                            if (MaterialRemap.IsGrownTrunk(b)) return false;
+                            continue;
+                        }
+
+                        Block fluid = ba.GetBlock(pos, BlockLayersAccess.Fluid);
+                        if (fluid != null && fluid.Id != 0 && fluid.IsLiquid()) return false;
+
+                        if (b == null || b.Id == 0) continue;
+
+                        if (!MayBuildOver(pos, b)) return false;
+                        if (dy >= tolerance && Ground.IsTerrain(b)) return false;
+                    }
+                }
+            }
+
+            return true;
+        }
+
+        /// <summary>
+        /// Whether a block standing where a building's block is about to go may be
+        /// replaced by it: air, growth, or terrain with nothing stored in it. Anything else,
+        /// and in particular anything with a block entity, is somebody's and is refused.
+        /// </summary>
+        private bool MayBuildOver(BlockPos pos, Block b)
+        {
+            if (b == null || b.Id == 0) return true;
+            if (b.IsLiquid()) return false;
+            if (sapi.World.BlockAccessor.GetBlockEntity(pos) != null) return false;
+            if (IsGrowth(pos, b)) return true;
+            return Ground.IsTerrain(b);
         }
 
         private bool OverlapsASite(Village village, int x, int z, int w, int d)
