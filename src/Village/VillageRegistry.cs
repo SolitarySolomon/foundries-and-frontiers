@@ -326,9 +326,16 @@ namespace FoundriesFrontiers
         /// </summary>
         private void ReleaseEveryone(Village v)
         {
-            foreach (FFVillager villager in LoadedMembers(v.Id))
+            // Copied, because nothing here should depend on the list staying put while
+            // villagers are let go.
+            foreach (FFVillager villager in new List<FFVillager>(LoadedMembers(v.Id)))
             {
                 villager.VillageId = 0;
+
+                // Their plot belonged to the village too. RemovePlot already clears this;
+                // Remove and Abandon did not, so the two paths disagreed about whether a
+                // villager with no village could still have a plot id.
+                villager.ClearPlot();
                 villager.RefreshNameTag();
             }
         }
