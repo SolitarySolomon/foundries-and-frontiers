@@ -937,6 +937,25 @@ namespace FoundriesFrontiers
                 bool measurable = v.Ledger.ObservedFractionToday
                                   >= FFConfig.Current.Village.ObservedDayThreshold;
 
+                // **A village ahead of the calendar is brought back to it.**
+                //
+                // The loop below only runs while the village is behind, so one whose last
+                // day is in the future just stopped, silently, until the calendar caught
+                // up. Two ways in: /time set backwards, and the old /ff village day, which
+                // added a day to the clock every time it was typed. Meanwhile plots read
+                // the live calendar, so the two disagreed about what day it was.
+                if ((int)v.LastSimulatedDay > today)
+                {
+                    sapi.Logger.Warning(
+                        "[F&F] {0} thought it was day {1} and the calendar says {2}. Going by the calendar.",
+                        v.Name, (int)v.LastSimulatedDay, today);
+                    v.LastSimulatedDay = today;
+                }
+
+                // Measured before the loop moves it, or the warning below reports a
+                // number the loop has already eaten into.
+                int behind = today - (int)v.LastSimulatedDay;
+
                 int caughtUp = 0;
                 while ((int)v.LastSimulatedDay < today && caughtUp < MaxDaysCaughtUpAtOnce)
                 {
@@ -948,46 +967,70 @@ namespace FoundriesFrontiers
                     // village a week behind would end up with one real day, six invented
                     // ones, full confidence, and a measured rate a seventh of the truth.
                     bool dayObserved = measurable && caughtUp == 0;
-                    v.Ledger.RollDay(dayObserved);
-
-                    // Same rule for time at tier. A tier gate asks for a condition to have
-                    // held for a stretch, and a day nobody watched is a day nobody saw it
-                    // hold. Counting every caught-up day handed a village unloaded for a
-                    // season a hundred days at tier in one tick, so the one nobody visits
-                    // would have cleared the gate faster than the one being played beside.
-                    // Fast-forward (F1) decides what unwatched time is worth, not this.
-                    if (dayObserved) v.DaysAtCurrentTier++;
 
                     // Who was seen is a question about the day that just closed, so it is
-                    // settled on the first turn and forgotten either way.
-                    if (dayObserved) ReconcileRoster(v);
-                    else if (caughtUp == 0 && seenToday.TryGetValue(v.Id, out HashSet<long> seen)) seen.Clear();
+                    // forgotten after the first turn whether or not it was asked.
+                    bool reconcile = dayObserved;
+                    if (!dayObserved && caughtUp == 0 && seenToday.TryGetValue(v.Id, out HashSet<long> seen)) seen.Clear();
+
                     v.LastSimulatedDay += 1;
                     caughtUp++;
 
-                    RepairMarkers(v);
+                    SimulateDay(v, dayObserved, reconcile);
 
-                    // Also here, not only at founding, so a village that predates the
-                    // seed store gets its kit rather than standing in a field it can
-                    // never plant. It is a no-op every day after the first.
-                    EnsureFoundingSeed(v);
-
-                    PruneFacilities(v);
-                    AssignBeds(v);
-                    AgePlots(v);
-                    StockToolRack(v);
-                    ConsiderBuilding(v);
-                    OnNewDay?.Invoke(v);
+                    // A day handler may have removed this village. Carrying on would roll
+                    // days onto a deleted record and put a cairn up for it.
+                    if (!byId.ContainsKey(v.Id)) break;
                 }
 
-                if (caughtUp >= MaxDaysCaughtUpAtOnce)
+                if (behind > MaxDaysCaughtUpAtOnce && byId.ContainsKey(v.Id))
                 {
                     sapi.Logger.Warning(
                         "[F&F] {0} was {1} days behind and only {2} were caught up. Skipping to today.",
-                        v.Name, today - (int)v.LastSimulatedDay, MaxDaysCaughtUpAtOnce);
+                        v.Name, behind, caughtUp);
                     v.LastSimulatedDay = today;
                 }
             }
+        }
+
+        /// <summary>
+        /// One day of a village's life, in the one order both the clock and the dev command
+        /// use. They used to differ: the command did the day's work before closing the
+        /// ledger where the clock did it after, and skipped handing out beds, so what a
+        /// tester saw from /ff village day was not what a live day did.
+        /// </summary>
+        /// <param name="observed">Whether the day goes in the ledger as measured.</param>
+        /// <param name="reconcileRoster">
+        /// Whether to count the day against members nobody saw. Only for a real watched
+        /// day: a forced day takes no time, so nobody had a chance to be seen in it.
+        /// </param>
+        private void SimulateDay(Village v, bool observed, bool reconcileRoster)
+        {
+            v.Ledger.RollDay(observed);
+
+            // Same rule for time at tier. A tier gate asks for a condition to have held
+            // for a stretch, and a day nobody watched is a day nobody saw it hold.
+            // Counting every caught-up day handed a village unloaded for a season a
+            // hundred days at tier in one tick, so the one nobody visits would have
+            // cleared the gate faster than the one being played beside. Fast-forward (F1)
+            // decides what unwatched time is worth, not this.
+            if (observed) v.DaysAtCurrentTier++;
+
+            if (reconcileRoster) ReconcileRoster(v);
+
+            RepairMarkers(v);
+
+            // Also here, not only at founding, so a village that predates the seed store
+            // gets its kit rather than standing in a field it can never plant. It is a
+            // no-op every day after the first.
+            EnsureFoundingSeed(v);
+
+            PruneFacilities(v);
+            AssignBeds(v);
+            AgePlots(v);
+            StockToolRack(v);
+            ConsiderBuilding(v);
+            OnNewDay?.Invoke(v);
         }
 
         /// <summary>
@@ -1079,21 +1122,23 @@ namespace FoundriesFrontiers
         }
 
         /// <summary>
-        /// Rolls one day by hand, for testing without touching the calendar. Always filed
-        /// as observed: you asked for the day, so the day counts.
+        /// Rolls one extra day by hand, for testing without touching the calendar. Always
+        /// filed as observed: you asked for the day, so the day counts.
+        ///
+        /// It runs exactly what the clock runs, in the same order, and it leaves
+        /// LastSimulatedDay alone. It used to add one to it every time, which put the
+        /// village a day into the future per use, and the real clock then did nothing for
+        /// that village until the calendar caught up. A forced day is an extra day, not
+        /// one borrowed from tomorrow.
+        ///
+        /// Anything that reads the live calendar rather than the village's own count,
+        /// plot ageing and quiet stamps, sees no time pass. That is the honest result: no
+        /// time did.
         /// </summary>
         public void ForceDay(Village v)
         {
-            if (v == null) return;
-            RepairMarkers(v);
-            EnsureFoundingSeed(v);
-            AgePlots(v);
-            StockToolRack(v);
-            ConsiderBuilding(v);
-            v.Ledger.RollDay(true);
-            v.DaysAtCurrentTier++;
-            v.LastSimulatedDay += 1;
-            OnNewDay?.Invoke(v);
+            if (v == null || !byId.ContainsKey(v.Id)) return;
+            SimulateDay(v, true, false);
         }
 
         /// <summary>
