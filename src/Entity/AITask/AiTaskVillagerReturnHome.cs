@@ -186,7 +186,10 @@ namespace FoundriesFrontiers
                 else if (!aimedDirect && failed)
                 {
                     // That stage was no more reachable than home. Aim nearer next time.
-                    stageLimit = lastStageDist - StageMinBlocks;
+                    // Halved rather than stepped: each new stage is a new goal, so the
+                    // pathfinder's memory of refusals does not cover it and every try is a
+                    // full search. 48, 24, 12 is three searches; 8-block steps were six.
+                    stageLimit = lastStageDist / 2;
                 }
                 else if (!aimedDirect)
                 {
