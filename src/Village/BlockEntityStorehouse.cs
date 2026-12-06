@@ -96,7 +96,20 @@ namespace FoundriesFrontiers
             inventory.LateInitialize(InventoryClassName + "-" + Pos, api);
             inventory.SlotModified += OnSlotModified;
 
-            if (api.Side == EnumAppSide.Server) RebuildFromLedger();
+            if (api.Side == EnumAppSide.Server)
+            {
+                RebuildFromLedger();
+
+                // A crate loading with the id of a village that no longer exists is either
+                // one whose village was removed or abandoned while it sat in an unloaded
+                // chunk, or a leftover from a build that never cleaned up. Either way it
+                // must not go on looking like a living village's stores, so settle it as
+                // soon as the chunk is finished loading rather than at the next day tick.
+                if (!Abandoned && VillageId != 0 && Village == null)
+                {
+                    api.Event.EnqueueMainThreadTask(() => Registry?.SettleOrphan(this), "ffsettleorphan");
+                }
+            }
         }
 
         private VillageRegistry Registry => Api?.ModLoader?.GetModSystem<VillageRegistry>();
@@ -194,10 +207,14 @@ namespace FoundriesFrontiers
         /// its tier has not unlocked, so a founding settlement has no planks to give you
         /// however many logs you push across the counter.
         /// </summary>
-        private ItemStack SampleStack(EnumVillageResource pool)
+        /// <remarks>
+        /// The tier is passed in rather than read off the village, because the one caller
+        /// that needs it is turning the crate into a ruin, and by then the village may
+        /// already be out of the registry or long gone.
+        /// </remarks>
+        private ItemStack SampleStack(EnumVillageResource pool, int tier)
         {
             var table = Api.ModLoader.GetModSystem<ResourceTable>();
-            int tier = Village?.Tier ?? 0;
             return StackFromCode(table?.PrimaryFormFor(pool, tier));
         }
 
@@ -243,9 +260,15 @@ namespace FoundriesFrontiers
             }
 
             float delta = shown - shownValue[(int)pool];
-            shownValue[(int)pool] = shown;
 
+            // Too small to be anything but rounding between how a rebuild and this sum the
+            // same stacks. Left out of shownValue rather than written into it, so a real
+            // but tiny change, a meal with a fraction of a serving say, adds up with the
+            // next one instead of being marked as seen, never credited, and then deleted
+            // by the next rebuild.
             if (Math.Abs(delta) < 0.001f) return;
+
+            shownValue[(int)pool] = shown;
 
             if (delta > 0)
             {
@@ -345,6 +368,14 @@ namespace FoundriesFrontiers
         {
             if (packetid == (int)EnumBlockEntityPacketId.Open && Api?.Side == EnumAppSide.Server)
             {
+                // An orphan is settled before anybody gets a look inside, not after.
+                // Settling a removed village's crate takes it out of the world, and then
+                // there is nothing left to open.
+                if (!Abandoned && VillageId != 0 && Village == null)
+                {
+                    Registry?.SettleOrphan(this);
+                    if (Api.World.BlockAccessor.GetBlockEntity(Pos) != this) return;
+                }
                 RebuildFromLedger();
             }
 
@@ -367,9 +398,18 @@ namespace FoundriesFrontiers
         /// full. What is standing in the crate is the remainder nobody managed to carry
         /// away, which is the right amount of reward for walking into somewhere that died.
         /// </summary>
-        public void AbandonWith(Village village, float survivingFraction)
+        /// <param name="villageName">Whose stores these were, for the hover text.</param>
+        /// <param name="tier">The village's tier, which decides what shape the goods take.</param>
+        /// <param name="wanted">Value per pool the ruin should hold, indexed by pool.</param>
+        /// <returns>
+        /// Value per pool that actually went in. Less than asked whenever a pool is worth
+        /// more than a row of full stacks, or has no shape this tier can make, and the
+        /// report has to say this figure rather than the one it asked for.
+        /// </returns>
+        public float[] AbandonWith(string villageName, int tier, float[] wanted)
         {
-            if (Api?.Side != EnumAppSide.Server) return;
+            var placed = new float[VillageResources.Count];
+            if (Api?.Side != EnumAppSide.Server) return placed;
 
             var table = Api.ModLoader.GetModSystem<ResourceTable>();
 
@@ -378,31 +418,74 @@ namespace FoundriesFrontiers
             {
                 for (int i = 0; i < Inventory.Count; i++) Inventory[i].Itemstack = null;
 
-                if (village != null)
+                foreach (EnumVillageResource pool in VillageResources.All)
                 {
-                    foreach (EnumVillageResource pool in VillageResources.All)
+                    float left = wanted != null && (int)pool < wanted.Length ? wanted[(int)pool] : 0;
+                    if (left <= 0) continue;
+
+                    ItemStack sample = SampleStack(pool, tier);
+                    if (sample == null) continue;
+
+                    float perItem = Math.Max(0.01f, table?.UnitValue(sample, pool) ?? 1f);
+                    int count = (int)Math.Floor(left / perItem);
+                    int maxStack = Math.Max(1, sample.Collectible.MaxStackSize);
+
+                    int first = StorehouseInventory.FirstSlotOf(pool);
+                    int put = 0;
+                    for (int c = 0; c < StorehouseInventory.Columns && count > 0; c++)
                     {
-                        float left = village.Ledger.Get(pool) * survivingFraction;
-                        if (left <= 0) continue;
-
-                        ItemStack sample = SampleStack(pool);
-                        if (sample == null) continue;
-
-                        float perItem = Math.Max(0.01f, table?.UnitValue(sample, pool) ?? 1f);
-                        int wanted = (int)Math.Floor(left / perItem);
-
-                        int first = StorehouseInventory.FirstSlotOf(pool);
-                        for (int c = 0; c < StorehouseInventory.Columns && wanted > 0; c++)
-                        {
-                            int take = Math.Min(wanted, sample.Collectible.MaxStackSize);
-                            ItemStack stack = sample.Clone();
-                            stack.StackSize = take;
-                            Inventory[first + c].Itemstack = stack;
-                            wanted -= take;
-                        }
+                        int take = Math.Min(count, maxStack);
+                        ItemStack stack = sample.Clone();
+                        stack.StackSize = take;
+                        Inventory[first + c].Itemstack = stack;
+                        count -= take;
+                        put += take;
                     }
 
-                    RuinedName = village.Name;
+                    placed[(int)pool] = put * perItem;
+                }
+
+                RuinedName = villageName ?? "";
+            }
+            finally
+            {
+                rebuilding = false;
+            }
+
+            Abandoned = true;
+            VillageId = 0;
+            MarkDirty(true);
+            return placed;
+        }
+
+        /// <summary>
+        /// Cuts the link to a village that no longer exists and keeps only the share a ruin
+        /// keeps of what was on the shelves. For a crate found pointing at a dead village
+        /// with no instructions about what it should become.
+        ///
+        /// Not the whole of it. The shelves were a copy of the ledger, up to a row of full
+        /// stacks per pool, and handing all of that over is the free stores A4 was about,
+        /// with the deletion swapped for a spill. Every stack is cut to the fraction,
+        /// rounded down, which never gives more than an abandonment would have.
+        /// </summary>
+        public void BecomeRuinAsItStands(float survivingFraction)
+        {
+            if (Api?.Side != EnumAppSide.Server) return;
+
+            float keep = GameMath.Clamp(survivingFraction, 0f, 1f);
+
+            rebuilding = true;
+            try
+            {
+                for (int i = 0; i < Inventory.Count; i++)
+                {
+                    ItemStack stack = Inventory[i].Itemstack;
+                    if (stack == null) continue;
+
+                    int left = (int)Math.Floor(stack.StackSize * keep);
+                    if (left <= 0) Inventory[i].Itemstack = null;
+                    else stack.StackSize = left;
+                    Inventory[i].MarkDirty();
                 }
             }
             finally
@@ -410,6 +493,7 @@ namespace FoundriesFrontiers
                 rebuilding = false;
             }
 
+            RuinedName = string.IsNullOrEmpty(VillageName) ? "" : VillageName;
             Abandoned = true;
             VillageId = 0;
             MarkDirty(true);
@@ -484,38 +568,50 @@ namespace FoundriesFrontiers
                 return;
             }
 
-            Inventory?.Clear();
-
-            // Second line of defence. The break should already have been refused before
-            // the engine got this far, so reaching here means something let it through.
-            // Put the crate back whole rather than leaving one standing with nothing
-            // behind it, which is the state that made it impossible to open.
-            if (Api?.Side == EnumAppSide.Server && VillageId != 0)
+            // Client side has no registry to ask. The client does not drop anything either,
+            // so all it has to do is not spill a copy of a ledger it was shown.
+            if (Api?.Side != EnumAppSide.Server)
             {
-                var registry = Api.ModLoader.GetModSystem<VillageRegistry>();
-                Village alive = registry?.Get(VillageId);
-                if (alive != null)
+                if (VillageId != 0) Inventory?.Clear();
+                return;
+            }
+
+            var registry = Api.ModLoader.GetModSystem<VillageRegistry>();
+            Village alive = VillageId != 0 ? registry?.Get(VillageId) : null;
+
+            if (alive != null)
+            {
+                // The shelves are a copy of the ledger, so they must not spill.
+                Inventory?.Clear();
+
+                // Second line of defence. The break should already have been refused
+                // before the engine got this far, so reaching here means something let it
+                // through. Put the crate back whole rather than leaving one standing with
+                // nothing behind it, which is the state that made it impossible to open.
+                BlockPos where = Pos.Copy();
+                Api.Event.EnqueueMainThreadTask(() =>
                 {
-                    BlockPos where = Pos.Copy();
-                    Api.Event.EnqueueMainThreadTask(() =>
-                    {
-                        registry.RestoreStorehouse(alive, where);
-                        Api.Logger.Warning(
-                            "[F&F] A break got past the refusal on {0}'s storehouse at {1}. Put it back.",
-                            alive.Name, where);
-                    }, "ffrestorestorehouse");
-                    return;
-                }
+                    registry.RestoreStorehouse(alive, where);
+                    Api.Logger.Warning(
+                        "[F&F] A break got past the refusal on {0}'s storehouse at {1}. Put it back.",
+                        alive.Name, where);
+                }, "ffrestorestorehouse");
+                return;
             }
 
-            Village v = Village;
-            if (v != null && Api?.Side == EnumAppSide.Server)
+            // A dead village's crate still waiting to be settled holds a copy of a ledger
+            // that no longer exists. Spilling it would be goods from nowhere.
+            if (VillageId != 0 && registry != null && registry.MustHoldCrateOf(VillageId))
             {
-                v.HasStorehouse = false;
-                Api.Logger.Notification(
-                    "[F&F] {0}'s storehouse was broken. Its stores are untouched; /ff village storehouse rebuilds it.",
-                    v.Name);
+                Inventory?.Clear();
+                return;
             }
+
+            // Nobody's crate: a leftover whose village is gone with no instructions, or
+            // one somebody placed by hand. What is in it is real, so it spills like any
+            // other box. This used to clear the inventory first and ask questions after,
+            // which deleted whatever a player had put in an orphaned crate.
+            base.OnBlockBroken(byPlayer);
         }
     }
 }

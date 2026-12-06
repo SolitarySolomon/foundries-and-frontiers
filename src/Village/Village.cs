@@ -93,8 +93,11 @@ namespace FoundriesFrontiers
         [JsonProperty] public VillageLedger Ledger = new VillageLedger();
 
         /// <summary>
-        /// Days held at the current tier. Tier gates require a condition to hold for a
-        /// stretch rather than for one lucky morning, so this is what they read.
+        /// Observed days held at the current tier. Tier gates require a condition to hold
+        /// for a stretch rather than for one lucky morning, so this is what they read.
+        ///
+        /// Only days the ledger files as observed count, for the same reason the ledger
+        /// refuses to invent unwatched days: nobody saw the condition hold on them.
         /// </summary>
         [JsonProperty] public int DaysAtCurrentTier;
 
@@ -172,6 +175,14 @@ namespace FoundriesFrontiers
         /// reverse index, so it gets reconciled rather than trusted blindly.
         /// </summary>
         [JsonProperty] public List<long> MemberIds = new List<long>();
+
+        /// <summary>
+        /// For each member, how many observed days in a row have closed without them being
+        /// loaded once. Past the configured limit they come off the roster, because an id
+        /// that never appears while the village itself is being watched is somebody lost
+        /// with a chunk, a crash or an admin's kill, not somebody round the corner.
+        /// </summary>
+        [JsonProperty] public Dictionary<long, int> MemberMissedDays = new Dictionary<long, int>();
 
         /// <summary>
         /// Whether the centre cairn is currently in the world. A broken cairn does not

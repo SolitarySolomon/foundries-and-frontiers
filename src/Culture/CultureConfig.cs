@@ -197,6 +197,18 @@ namespace FoundriesFrontiers
                         continue;
                     }
 
+                    // A file may name its culture something other than its file name, and
+                    // that is allowed, but it is said out loud. Done silently, norman.json
+                    // declaring "normans" left the default culture missing and every village
+                    // founded afterwards carrying a code that resolved to nothing.
+                    if (!string.IsNullOrWhiteSpace(culture.Code)
+                        && !string.Equals(culture.Code.Trim(), code, StringComparison.OrdinalIgnoreCase))
+                    {
+                        api.Logger.Warning(
+                            "[F&F] {0} declares its code as '{1}', so it is registered as '{1}', not '{2}'.",
+                            file, culture.Code.Trim(), code);
+                    }
+
                     if (!string.IsNullOrWhiteSpace(culture.Code)) code = culture.Code.Trim();
 
                     if (byCode.ContainsKey(code))
@@ -232,6 +244,13 @@ namespace FoundriesFrontiers
                 return;
             }
 
+            if (!byCode.ContainsKey(DefaultCulture))
+            {
+                api.Logger.Warning(
+                    "[F&F] The default culture '{0}' did not load. '{1}' stands in for it wherever a culture is missing.",
+                    DefaultCulture, FallbackCode);
+            }
+
             api.Logger.Notification("[F&F] Loaded {0} culture(s): {1}{2}",
                 codes.Length, string.Join(", ", codes),
                 failed > 0 ? " (" + failed + " failed)" : "");
@@ -255,8 +274,28 @@ namespace FoundriesFrontiers
         public Culture Get(string code)
         {
             if (code != null && byCode.TryGetValue(code, out Culture c)) return c;
-            if (byCode.TryGetValue(DefaultCulture, out Culture fallback)) return fallback;
+            string fallback = FallbackCode;
+            if (fallback != null && byCode.TryGetValue(fallback, out Culture f)) return f;
             return null;
+        }
+
+        /// <summary>
+        /// The culture to use when none is given or the given one does not exist: the
+        /// default if it loaded, otherwise the first loaded in alphabetical order, and
+        /// null only when no culture loaded at all. Never a code that resolves to nothing.
+        /// </summary>
+        public string FallbackCode
+        {
+            get
+            {
+                if (byCode.ContainsKey(DefaultCulture)) return DefaultCulture;
+                string first = null;
+                foreach (string c in byCode.Keys)
+                {
+                    if (first == null || string.CompareOrdinal(c, first) < 0) first = c;
+                }
+                return first;
+            }
         }
 
         public bool Has(string code) => code != null && byCode.ContainsKey(code);

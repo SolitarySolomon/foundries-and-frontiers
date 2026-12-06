@@ -200,8 +200,13 @@ namespace FoundriesFrontiers
             [JsonProperty] public int ClaimDepthBelow = 24;
 
             /// <summary>
-            /// Two village centres closer than this are refused. Big enough that even a
-            /// pair of tier 6 claims cannot overlap.
+            /// Two village centres closer than this, measured straight across, are refused.
+            ///
+            /// This is spacing, not the guard against overlapping claims. Claims are
+            /// squares, so two centres 220 apart on a diagonal are only 155 apart along
+            /// each axis, which two claims of 96 overlap. Founding separately refuses any
+            /// site whose claim could ever meet another's: along at least one axis the
+            /// centres must be more than twice the largest ClaimRadiusByTier apart.
             /// </summary>
             [JsonProperty] public float MinBlocksBetweenCentres = 220f;
 
@@ -233,10 +238,15 @@ namespace FoundriesFrontiers
             /// </summary>
             [JsonProperty] public float MealServingValue = 1f;
 
-            /// <summary>How far above the village centre a facility scan looks.</summary>
+            /// <summary>
+            /// How far above the village centre a bed or workstation still counts as the
+            /// village's. Applies to the scan and to beds placed one at a time alike, and
+            /// never reaches past ClaimHeightAbove. A bed higher than this, a second storey
+            /// on a hill above the cairn say, is not housing until this is raised.
+            /// </summary>
             [JsonProperty] public int FacilityScanUp = 20;
 
-            /// <summary>And below, for cellars and anything dug in.</summary>
+            /// <summary>And below, for cellars and anything dug in. Never past ClaimDepthBelow.</summary>
             [JsonProperty] public int FacilityScanDown = 10;
 
             /// <summary>
@@ -256,6 +266,18 @@ namespace FoundriesFrontiers
 
             /// <summary>Wood the village spends rebuilding its storehouse.</summary>
             [JsonProperty] public float StorehouseRepairWood = 16f;
+
+            /// <summary>
+            /// Observed days in a row a member may go without being loaded once before the
+            /// roster lets them go. Only days the village itself was watched count, so a
+            /// village nobody visits never loses anyone this way. A member who turns up
+            /// again afterwards is put straight back on.
+            ///
+            /// A judgement, not a measurement: long enough that somebody who wandered past
+            /// the loaded edge for an afternoon keeps their bed, short enough that a
+            /// villager lost to a crash does not hold a bed and a plot slot for good.
+            /// </summary>
+            [JsonProperty] public int MemberMissingObservedDays = 3;
         }
 
         public class ScheduleConfig
@@ -545,6 +567,35 @@ namespace FoundriesFrontiers
         /// <summary>The live config. Never null.</summary>
         public static FFConfig Current => current;
 
+        /// <summary>
+        /// Puts back any section the file set to null.
+        ///
+        /// Newtonsoft keeps the initialiser for a section the file leaves out, but
+        /// "Village": null replaces it with null and deserialises without complaint, so the
+        /// catch in Load never saw it and the first read of FFConfig.Current.Village threw
+        /// outside it, taking out world load over one word in a text file.
+        /// </summary>
+        private void FillMissingSections(ICoreAPI api)
+        {
+            var fixedUp = new System.Collections.Generic.List<string>();
+
+            if (Movement == null) { Movement = new MovementConfig(); fixedUp.Add(nameof(Movement)); }
+            if (Chatter == null) { Chatter = new ChatterConfig(); fixedUp.Add(nameof(Chatter)); }
+            if (Villager == null) { Villager = new VillagerConfig(); fixedUp.Add(nameof(Villager)); }
+            if (Village == null) { Village = new VillageConfig(); fixedUp.Add(nameof(Village)); }
+            if (Schedule == null) { Schedule = new ScheduleConfig(); fixedUp.Add(nameof(Schedule)); }
+            if (Performance == null) { Performance = new PerformanceConfig(); fixedUp.Add(nameof(Performance)); }
+            if (Plots == null) { Plots = new PlotConfig(); fixedUp.Add(nameof(Plots)); }
+            if (Work == null) { Work = new WorkConfig(); fixedUp.Add(nameof(Work)); }
+            if (Build == null) { Build = new BuildConfig(); fixedUp.Add(nameof(Build)); }
+
+            if (fixedUp.Count > 0)
+            {
+                api.Logger.Warning("[F&F] Config section(s) {0} were null in ModConfig/{1}. Using the defaults for them.",
+                    string.Join(", ", fixedUp), FileName);
+            }
+        }
+
         public static void Load(ICoreAPI api)
         {
             try
@@ -559,6 +610,7 @@ namespace FoundriesFrontiers
                 }
                 else
                 {
+                    loaded.FillMissingSections(api);
                     current = loaded;
                     // Rewrite it so any newly-added settings appear with their defaults
                     // rather than silently missing from an older file.

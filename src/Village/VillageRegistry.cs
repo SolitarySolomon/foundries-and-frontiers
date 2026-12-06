@@ -139,25 +139,69 @@ namespace FoundriesFrontiers
             if (centre == null) { error = "No position given."; return null; }
 
             var cultures = sapi.ModLoader.GetModSystem<CultureSystem>();
-            if (!cultures.Has(cultureCode)) cultureCode = CultureSystem.DefaultCulture;
+            if (!cultures.Has(cultureCode))
+            {
+                // The default was used here without asking whether it exists. If it did
+                // not load, every village founded carried a code that resolved to nothing.
+                string fallback = cultures.FallbackCode;
+                if (fallback == null)
+                {
+                    error = "No cultures are loaded, so there is nobody to found a village. The log says why.";
+                    return null;
+                }
+                if (!string.IsNullOrWhiteSpace(cultureCode))
+                {
+                    sapi.Logger.Warning("[F&F] No culture called '{0}'. Founding as {1}.", cultureCode, fallback);
+                }
+                cultureCode = fallback;
+            }
 
             double minGap = FFConfig.Current.Village.MinBlocksBetweenCentres;
+
+            // **Claims are squares, so spacing has to be tested per axis as well.**
+            //
+            // The Euclidean gap alone let two centres on a diagonal sit 220 apart and only
+            // 155 apart along each axis, and two tier 5 claims of 96 then overlapped by 36
+            // blocks a side. In the overlap the same bed was filed by both villages with
+            // two owners, and both could site plots on the same ground. Two boxes are
+            // apart when they are apart along at least one axis, by more than the two
+            // largest claims the config allows put together.
+            int widest = LargestClaimRadius();
+            int axisGap = widest * 2 + 1;
+
             foreach (Village other in byId.Values)
             {
                 double d = other.HorizontalDistanceTo(centre);
+                int along = Math.Max(Math.Abs(other.CentreX - centre.X), Math.Abs(other.CentreZ - centre.Z));
+
                 if (d < minGap)
                 {
                     error = "Too close to " + other.Name + " (" + (int)d + " blocks, minimum is " + (int)minGap + ").";
-                    sapi.Logger.Notification("[F&F] Refused a village at {0}: {1}", centre, error);
-                    return null;
                 }
+                else if (along < axisGap)
+                {
+                    error = "Too close to " + other.Name + ": their claims could overlap once both are grown ("
+                          + along + " blocks apart along the nearer axis, a claim reaches " + widest
+                          + ", so at least " + axisGap + " are needed).";
+                }
+                else continue;
+
+                sapi.Logger.Notification("[F&F] Refused a village at {0}: {1}", centre, error);
+                return null;
             }
+
+            // The id is fixed before the name is picked. Object initialisers run in source
+            // order, so with Id = nextId++ first, the fallback name read an id that had
+            // already moved on and village #5 was called "Settlement 6".
+            long id = nextId;
+            string chosen = string.IsNullOrWhiteSpace(name) ? PickName(cultureCode, id) : name.Trim();
+            nextId++;
 
             var village = new Village
             {
-                Id = nextId++,
+                Id = id,
                 CultureCode = cultureCode,
-                Name = string.IsNullOrWhiteSpace(name) ? PickName(cultureCode) : name.Trim(),
+                Name = chosen,
                 Tier = 0,
                 FoundedTotalDays = sapi.World.Calendar.TotalDays,
                 CentreX = centre.X,
@@ -194,29 +238,59 @@ namespace FoundriesFrontiers
             if (!byId.TryGetValue(id, out Village v)) return false;
 
             float fraction = GameMath.Clamp(FFConfig.Current.Village.RuinLootFraction, 0f, 1f);
-            var left = new List<string>();
 
-            if (v.HasStorehouse)
+            // What the ruin is meant to hold, worked out now while the ledger still exists.
+            // The crate may not be in memory, and by the time it is the village is gone.
+            var loot = new float[VillageResources.Count];
+            foreach (EnumVillageResource pool in VillageResources.All)
+            {
+                loot[(int)pool] = Math.Max(0f, v.Ledger.Get(pool) * fraction);
+            }
+
+            var remains = new VillageRemains
+            {
+                VillageId = v.Id, Name = v.Name, Ruin = true, Tier = v.Tier, Loot = loot
+            };
+
+            string storeLine;
+            if (!v.HasStorehouse)
+            {
+                storeLine = "It had no storehouse standing.";
+            }
+            else
             {
                 var pos = new BlockPos(v.StorehouseX, v.StorehouseY, v.StorehouseZ, 0);
-                if (sapi.World.BlockAccessor.GetBlockEntity(pos) is BlockEntityStorehouse crate
-                    && crate.VillageId == v.Id)
+                if (!IsChunkLoaded(pos.X, pos.Y, pos.Z))
                 {
-                    crate.AbandonWith(v, fraction);
-
-                    foreach (EnumVillageResource pool in VillageResources.All)
-                    {
-                        float amount = v.Ledger.Get(pool) * fraction;
-                        if (amount > 0) left.Add(amount.ToString("0.#") + " " + pool.ToString().ToLowerInvariant());
-                    }
+                    remains.SetStorehouse(pos);
+                    storeLine = "Its storehouse is in ground nobody has loaded. What is left of "
+                              + Describe(loot) + " will be set out in it when that ground next loads.";
+                }
+                else if (sapi.World.BlockAccessor.GetBlockEntity(pos) is BlockEntityStorehouse crate
+                         && crate.VillageId == v.Id && !crate.Abandoned)
+                {
+                    // Report what actually went in the box, not what was asked for. The
+                    // crate holds at most a row of stacks per pool, so a town with ten
+                    // thousand stone does not leave four thousand in one crate.
+                    float[] placed = crate.AbandonWith(v.Name, v.Tier, loot);
+                    string held = Describe(placed);
+                    storeLine = held == null ? "Its storehouse is empty." : "Left in the storehouse: " + held + ".";
+                }
+                else
+                {
+                    storeLine = "Its storehouse was already gone.";
                 }
             }
 
             if (v.HasMarker)
             {
                 var pos = new BlockPos(v.MarkerX, v.MarkerY, v.MarkerZ, 0);
-                if (sapi.World.BlockAccessor.GetBlockEntity(pos) is BlockEntityVillageCairn cairn
-                    && cairn.VillageId == v.Id)
+                if (!IsChunkLoaded(pos.X, pos.Y, pos.Z))
+                {
+                    remains.SetMarker(pos);
+                }
+                else if (sapi.World.BlockAccessor.GetBlockEntity(pos) is BlockEntityVillageCairn cairn
+                         && cairn.VillageId == v.Id)
                 {
                     cairn.RuinedName = v.Name;
                     cairn.VillageId = 0;
@@ -224,22 +298,63 @@ namespace FoundriesFrontiers
                 }
             }
 
-            foreach (FFVillager villager in LoadedMembers(id))
-            {
-                villager.VillageId = 0;
-                villager.RefreshNameTag();
-            }
+            ReleaseEveryone(v);
+            Forget(v);
+            KeepRemains(remains);
 
-            UnregisterFacilities(v);
-            HideClaimEverywhere(id);
-            HidePlotsEverywhere(id);
-            byId.Remove(id);
-            loadedMembers.Remove(id);
-
-            report = v.Name + " is abandoned. "
-                   + (left.Count == 0 ? "Its storehouse is empty." : "Left in the storehouse: " + string.Join(", ", left) + ".");
+            report = v.Name + " is abandoned. " + storeLine
+                   + (remains.HasMarker ? " Its cairn will be marked as a ruin when that ground next loads." : "");
             sapi.Logger.Notification("[F&F] {0}", report);
             return true;
+        }
+
+        /// <summary>"12 stone, 3 wood", or null when every amount is too small to show.</summary>
+        private static string Describe(float[] amounts)
+        {
+            var parts = new List<string>();
+            foreach (EnumVillageResource pool in VillageResources.All)
+            {
+                float amount = amounts != null && (int)pool < amounts.Length ? amounts[(int)pool] : 0;
+                if (amount >= 0.05f) parts.Add(amount.ToString("0.#") + " " + pool.ToString().ToLowerInvariant());
+            }
+            return parts.Count == 0 ? null : string.Join(", ", parts);
+        }
+
+        /// <summary>
+        /// Lets every loaded member go. Unloaded ones find out when they next load, because
+        /// OnEntityAppeared treats a villager whose village is gone as an orphan.
+        /// </summary>
+        private void ReleaseEveryone(Village v)
+        {
+            // Copied, because nothing here should depend on the list staying put while
+            // villagers are let go.
+            foreach (FFVillager villager in new List<FFVillager>(LoadedMembers(v.Id)))
+            {
+                villager.VillageId = 0;
+
+                // Their plot belonged to the village too. RemovePlot already clears this;
+                // Remove and Abandon did not, so the two paths disagreed about whether a
+                // villager with no village could still have a plot id.
+                villager.ClearPlot();
+                villager.RefreshNameTag();
+            }
+        }
+
+        /// <summary>Drops the record and everything in memory that hangs off it.</summary>
+        private void Forget(Village v)
+        {
+            UnregisterFacilities(v);
+            HideClaimEverywhere(v.Id);
+            HidePlotsEverywhere(v.Id);
+            byId.Remove(v.Id);
+            loadedMembers.Remove(v.Id);
+            seenToday.Remove(v.Id);
+            claimWatchedToday.Remove(v.Id);
+
+            // Rate limits keyed by village id. Ids are never reused so these could not
+            // misfire, but they were never removed either and simply accumulated.
+            surveyRetryDay.Remove(v.Id);
+            surveyRetryAttempt.Remove(v.Id);
         }
 
         /// <summary>
@@ -253,25 +368,233 @@ namespace FoundriesFrontiers
         {
             if (!byId.TryGetValue(id, out Village v)) return false;
 
-            foreach (FFVillager villager in LoadedMembers(id))
-            {
-                villager.VillageId = 0;
-                villager.RefreshNameTag();
-            }
+            ReleaseEveryone(v);
 
-            ClearMarker(v);
-            ClearStorehouse(v);
-            UnregisterFacilities(v);
-            HideClaimEverywhere(id);
-            HidePlotsEverywhere(id);
+            // Either half may be in ground nobody has loaded, and then it cannot be taken
+            // out today. It is written down instead and taken out when the ground loads.
+            // Before this the record was deleted regardless, and what was left behind was
+            // a real cairn and a real, full crate carrying the id of a village that no
+            // longer existed, which the break refusal then waved through.
+            var remains = new VillageRemains { VillageId = v.Id, Name = v.Name, Ruin = false };
+            var markerAt = new BlockPos(v.MarkerX, v.MarkerY, v.MarkerZ, 0);
+            var storeAt = new BlockPos(v.StorehouseX, v.StorehouseY, v.StorehouseZ, 0);
+            if (!ClearMarker(v)) remains.SetMarker(markerAt);
+            if (!ClearStorehouse(v)) remains.SetStorehouse(storeAt);
 
-            byId.Remove(id);
-            loadedMembers.Remove(id);
-            sapi.Logger.Notification("[F&F] Removed village {0}", v);
+            Forget(v);
+            KeepRemains(remains);
+
+            sapi.Logger.Notification("[F&F] Removed village {0}{1}", v,
+                remains.Pending ? ". Its cairn or storehouse is in unloaded ground and will be cleared when that loads." : "");
             return true;
         }
 
-        private string PickName(string cultureCode)
+        // --- what a dead village leaves behind ----------------------------------------
+
+        /// <summary>
+        /// The parts of a removed or abandoned village that were in unloaded ground when it
+        /// went, and what should happen to them.
+        ///
+        /// Saved with the world, because the ground may not load again until after a
+        /// restart, and a crate still holding a dead village's stores must not come back
+        /// as anything but what it was meant to become.
+        /// </summary>
+        public class VillageRemains
+        {
+            [JsonProperty] public long VillageId;
+            [JsonProperty] public string Name = "";
+
+            /// <summary>True for Abandon (leave a ruin), false for Remove (leave nothing).</summary>
+            [JsonProperty] public bool Ruin;
+
+            /// <summary>The village's tier when it went, which decides the shape of the loot.</summary>
+            [JsonProperty] public int Tier;
+
+            /// <summary>Value per pool the ruin is meant to hold. Ignored for a removal.</summary>
+            [JsonProperty] public float[] Loot;
+
+            [JsonProperty] public bool HasStorehouse;
+            [JsonProperty] public int StorehouseX, StorehouseY, StorehouseZ;
+
+            [JsonProperty] public bool HasMarker;
+            [JsonProperty] public int MarkerX, MarkerY, MarkerZ;
+
+            [JsonIgnore] public bool Pending => HasStorehouse || HasMarker;
+
+            public void SetStorehouse(BlockPos p)
+            {
+                HasStorehouse = true; StorehouseX = p.X; StorehouseY = p.Y; StorehouseZ = p.Z;
+            }
+
+            public void SetMarker(BlockPos p)
+            {
+                HasMarker = true; MarkerX = p.X; MarkerY = p.Y; MarkerZ = p.Z;
+            }
+        }
+
+        private readonly List<VillageRemains> remainsPending = new List<VillageRemains>();
+
+        private void KeepRemains(VillageRemains r)
+        {
+            if (r != null && r.Pending) remainsPending.Add(r);
+        }
+
+        /// <summary>
+        /// Whether a crate carrying this village id, with no living village behind it,
+        /// must be held as it is rather than treated as an ordinary box: its village left
+        /// instructions for the storehouse that have not run yet, or the village data did
+        /// not load in full and the village may well be alive in the part that was lost.
+        /// </summary>
+        public bool MustHoldCrateOf(long villageId)
+        {
+            if (villageId == 0) return false;
+            if (!villagesTrusted) return true;
+            foreach (VillageRemains r in remainsPending)
+            {
+                if (r.VillageId == villageId && r.HasStorehouse) return true;
+            }
+            return false;
+        }
+
+        /// <summary>
+        /// Deals with every waiting part whose ground is now in memory. Cheap: a dead
+        /// village has at most two parts, and there are never many dead villages.
+        /// </summary>
+        private void SettleRemains()
+        {
+            if (remainsPending.Count == 0) return;
+
+            for (int i = remainsPending.Count - 1; i >= 0; i--)
+            {
+                VillageRemains r = remainsPending[i];
+
+                if (r.HasStorehouse && IsChunkLoaded(r.StorehouseX, r.StorehouseY, r.StorehouseZ))
+                {
+                    SettleStorehouse(r);
+                }
+
+                if (r.HasMarker && IsChunkLoaded(r.MarkerX, r.MarkerY, r.MarkerZ))
+                {
+                    SettleMarker(r);
+                }
+
+                if (!r.Pending) remainsPending.RemoveAt(i);
+            }
+        }
+
+        private void SettleStorehouse(VillageRemains r)
+        {
+            IBlockAccessor ba = sapi.World.BlockAccessor;
+            var pos = new BlockPos(r.StorehouseX, r.StorehouseY, r.StorehouseZ, 0);
+
+            // Asked here as well as by the sweep, because SettleOrphan runs from a queued
+            // task and the column may have unloaded since. A null block entity from an
+            // unloaded chunk is not "the crate is gone", and the instructions are kept.
+            if (!IsChunkLoaded(pos.X, pos.Y, pos.Z)) return;
+
+            // Only the crate that was this village's. Anything else standing there now is
+            // somebody else's business and is left alone.
+            if (ba.GetBlockEntity(pos) is BlockEntityStorehouse crate
+                && crate.VillageId == r.VillageId && !crate.Abandoned)
+            {
+                if (r.Ruin)
+                {
+                    float[] placed = crate.AbandonWith(r.Name, r.Tier, r.Loot);
+                    string held = Describe(placed);
+                    sapi.Logger.Notification("[F&F] The ground under {0}'s storehouse loaded. {1}",
+                        r.Name, held == null ? "It is empty." : "Left in it: " + held + ".");
+                }
+                else
+                {
+                    crate.Inventory?.Clear();
+                    ba.SetBlock(0, pos);
+                    sapi.Logger.Notification("[F&F] Took {0}'s storehouse out at {1}, now its ground has loaded.", r.Name, pos);
+                }
+            }
+
+            r.HasStorehouse = false;
+        }
+
+        private void SettleMarker(VillageRemains r)
+        {
+            IBlockAccessor ba = sapi.World.BlockAccessor;
+            var pos = new BlockPos(r.MarkerX, r.MarkerY, r.MarkerZ, 0);
+
+            if (ba.GetBlockEntity(pos) is BlockEntityVillageCairn cairn && cairn.VillageId == r.VillageId)
+            {
+                if (r.Ruin)
+                {
+                    cairn.RuinedName = r.Name;
+                    cairn.VillageId = 0;
+                    cairn.MarkDirty(true);
+                }
+                else
+                {
+                    ba.SetBlock(0, pos);
+                }
+            }
+
+            r.HasMarker = false;
+        }
+
+        /// <summary>
+        /// Called by a storehouse that has just loaded pointing at a village that does not
+        /// exist. Settles it on the spot if its village left instructions, rather than
+        /// leaving it to the next day-clock tick, because until then it is a full crate
+        /// that nothing protects.
+        ///
+        /// A crate with no instructions is a leftover from a build that deleted the record
+        /// without them, and nobody can now say whether it was removed or abandoned. It is
+        /// treated as abandoned: it keeps RuinLootFraction of what its shelves showed, the
+        /// share any ruin keeps, rather than the whole ledger copy, and becomes an ordinary
+        /// box. It must not go on looking like a living village's stores.
+        ///
+        /// Never done when the village data did not load in full. Then the village may be
+        /// alive in the part that was lost, and ruining its crate would be permanent.
+        /// </summary>
+        public void SettleOrphan(BlockEntityStorehouse crate)
+        {
+            if (crate == null || !villagesTrusted || crate.Abandoned || crate.VillageId == 0) return;
+            if (Get(crate.VillageId) != null) return;
+
+            foreach (VillageRemains r in remainsPending)
+            {
+                if (r.VillageId != crate.VillageId || !r.HasStorehouse) continue;
+                if (r.StorehouseX != crate.Pos.X || r.StorehouseY != crate.Pos.Y || r.StorehouseZ != crate.Pos.Z) continue;
+
+                SettleStorehouse(r);
+                if (!r.Pending) remainsPending.Remove(r);
+                return;
+            }
+
+            float fraction = GameMath.Clamp(FFConfig.Current.Village.RuinLootFraction, 0f, 1f);
+            sapi.Logger.Warning(
+                "[F&F] The storehouse at {0} belonged to village #{1}, which no longer exists and left no instructions. "
+                + "It is a ruin now, keeping {2:0.##} of what it held.",
+                crate.Pos, crate.VillageId, fraction);
+            crate.BecomeRuinAsItStands(fraction);
+        }
+
+        /// <summary>
+        /// True once the world's villages have been read in full. False before the save is
+        /// read, and false for the whole session if any of it could not be read: a crate
+        /// pointing at a missing village may then belong to a living village that was in
+        /// the lost part, so no crate is called an orphan and all of them are held.
+        /// </summary>
+        private bool villagesTrusted;
+
+        /// <summary>The biggest claim radius any tier can reach under the current config.</summary>
+        private static int LargestClaimRadius()
+        {
+            int[] byTier = FFConfig.Current.Village.ClaimRadiusByTier;
+            if (byTier == null || byTier.Length == 0) return 32;   // Village.ClaimRadius's own fallback
+
+            int widest = 0;
+            foreach (int r in byTier) if (r > widest) widest = r;
+            return widest;
+        }
+
+        private string PickName(string cultureCode, long id)
         {
             Culture culture = sapi.ModLoader.GetModSystem<CultureSystem>()?.Get(cultureCode);
             var taken = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -288,7 +611,7 @@ namespace FoundriesFrontiers
                 }
             }
 
-            return "Settlement " + nextId;
+            return "Settlement " + id;
         }
 
         // --- membership ------------------------------------------------------------
@@ -313,6 +636,7 @@ namespace FoundriesFrontiers
 
             villager.VillageId = village.Id;
             if (!village.MemberIds.Contains(villager.EntityId)) village.MemberIds.Add(villager.EntityId);
+            village.MemberMissedDays.Remove(villager.EntityId);
             TrackLoaded(villager, village.Id);
             villager.RefreshNameTag();
             return true;
@@ -366,6 +690,7 @@ namespace FoundriesFrontiers
             }
 
             if (!village.MemberIds.Contains(villager.EntityId)) village.MemberIds.Add(villager.EntityId);
+            village.MemberMissedDays.Remove(villager.EntityId);
             TrackLoaded(villager, id);
         }
 
@@ -381,7 +706,14 @@ namespace FoundriesFrontiers
             // A chunk unloading is not leaving the village, so the roster keeps them.
             // Anything else means this villager is not coming back and the roster would
             // otherwise fill up with people who no longer exist.
-            EnumDespawnReason why = reason?.Reason ?? EnumDespawnReason.Death;
+            //
+            // No reason at all is "we do not know", not a death. It used to be filed as
+            // one, which took them off the roster and counted a death that may not have
+            // happened. Kept on now, and the daily roster check takes them off if they
+            // really are gone.
+            if (reason == null) return;
+
+            EnumDespawnReason why = reason.Reason;
             bool stillOnRoster =
                 why == EnumDespawnReason.Unload ||
                 why == EnumDespawnReason.OutOfRange ||
@@ -389,9 +721,118 @@ namespace FoundriesFrontiers
 
             if (!stillOnRoster)
             {
-                Get(id)?.MemberIds.Remove(villager.EntityId);
+                Village v = Get(id);
+                v?.MemberIds.Remove(villager.EntityId);
+                v?.MemberMissedDays.Remove(villager.EntityId);
                 if (why == EnumDespawnReason.Death) DevStats.Bump(DevStats.VillagersDied);
             }
+        }
+
+        /// <summary>
+        /// Members seen loaded since the last observed day closed, per village. In memory
+        /// only: it describes the current day, and a restart is a fresh look.
+        /// </summary>
+        private readonly Dictionary<long, HashSet<long>> seenToday = new Dictionary<long, HashSet<long>>();
+
+        /// <summary>
+        /// Villages whose whole claim, plus the distance a villager may stray past it, was in
+        /// memory at some moment since the last observed day closed. Only on such a day
+        /// does "not seen" mean anything: with only the centre loaded, a villager on the far
+        /// side of a tier 5 claim is unloaded and perfectly alive.
+        /// </summary>
+        private readonly HashSet<long> claimWatchedToday = new HashSet<long>();
+
+        private void NoteMembersSeen(Village v)
+        {
+            if (!seenToday.TryGetValue(v.Id, out HashSet<long> seen))
+            {
+                seen = new HashSet<long>();
+                seenToday[v.Id] = seen;
+            }
+            foreach (FFVillager villager in LoadedMembers(v.Id)) seen.Add(villager.EntityId);
+
+            if (!claimWatchedToday.Contains(v.Id))
+            {
+                var cfg = FFConfig.Current.Village;
+                int reach = v.ClaimRadius + Math.Max(0, cfg.TetherSlackBlocks);
+                if (AreaLoaded(v.CentreX - reach, v.CentreY - cfg.ClaimDepthBelow, v.CentreZ - reach,
+                               v.CentreX + reach, v.CentreY + cfg.ClaimHeightAbove, v.CentreZ + reach))
+                {
+                    claimWatchedToday.Add(v.Id);
+                }
+            }
+        }
+
+        /// <summary>Forgets who was seen and whether the claim was watched, for a new day.</summary>
+        private void ForgetSeen(Village v)
+        {
+            if (seenToday.TryGetValue(v.Id, out HashSet<long> seen)) seen.Clear();
+            claimWatchedToday.Remove(v.Id);
+        }
+
+        /// <summary>
+        /// **The roster is reconciled against who has actually been seen.**
+        ///
+        /// MemberIds only ever shrank on a despawn with a reason other than unloading, so
+        /// anything else that removed a villager (a crash before save, an admin's kill, an
+        /// entity lost with its chunk, a death while the server was down) left the id on
+        /// the roster for good. Two places read the roster as "alive": a ghost kept its
+        /// bed, so the village read as housed when it was not, and kept its worker slot
+        /// on a plot, so two or three ghosts made a plot permanently full and the village
+        /// sited replacements staffed by nobody.
+        ///
+        /// Run only when an observed day closes, and only counts that day against
+        /// members who were not loaded at any point in it. A village nobody watches never
+        /// loses anyone this way. A member dropped by mistake is put back the moment they
+        /// load, by OnEntityAppeared.
+        /// </summary>
+        private void ReconcileRoster(Village v)
+        {
+            int limit = Math.Max(1, FFConfig.Current.Village.MemberMissingObservedDays);
+
+            NoteMembersSeen(v);
+            seenToday.TryGetValue(v.Id, out HashSet<long> seen);
+
+            // A day on which only part of the claim was ever in memory proves nothing about
+            // anybody who was not seen, so it gives no strikes. It does still clear them
+            // for anyone who was seen.
+            bool wholeClaimWatched = claimWatchedToday.Contains(v.Id);
+
+            var lost = new List<long>();
+            foreach (long id in v.MemberIds)
+            {
+                if (seen != null && seen.Contains(id))
+                {
+                    v.MemberMissedDays.Remove(id);
+                    continue;
+                }
+
+                if (!wholeClaimWatched) continue;
+
+                v.MemberMissedDays.TryGetValue(id, out int missed);
+                missed++;
+                if (missed >= limit) lost.Add(id);
+                else v.MemberMissedDays[id] = missed;
+            }
+
+            foreach (long id in lost)
+            {
+                v.MemberIds.Remove(id);
+                v.MemberMissedDays.Remove(id);
+                sapi.Logger.Notification(
+                    "[F&F] {0} let villager #{1} go from its roster: not seen once in {2} watched day(s).",
+                    v.Name, id, limit);
+            }
+
+            // Anything left in the missed table for somebody no longer on the roster is litter.
+            if (v.MemberMissedDays.Count > v.MemberIds.Count)
+            {
+                var stale = new List<long>();
+                foreach (long id in v.MemberMissedDays.Keys) if (!v.MemberIds.Contains(id)) stale.Add(id);
+                foreach (long id in stale) v.MemberMissedDays.Remove(id);
+            }
+
+            ForgetSeen(v);
         }
 
         // --- tier --------------------------------------------------------------------
@@ -450,10 +891,11 @@ namespace FoundriesFrontiers
             RefreshStorehouse(village);
             ScanFacilities(village);
 
-            if (StageForTier(tier) != wasStage || !village.HasMarker)
+            // Only restaged when the old one can actually be taken down. Clearing it blind
+            // in an unloaded chunk used to forget the old cairn and put up a second one.
+            if ((StageForTier(tier) != wasStage || !village.HasMarker) && MarkerGroundLoaded(village))
             {
-                ClearMarker(village);
-                PlaceMarker(village);
+                if (ClearMarker(village)) PlaceMarker(village);
             }
 
             RefreshShownClaims(village.Id);
@@ -543,8 +985,13 @@ namespace FoundriesFrontiers
         {
             // Real ground, so the outline is drawn on the village as it is rather than
             // on the shape of the hill before anybody terraced it.
+            //
+            // A column Ground cannot read is left out rather than guessed. The fallback
+            // here used to be the raw worldgen height map, which is a third answer to
+            // "where is the ground" and is wrong wherever anybody has dug or built. An
+            // unreadable column is an unloaded one, which the client is not drawing either.
             int y = Ground.StandableIn(sapi.World.BlockAccessor, x, z);
-            if (y <= 0) y = sapi.World.BlockAccessor.GetTerrainMapheightAt(new BlockPos(x, 0, z, 0)) + 1;
+            if (y <= 0) return;
             into.Add(new BlockPos(x, y - 1, z, 0));
         }
 
@@ -568,6 +1015,11 @@ namespace FoundriesFrontiers
         {
             int today = (int)sapi.World.Calendar.TotalDays;
 
+            // Dead villages first. Every five seconds rather than once a day, because a
+            // crate still holding a removed village's stores should not wait for a
+            // morning to stop being lootable.
+            SettleRemains();
+
             // Copied because a day handler is allowed to found or remove a village, and
             // the brain hanging off OnNewDay later will certainly want to.
             var todays = new List<Village>(byId.Values);
@@ -576,12 +1028,32 @@ namespace FoundriesFrontiers
             {
                 bool observed = IsLoaded(v);
                 v.Ledger.NoteObservation(observed);
+                if (observed) NoteMembersSeen(v);
 
                 // A day counts as measured only if the village was running for enough of
                 // it. Below the threshold the day is left out of the history entirely and
                 // fast-forward accounts for it instead, which is F1's job.
                 bool measurable = v.Ledger.ObservedFractionToday
                                   >= FFConfig.Current.Village.ObservedDayThreshold;
+
+                // **A village ahead of the calendar is brought back to it.**
+                //
+                // The loop below only runs while the village is behind, so one whose last
+                // day is in the future just stopped, silently, until the calendar caught
+                // up. Two ways in: /time set backwards, and the old /ff village day, which
+                // added a day to the clock every time it was typed. Meanwhile plots read
+                // the live calendar, so the two disagreed about what day it was.
+                if ((int)v.LastSimulatedDay > today)
+                {
+                    sapi.Logger.Warning(
+                        "[F&F] {0} thought it was day {1} and the calendar says {2}. Going by the calendar.",
+                        v.Name, (int)v.LastSimulatedDay, today);
+                    v.LastSimulatedDay = today;
+                }
+
+                // Measured before the loop moves it, or the warning below reports a
+                // number the loop has already eaten into.
+                int behind = today - (int)v.LastSimulatedDay;
 
                 int caughtUp = 0;
                 while ((int)v.LastSimulatedDay < today && caughtUp < MaxDaysCaughtUpAtOnce)
@@ -593,33 +1065,72 @@ namespace FoundriesFrontiers
                     // days count as zero production" bug arriving through the back door: a
                     // village a week behind would end up with one real day, six invented
                     // ones, full confidence, and a measured rate a seventh of the truth.
-                    v.Ledger.RollDay(measurable && caughtUp == 0);
-                    v.DaysAtCurrentTier++;
+                    bool dayObserved = measurable && caughtUp == 0;
+
+                    // Who was seen is a question about the day that just closed, so it is
+                    // forgotten after the first turn whether or not it was asked.
+                    bool reconcile = dayObserved;
+                    if (!dayObserved && caughtUp == 0) ForgetSeen(v);
+
                     v.LastSimulatedDay += 1;
                     caughtUp++;
 
-                    RepairMarkers(v);
+                    SimulateDay(v, dayObserved, reconcile);
 
-                    // Also here, not only at founding, so a village that predates the
-                    // seed store gets its kit rather than standing in a field it can
-                    // never plant. It is a no-op every day after the first.
-                    EnsureFoundingSeed(v);
-
-                    AssignBeds(v);
-                    AgePlots(v);
-                    StockToolRack(v);
-                    ConsiderBuilding(v);
-                    OnNewDay?.Invoke(v);
+                    // A day handler may have removed this village. Carrying on would roll
+                    // days onto a deleted record and put a cairn up for it.
+                    if (!byId.ContainsKey(v.Id)) break;
                 }
 
-                if (caughtUp >= MaxDaysCaughtUpAtOnce)
+                if (behind > MaxDaysCaughtUpAtOnce && byId.ContainsKey(v.Id))
                 {
                     sapi.Logger.Warning(
                         "[F&F] {0} was {1} days behind and only {2} were caught up. Skipping to today.",
-                        v.Name, today - (int)v.LastSimulatedDay, MaxDaysCaughtUpAtOnce);
+                        v.Name, behind, caughtUp);
                     v.LastSimulatedDay = today;
                 }
             }
+        }
+
+        /// <summary>
+        /// One day of a village's life, in the one order both the clock and the dev command
+        /// use. They used to differ: the command did the day's work before closing the
+        /// ledger where the clock did it after, and skipped handing out beds, so what a
+        /// tester saw from /ff village day was not what a live day did.
+        /// </summary>
+        /// <param name="observed">Whether the day goes in the ledger as measured.</param>
+        /// <param name="reconcileRoster">
+        /// Whether to count the day against members nobody saw. Only for a real watched
+        /// day: a forced day takes no time, so nobody had a chance to be seen in it.
+        /// </param>
+        private void SimulateDay(Village v, bool observed, bool reconcileRoster)
+        {
+            v.Ledger.RollDay(observed);
+
+            // Same rule for time at tier. A tier gate asks for a condition to have held
+            // for a stretch, and a day nobody watched is a day nobody saw it hold.
+            // Counting every caught-up day handed a village unloaded for a season a
+            // hundred days at tier in one tick, so the one nobody visits would have
+            // cleared the gate faster than the one being played beside. Fast-forward (F1)
+            // decides what unwatched time is worth, not this.
+            if (observed) v.DaysAtCurrentTier++;
+
+            if (reconcileRoster) ReconcileRoster(v);
+
+            CheckMarkers(v);
+            RepairMarkers(v);
+
+            // Also here, not only at founding, so a village that predates the seed store
+            // gets its kit rather than standing in a field it can never plant. It is a
+            // no-op every day after the first.
+            EnsureFoundingSeed(v);
+
+            PruneFacilities(v);
+            AssignBeds(v);
+            AgePlots(v);
+            StockToolRack(v);
+            ConsiderBuilding(v);
+            OnNewDay?.Invoke(v);
         }
 
         /// <summary>
@@ -667,7 +1178,11 @@ namespace FoundriesFrontiers
 
             var cfg = FFConfig.Current.Village;
 
-            if (!v.HasMarker)
+            // Asked before spending, not only inside the placement. The placement refuses
+            // unloaded ground on its own, but charging and refunding every day for a
+            // village nobody is near is churn in the ledger for no reason. Tomorrow will
+            // do; the ground will be there when somebody is.
+            if (!v.HasMarker && MarkerGroundLoaded(v))
             {
                 if (!Spend(v, EnumVillageResource.Stone, cfg.MarkerRepairStone))
                 {
@@ -687,7 +1202,7 @@ namespace FoundriesFrontiers
                 }
             }
 
-            if (!v.HasStorehouse)
+            if (!v.HasStorehouse && StorehouseGroundLoaded(v))
             {
                 if (!Spend(v, EnumVillageResource.Wood, cfg.StorehouseRepairWood))
                 {
@@ -707,21 +1222,71 @@ namespace FoundriesFrontiers
         }
 
         /// <summary>
-        /// Rolls one day by hand, for testing without touching the calendar. Always filed
-        /// as observed: you asked for the day, so the day counts.
+        /// Makes HasMarker and HasStorehouse agree with what is actually standing, wherever
+        /// the ground is in memory. Once a day, before repairs.
+        ///
+        /// The flags were only ever cleared by a player breaking the block. Anything else
+        /// that takes a cairn or a crate out, an explosion, another mod's SetBlock,
+        /// WorldEdit, left the village believing it still had one, so the repair never
+        /// ran, haulers walked to an empty square, and a crate standing with no link was
+        /// one the break refusal could not protect. Also puts the right cairn up when a
+        /// tier change could not restage it because its ground was unloaded at the time.
+        /// </summary>
+        private void CheckMarkers(Village v)
+        {
+            IBlockAccessor ba = sapi.World.BlockAccessor;
+
+            if (v.HasStorehouse && IsChunkLoaded(v.StorehouseX, v.StorehouseY, v.StorehouseZ))
+            {
+                var pos = new BlockPos(v.StorehouseX, v.StorehouseY, v.StorehouseZ, 0);
+                if (!(ba.GetBlockEntity(pos) is BlockEntityStorehouse crate && crate.VillageId == v.Id && !crate.Abandoned))
+                {
+                    v.HasStorehouse = false;
+                    sapi.Logger.Notification("[F&F] {0}'s storehouse at {1} is gone.", v.Name, pos);
+                }
+            }
+
+            if (v.HasMarker && IsChunkLoaded(v.MarkerX, v.MarkerY, v.MarkerZ))
+            {
+                var pos = new BlockPos(v.MarkerX, v.MarkerY, v.MarkerZ, 0);
+                if (!(ba.GetBlockEntity(pos) is BlockEntityVillageCairn cairn && cairn.VillageId == v.Id))
+                {
+                    v.HasMarker = false;
+                    sapi.Logger.Notification("[F&F] {0}'s cairn at {1} is gone.", v.Name, pos);
+                }
+                else
+                {
+                    string stage = null;
+                    ba.GetBlock(pos)?.Variant?.TryGetValue("stage", out stage);
+                    if (stage != null && stage != StageForTier(v.Tier) && MarkerGroundLoaded(v))
+                    {
+                        // A restage, not a repair, so it costs nothing, the same as when
+                        // SetTier does it. If the new one will not stand, the flag drops
+                        // and the paid repair below takes over.
+                        if (ClearMarker(v)) PlaceMarker(v);
+                    }
+                }
+            }
+        }
+
+        /// <summary>
+        /// Rolls one extra day by hand, for testing without touching the calendar. Always
+        /// filed as observed: you asked for the day, so the day counts.
+        ///
+        /// It runs exactly what the clock runs, in the same order, and it leaves
+        /// LastSimulatedDay alone. It used to add one to it every time, which put the
+        /// village a day into the future per use, and the real clock then did nothing for
+        /// that village until the calendar caught up. A forced day is an extra day, not
+        /// one borrowed from tomorrow.
+        ///
+        /// Anything that reads the live calendar rather than the village's own count,
+        /// plot ageing and quiet stamps, sees no time pass. That is the honest result: no
+        /// time did.
         /// </summary>
         public void ForceDay(Village v)
         {
-            if (v == null) return;
-            RepairMarkers(v);
-            EnsureFoundingSeed(v);
-            AgePlots(v);
-            StockToolRack(v);
-            ConsiderBuilding(v);
-            v.Ledger.RollDay(true);
-            v.DaysAtCurrentTier++;
-            v.LastSimulatedDay += 1;
-            OnNewDay?.Invoke(v);
+            if (v == null || !byId.ContainsKey(v.Id)) return;
+            SimulateDay(v, true, false);
         }
 
         /// <summary>
@@ -1083,6 +1648,15 @@ namespace FoundriesFrontiers
                 return null;
             }
 
+            // **Only on ground that is actually in memory.**
+            //
+            // The day clock repairs every village, loaded or not, and an unloaded chunk
+            // answers "air" to every read and silently drops every write. Against one,
+            // the climb below ran zero times, the descent ran all eight, SetBlock did
+            // nothing, and the village was charged, told it had a cairn eight blocks
+            // underground, and never tried again.
+            if (!MarkerGroundLoaded(village)) return null;
+
             // Up out of any solid ground first.
             for (int i = 0; i < 8 && !IsFree(ba, pos); i++) pos.Y++;
             if (!IsFree(ba, pos)) return null;
@@ -1092,11 +1666,19 @@ namespace FoundriesFrontiers
 
             ba.SetBlock(cairn.BlockId, pos);
 
-            if (ba.GetBlockEntity(pos) is BlockEntityVillageCairn be)
+            // Read it back rather than trusting the write. Only a cairn that is standing
+            // there with its block entity counts as placed.
+            if (ba.GetBlock(pos)?.BlockId != cairn.BlockId
+                || ba.GetBlockEntity(pos) is not BlockEntityVillageCairn be)
             {
-                be.VillageId = village.Id;
-                be.MarkDirty(true);
+                if (ba.GetBlock(pos)?.BlockId == cairn.BlockId) ba.SetBlock(0, pos);
+                sapi.Logger.Warning("[F&F] {0}'s cairn did not take at {1}. Nothing was placed.", village.Name, pos);
+                return null;
             }
+
+            be.VillageId = village.Id;
+            be.RuinedName = "";
+            be.MarkDirty(true);
 
             village.MarkerX = pos.X;
             village.MarkerY = pos.Y;
@@ -1176,6 +1758,46 @@ namespace FoundriesFrontiers
                 new AssetLocation(FoundriesFrontiersMod.ModId, "villagecairn-granite-" + stage));
         }
 
+        /// <summary>
+        /// Whether every chunk touching this box is in memory.
+        ///
+        /// WalkBlocks skips a missing chunk, GetBlock answers air from one and SetBlock into
+        /// one is a silent no-op, so anything that reads or writes the world has to ask
+        /// this first or it will mistake "cannot see" for "nothing there".
+        /// </summary>
+        private bool AreaLoaded(int x0, int y0, int z0, int x1, int y1, int z1)
+        {
+            int top = sapi.WorldManager.MapSizeY - 1;
+            y0 = GameMath.Clamp(y0, 0, top);
+            y1 = GameMath.Clamp(y1, 0, top);
+
+            for (int cx = Math.Min(x0, x1) >> 5; cx <= Math.Max(x0, x1) >> 5; cx++)
+            {
+                for (int cy = Math.Min(y0, y1) >> 5; cy <= Math.Max(y0, y1) >> 5; cy++)
+                {
+                    for (int cz = Math.Min(z0, z1) >> 5; cz <= Math.Max(z0, z1) >> 5; cz++)
+                    {
+                        if (sapi.WorldManager.GetChunk(cx, cy, cz) == null) return false;
+                    }
+                }
+            }
+            return true;
+        }
+
+        /// <summary>
+        /// Everything PlaceMarker can read: the centre column from nine below to eight
+        /// above, which is as far as its climb and its descent can reach.
+        /// </summary>
+        private bool MarkerGroundLoaded(Village v)
+            => AreaLoaded(v.CentreX, v.CentreY - 9, v.CentreZ, v.CentreX, v.CentreY + 8, v.CentreZ);
+
+        /// <summary>
+        /// Everything PlaceStorehouse can read: the ring four out from the centre, over the
+        /// same height band as the cairn.
+        /// </summary>
+        private bool StorehouseGroundLoaded(Village v)
+            => AreaLoaded(v.CentreX - 4, v.CentreY - 9, v.CentreZ - 4, v.CentreX + 4, v.CentreY + 8, v.CentreZ + 4);
+
         private static bool IsFree(IBlockAccessor ba, BlockPos pos)
         {
             Block b = ba.GetBlock(pos);
@@ -1202,13 +1824,24 @@ namespace FoundriesFrontiers
 
             IBlockAccessor ba = sapi.World.BlockAccessor;
 
+            // Same rule as the cairn: nothing is placed, cleared or recorded against ground
+            // that is not in memory. Doing it anyway is how a village paid sixteen wood for
+            // a storehouse that never appeared, with every hauler sent eight blocks
+            // underground to find it and a crate nobody had linked to the village.
+            if (!StorehouseGroundLoaded(village)) return null;
+
             // Clear whatever is at the recorded spot first. A crate left in a bad state by
             // an older build would otherwise sit there refusing to be replaced.
             if (village.HasStorehouse)
             {
                 var was = new BlockPos(village.StorehouseX, village.StorehouseY, village.StorehouseZ, 0);
-                if (ba.GetBlockEntity(was) is BlockEntityStorehouse stale && !stale.Abandoned)
+                if (!IsChunkLoaded(was.X, was.Y, was.Z)) return null;
+                if (ba.GetBlockEntity(was) is BlockEntityStorehouse stale && !stale.Abandoned
+                    && (stale.VillageId == village.Id || stale.VillageId == 0))
                 {
+                    // Emptied first. The shelves are a copy of the ledger, and a crate
+                    // removed with them still on it would spill that copy on the ground.
+                    stale.Inventory?.Clear();
                     ba.SetBlock(0, was);
                 }
                 village.HasStorehouse = false;
@@ -1231,12 +1864,20 @@ namespace FoundriesFrontiers
 
                     ba.SetBlock(crate.BlockId, pos);
 
-                    if (ba.GetBlockEntity(pos) is BlockEntityStorehouse be)
+                    // Read back. A crate with no block entity is a crate the break
+                    // refusal cannot see and the ledger cannot fill, so it is not a
+                    // storehouse and must not be recorded as one.
+                    if (ba.GetBlock(pos)?.BlockId != crate.BlockId
+                        || ba.GetBlockEntity(pos) is not BlockEntityStorehouse be)
                     {
-                        be.VillageId = village.Id;
-                        be.RebuildFromLedger();
-                        be.MarkDirty(true);
+                        if (ba.GetBlock(pos)?.BlockId == crate.BlockId) ba.SetBlock(0, pos);
+                        sapi.Logger.Warning("[F&F] {0}'s storehouse did not take at {1}. Nothing was placed.", village.Name, pos);
+                        return null;
                     }
+
+                    be.VillageId = village.Id;
+                    be.RebuildFromLedger();
+                    be.MarkDirty(true);
 
                     village.StorehouseX = pos.X;
                     village.StorehouseY = pos.Y;
@@ -1281,12 +1922,19 @@ namespace FoundriesFrontiers
             return true;
         }
 
-        /// <summary>Takes the storehouse back out, if it is still there.</summary>
-        public void ClearStorehouse(Village village)
+        /// <summary>
+        /// Takes the storehouse back out, if it is still there. False when its ground is
+        /// not in memory, in which case nothing was done and HasStorehouse is left as it
+        /// was: GetBlockEntity answers null from an unloaded chunk, and reading that as
+        /// "already gone" is how a removed village left a full crate behind.
+        /// </summary>
+        public bool ClearStorehouse(Village village)
         {
-            if (village == null || !village.HasStorehouse) return;
+            if (village == null || !village.HasStorehouse) return true;
 
             var pos = new BlockPos(village.StorehouseX, village.StorehouseY, village.StorehouseZ, 0);
+            if (!IsChunkLoaded(pos.X, pos.Y, pos.Z)) return false;
+
             if (sapi.World.BlockAccessor.GetBlockEntity(pos) is BlockEntityStorehouse be
                 && be.VillageId == village.Id)
             {
@@ -1294,6 +1942,7 @@ namespace FoundriesFrontiers
                 sapi.World.BlockAccessor.SetBlock(0, pos);
             }
             village.HasStorehouse = false;
+            return true;
         }
 
         /// <summary>
@@ -1312,18 +1961,24 @@ namespace FoundriesFrontiers
             }
         }
 
-        /// <summary>Takes the cairn back out of the world, if it is still there.</summary>
-        public void ClearMarker(Village village)
+        /// <summary>
+        /// Takes the cairn back out of the world, if it is still there. False, with nothing
+        /// changed, when its ground is not in memory. See ClearStorehouse.
+        /// </summary>
+        public bool ClearMarker(Village village)
         {
-            if (village == null || !village.HasMarker) return;
+            if (village == null || !village.HasMarker) return true;
 
             var pos = new BlockPos(village.MarkerX, village.MarkerY, village.MarkerZ, 0);
+            if (!IsChunkLoaded(pos.X, pos.Y, pos.Z)) return false;
+
             if (sapi.World.BlockAccessor.GetBlockEntity(pos) is BlockEntityVillageCairn be
                 && be.VillageId == village.Id)
             {
                 sapi.World.BlockAccessor.SetBlock(0, pos);
             }
             village.HasMarker = false;
+            return true;
         }
 
         /// <summary>
@@ -1355,26 +2010,37 @@ namespace FoundriesFrontiers
             [JsonProperty] public int Version = SaveFormatVersion;
             [JsonProperty] public long NextId = 1;
             [JsonProperty] public List<Village> Villages = new List<Village>();
+            [JsonProperty] public List<VillageRemains> Remains = new List<VillageRemains>();
         }
 
         private void OnSaveGameLoaded()
         {
             byId.Clear();
             loadedMembers.Clear();
+            remainsPending.Clear();
             nextId = 1;
 
+            // Only set when everything below was read. Setting it regardless, as this did,
+            // meant a save that half failed turned every crate of every lost village into
+            // a ruin the moment its chunk loaded: permanent, and free loot of a whole
+            // ledger copy, for villages that were alive and only missing from memory.
+            villagesTrusted = false;
+
+            byte[] raw = null;
             try
             {
-                byte[] raw = sapi.WorldManager.SaveGame.GetData(SaveKey);
+                raw = sapi.WorldManager.SaveGame.GetData(SaveKey);
                 if (raw == null || raw.Length == 0)
                 {
                     sapi.Logger.Notification("[F&F] No villages in this world yet.");
+                    villagesTrusted = true;
                     return;
                 }
 
                 SaveData data = JsonConvert.DeserializeObject<SaveData>(Encoding.UTF8.GetString(raw));
                 if (data?.Villages == null)
                 {
+                    KeepUnreadable(raw);
                     sapi.Logger.Warning("[F&F] Village save data was unreadable. Starting empty.");
                     return;
                 }
@@ -1387,30 +2053,120 @@ namespace FoundriesFrontiers
                         data.Version, SaveFormatVersion);
                 }
 
+                // One village at a time, so one bad record costs that record and not the
+                // world's every village. A throw used to land in the catch below with half
+                // the list loaded, and the next world save then wrote that half over the
+                // whole.
+                bool lostAny = false;
                 foreach (Village v in data.Villages)
                 {
                     if (v == null || v.Id <= 0) continue;
-                    v.MemberIds ??= new List<long>();
-                    v.Ledger ??= new VillageLedger();
-                    v.Ledger.Grow();
-                    v.Standing ??= new Dictionary<string, float>();
-                    v.Facilities ??= new List<VillageFacility>();
-                    byId[v.Id] = v;
-                    loadedMembers[v.Id] = new List<FFVillager>();
-                    RegisterFacilities(v);
+                    try
+                    {
+                        Normalise(v);
+                        byId[v.Id] = v;
+                        loadedMembers[v.Id] = new List<FFVillager>();
+                        RegisterFacilities(v);
+                    }
+                    catch (Exception e)
+                    {
+                        lostAny = true;
+                        byId.Remove(v.Id);
+                        loadedMembers.Remove(v.Id);
+                        sapi.Logger.Error("[F&F] Village #{0} could not be loaded and is left out: {1}", v.Id, e);
+                    }
+                }
+                if (lostAny) KeepUnreadable(raw);
+
+                if (data.Remains != null)
+                {
+                    foreach (VillageRemains r in data.Remains)
+                    {
+                        if (r != null && r.Pending && !byId.ContainsKey(r.VillageId)) remainsPending.Add(r);
+                    }
                 }
 
                 // Never trust a saved counter over the data itself.
                 nextId = Math.Max(data.NextId, 1);
                 foreach (long id in byId.Keys) if (id >= nextId) nextId = id + 1;
+                foreach (VillageRemains r in remainsPending) if (r.VillageId >= nextId) nextId = r.VillageId + 1;
 
                 sapi.Logger.Notification("[F&F] Loaded {0} village(s).", byId.Count);
+
+                if (lostAny)
+                {
+                    sapi.Logger.Warning(
+                        "[F&F] Some villages could not be read, so no storehouse will be treated as an orphan this session. "
+                        + "Crates pointing at a missing village are held as they are until the data is fixed.");
+                }
+                else
+                {
+                    villagesTrusted = true;
+                }
             }
             catch (Exception e)
             {
+                KeepUnreadable(raw);
                 sapi.Logger.Error("[F&F] Village save data failed to load: {0}", e);
-                sapi.Logger.Error("[F&F] Continuing with no villages so the world still opens.");
+                sapi.Logger.Error("[F&F] Continuing with the {0} village(s) read so far so the world still opens.", byId.Count);
             }
+        }
+
+        /// <summary>
+        /// Keeps a copy of village data that could not be read in full, under its own key,
+        /// before the next save writes over it with whatever did load. Recoverable by hand;
+        /// without this it was simply gone.
+        /// </summary>
+        private void KeepUnreadable(byte[] raw)
+        {
+            if (raw == null || raw.Length == 0) return;
+            try
+            {
+                string key = SaveKey + "-unreadable-" + (long)sapi.World.Calendar.TotalDays;
+                sapi.WorldManager.SaveGame.StoreData(key, raw);
+                sapi.Logger.Warning("[F&F] Kept a copy of the unreadable village data in the save under '{0}'.", key);
+            }
+            catch (Exception e)
+            {
+                sapi.Logger.Error("[F&F] Could not keep a copy of the unreadable village data: {0}", e.Message);
+            }
+        }
+
+        /// <summary>
+        /// Makes a loaded record safe to use: every collection present, no null entries.
+        ///
+        /// Newtonsoft keeps a field initialiser for a missing key but not for an explicit
+        /// null, so a save holding "Plots": null left the list null where one omitting it
+        /// left it empty. Only four of the collections were guarded here, and the rest
+        /// were dereferenced unchecked in several places, which meant one bad value in a
+        /// save took out world load instead of costing that one field. All of them now,
+        /// the same reasoning CultureConfig applies to culture files.
+        /// </summary>
+        private static void Normalise(Village v)
+        {
+            v.Name ??= "";
+            v.CultureCode ??= CultureSystem.DefaultCulture;
+
+            v.MemberIds ??= new List<long>();
+            v.MemberMissedDays ??= new Dictionary<long, int>();
+            v.Ledger ??= new VillageLedger();
+            v.Ledger.Grow();
+            v.Standing ??= new Dictionary<string, float>();
+
+            v.Facilities ??= new List<VillageFacility>();
+            v.Facilities.RemoveAll(f => f == null);
+
+            v.Plots ??= new List<VillagePlot>();
+            v.Plots.RemoveAll(p => p == null);
+            foreach (VillagePlot p in v.Plots) p.WorkerIds ??= new List<long>();
+
+            v.BuildSites ??= new List<VillageBuildSite>();
+            v.BuildSites.RemoveAll(s => s == null);
+
+            v.SeedStock ??= new Dictionary<string, int>();
+            v.ToolRack ??= new Dictionary<string, int>();
+            v.ViableSeeds ??= new List<string>();
+            v.ViableSeeds.RemoveAll(s => s == null);
         }
 
         private void OnGameWorldSave()
@@ -1419,6 +2175,7 @@ namespace FoundriesFrontiers
             {
                 var data = new SaveData { Version = SaveFormatVersion, NextId = nextId };
                 data.Villages.AddRange(byId.Values);
+                data.Remains.AddRange(remainsPending);
 
                 string json = JsonConvert.SerializeObject(data, Formatting.None);
                 sapi.WorldManager.SaveGame.StoreData(SaveKey, Encoding.UTF8.GetBytes(json));

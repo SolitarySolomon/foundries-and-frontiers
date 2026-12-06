@@ -75,8 +75,42 @@ namespace FoundriesFrontiers
 
         // --- recognising things -----------------------------------------------------
 
+        /// <summary>
+        /// Recognise's answer per block id. The answer depends only on the block type and
+        /// on facilities.json, which is read once at startup, so it never goes stale.
+        ///
+        /// A full scan of a tier 5 claim visits over a million positions, and each one used
+        /// to lower-case the block's code into a new string and walk every workstation
+        /// fragment with a Contains, on the main thread inside SetTier. Almost all of those
+        /// positions are a handful of block types, so after the first of each the answer
+        /// is one dictionary lookup.
+        /// </summary>
+        private readonly Dictionary<int, (bool ok, EnumFacilityKind kind, EnumTrade serves)> recognised =
+            new Dictionary<int, (bool, EnumFacilityKind, EnumTrade)>();
+
         /// <summary>What a block at this position counts as, if anything.</summary>
         private bool Recognise(Block block, out EnumFacilityKind kind, out EnumTrade serves)
+        {
+            if (block == null)
+            {
+                kind = EnumFacilityKind.Bed;
+                serves = EnumTrade.Forager;
+                return false;
+            }
+
+            if (!recognised.TryGetValue(block.BlockId, out var answer))
+            {
+                bool ok = RecogniseUncached(block, out EnumFacilityKind k, out EnumTrade s);
+                answer = (ok, k, s);
+                recognised[block.BlockId] = answer;
+            }
+
+            kind = answer.kind;
+            serves = answer.serves;
+            return answer.ok;
+        }
+
+        private bool RecogniseUncached(Block block, out EnumFacilityKind kind, out EnumTrade serves)
         {
             kind = EnumFacilityKind.Bed;
             serves = EnumTrade.Forager;
@@ -87,6 +121,11 @@ namespace FoundriesFrontiers
             foreach (string bed in bedCodes)
             {
                 if (!code.Contains(bed)) continue;
+
+                // Something a villager can actually lie in. The sleep task mounts the
+                // bed's block entity, so a block that merely has "bed" in its name is not
+                // one: vanilla strawbedding matched the fragment and counted as housing.
+                if (block is not BlockBed) continue;
 
                 // A bed is two blocks, a head and a feet. Counting both makes every bed
                 // two beds, which is how four beds reported as eight. The head is the
@@ -139,6 +178,33 @@ namespace FoundriesFrontiers
         private bool IsChunkLoaded(int x, int y, int z)
             => sapi.WorldManager.GetChunk(x >> 5, y >> 5, z >> 5) != null;
 
+        /// <summary>
+        /// The heights a village looks for beds and workstations at: the configured scan
+        /// band, never reaching outside the claim.
+        ///
+        /// One answer for both ways a facility gets filed. The scan used CentreY-10 to
+        /// CentreY+20 and the incremental path used the whole claim, CentreY-24 to
+        /// CentreY+40, so a bed placed 25 up was filed by one and silently dropped by the
+        /// other on the next tier change, unhousing its owner with no log line.
+        /// </summary>
+        private static void FacilityBand(Village v, out int yMin, out int yMax)
+        {
+            var cfg = FFConfig.Current.Village;
+            int down = Math.Max(0, Math.Min(cfg.FacilityScanDown, cfg.ClaimDepthBelow));
+            int up = Math.Max(0, Math.Min(cfg.FacilityScanUp, cfg.ClaimHeightAbove));
+            yMin = Math.Max(1, v.CentreY - down);
+            yMax = v.CentreY + up;
+        }
+
+        private static bool InFacilityBand(Village v, int x, int y, int z)
+        {
+            FacilityBand(v, out int yMin, out int yMax);
+            int r = v.ClaimRadius;
+            return x >= v.CentreX - r && x <= v.CentreX + r
+                && z >= v.CentreZ - r && z <= v.CentreZ + r
+                && y >= yMin && y <= yMax;
+        }
+
         public int ScanFacilities(Village v)
         {
             if (v == null) return 0;
@@ -148,7 +214,7 @@ namespace FoundriesFrontiers
             var owners = new Dictionary<string, long>();
             foreach (VillageFacility old in v.Facilities)
             {
-                if (old.OwnerEntityId != 0) owners[old.X + "," + old.Y + "," + old.Z] = old.OwnerEntityId;
+                if (old != null && old.OwnerEntityId != 0) owners[old.X + "," + old.Y + "," + old.Z] = old.OwnerEntityId;
             }
 
             // Keep everything the scan cannot see.
@@ -159,24 +225,35 @@ namespace FoundriesFrontiers
             // unloaded corner, and a tier 5 claim is far bigger than the loaded region.
             // The result was a town where most of the population was permanently homeless
             // because a rescan quietly forgot where their beds were.
+            //
+            // Only inside the facility band, though. A demotion shrinks the claim in one
+            // step, from 96 to 74 at the top, and anything in the surrendered ring used to
+            // be kept forever whenever its chunk happened to be unloaded, registered as a
+            // POI that no later scan's box could reach to clean up.
             var kept = new List<VillageFacility>();
             foreach (VillageFacility old in v.Facilities)
             {
-                if (IsChunkLoaded(old.X, old.Y, old.Z)) pois?.RemovePOI(old);
-                else kept.Add(old);
+                if (old == null) continue;
+                if (!IsChunkLoaded(old.X, old.Y, old.Z) && InFacilityBand(v, old.X, old.Y, old.Z)) kept.Add(old);
+                else pois?.RemovePOI(old);
             }
 
             v.Facilities.Clear();
             v.Facilities.AddRange(kept);
 
+            FacilityBand(v, out int yMin, out int yMax);
             int r = v.ClaimRadius;
-            var cfg = FFConfig.Current.Village;
-            var min = new BlockPos(v.CentreX - r, Math.Max(1, v.CentreY - cfg.FacilityScanDown), v.CentreZ - r, 0);
-            var max = new BlockPos(v.CentreX + r, v.CentreY + cfg.FacilityScanUp, v.CentreZ + r, 0);
+            var min = new BlockPos(v.CentreX - r, yMin, v.CentreZ - r, 0);
+            var max = new BlockPos(v.CentreX + r, yMax, v.CentreZ + r, 0);
 
             sapi.World.BlockAccessor.WalkBlocks(min, max, (block, x, y, z) =>
             {
                 if (!Recognise(block, out EnumFacilityKind kind, out EnumTrade serves)) return;
+
+                // Where two claims already overlap, from a save made before founding
+                // refused that, the spot belongs to the nearer centre only. Otherwise both
+                // walks file the same bed with two owners and two POIs at one position.
+                if (byId.Count > 1 && VillageAt(new BlockPos(x, y, z, 0)) != v) return;
 
                 var facility = new VillageFacility
                 {
@@ -243,7 +320,19 @@ namespace FoundriesFrontiers
             if (crate.Abandoned || crate.VillageId == 0) return;
 
             Village owner = Get(crate.VillageId);
-            if (owner == null) return;
+            if (owner == null)
+            {
+                // A dead village's crate that has not been settled yet still holds a copy
+                // of a ledger, not anybody's goods. Hold it until it has been turned into
+                // what its village left instructions for, or for the whole session when
+                // the village data did not load in full and its village may be alive.
+                if (MustHoldCrateOf(crate.VillageId))
+                {
+                    handling = EnumHandling.PreventDefault;
+                    byPlayer?.SendIngameError("ffstorehouse", "This storehouse is still being settled. Try again in a moment.");
+                }
+                return;
+            }
 
             // PreventDefault, not PreventSubsequent. Subsequent only stops other handlers
             // from running; Default is the one that stops the block coming apart.
@@ -256,38 +345,113 @@ namespace FoundriesFrontiers
         {
             if (pos == null) return;
 
-            Village v = VillageAt(pos);
-            if (v == null) return;
+            ReconcileFacilityAt(pos, true);
 
-            VillageFacility existing = FacilityAt(v, pos);
+            // **And the four neighbours.**
+            //
+            // A bed is two blocks, and only the head is a facility, and the event always
+            // names the other half. Breaking the feet fires a break event for the feet,
+            // and the engine then takes the head out with a raw SetBlock inside
+            // BlockBed.OnBlockRemoved, which fires nothing. So the head's facility and its
+            // owner survived with no bed under them: counted as housing, never freed, and
+            // slept in by nobody. Placing is the mirror image: BlockBed.TryPlaceBlock puts
+            // the feet at the clicked position, which is the one DidPlaceBlock reports,
+            // and the head one block along, so a placed bed was never filed until the
+            // next full scan. Looking next door after every change, both ways, is how the
+            // event that did fire catches the half it did not name.
+            foreach (BlockFacing face in BlockFacing.HORIZONTALS)
+            {
+                ReconcileFacilityAt(pos.AddCopy(face), true);
+            }
+        }
+
+        /// <summary>
+        /// Makes every village's facility list agree with the block now at this spot.
+        ///
+        /// A facility whose block is gone, or has become a different kind of facility, is
+        /// dropped from every village that lists it, not only the nearest. With
+        /// <paramref name="mayAdd"/>, a block that is a facility is then filed with the
+        /// village whose claim it is in. That second half covers a facility replaced by a
+        /// different one in a single placement, which used to do nothing at all because
+        /// the old code only acted when "was a facility" and "is a facility" disagreed.
+        /// </summary>
+        private void ReconcileFacilityAt(BlockPos pos, bool mayAdd)
+        {
             Block block = sapi.World.BlockAccessor.GetBlock(pos);
             bool isFacility = Recognise(block, out EnumFacilityKind kind, out EnumTrade serves);
 
-            if (existing != null && !isFacility)
+            foreach (Village v in byId.Values)
             {
-                pois?.RemovePOI(existing);
-                v.Facilities.Remove(existing);
-                if (existing.OwnerEntityId != 0)
-                {
-                    sapi.Logger.Notification("[F&F] {0} lost a {1} that somebody was using.",
-                        v.Name, existing.Kind.ToString().ToLowerInvariant());
-                }
-                return;
+                VillageFacility existing = FacilityAt(v, pos);
+                if (existing == null) continue;
+
+                bool same = isFacility && existing.Kind == kind
+                            && (kind == EnumFacilityKind.Bed || existing.Serves == serves);
+                if (same) continue;
+
+                DropFacility(v, existing);
             }
 
-            if (existing == null && isFacility)
+            if (!mayAdd || !isFacility) return;
+
+            Village home = VillageAt(pos);
+            if (home == null || FacilityAt(home, pos) != null) return;
+            if (!InFacilityBand(home, pos.X, pos.Y, pos.Z)) return;
+
+            var facility = new VillageFacility
             {
-                var facility = new VillageFacility
-                {
-                    X = pos.X, Y = pos.Y, Z = pos.Z,
-                    Kind = kind,
-                    Serves = serves,
-                    BlockCode = block.Code?.ToShortString() ?? "",
-                    VillageId = v.Id
-                };
-                v.Facilities.Add(facility);
-                pois?.AddPOI(facility);
+                X = pos.X, Y = pos.Y, Z = pos.Z,
+                Kind = kind,
+                Serves = serves,
+                BlockCode = block.Code?.ToShortString() ?? "",
+                VillageId = home.Id
+            };
+            home.Facilities.Add(facility);
+            pois?.AddPOI(facility);
+        }
+
+        private void DropFacility(Village v, VillageFacility f)
+        {
+            pois?.RemovePOI(f);
+            v.Facilities.Remove(f);
+            if (f.OwnerEntityId != 0)
+            {
+                sapi.Logger.Notification("[F&F] {0} lost a {1} at {2} that somebody was using.",
+                    v.Name, f.Kind.ToString().ToLowerInvariant(), f.Pos);
             }
+        }
+
+        /// <summary>
+        /// Drops every facility whose block is no longer what it was, wherever its chunk is
+        /// in memory. Once a day.
+        ///
+        /// The block events only see a player placing or breaking. An explosion, another
+        /// mod's SetBlock, WorldEdit or a bed's other half being removed underneath it all
+        /// change the world without a word, and before this the only thing that ever
+        /// noticed was a full rescan, which happens on founding, on a tier change and when
+        /// somebody types the command. A village has a few hundred facilities at most, so
+        /// checking each one is cheap; it is the full walk that is not.
+        /// </summary>
+        private void PruneFacilities(Village v)
+        {
+            if (v == null || v.Facilities.Count == 0) return;
+
+            IBlockAccessor ba = sapi.World.BlockAccessor;
+            var gone = new List<VillageFacility>();
+
+            foreach (VillageFacility f in v.Facilities)
+            {
+                if (f == null) continue;
+                if (!IsChunkLoaded(f.X, f.Y, f.Z)) continue;
+
+                Block block = ba.GetBlock(new BlockPos(f.X, f.Y, f.Z, 0));
+                bool still = Recognise(block, out EnumFacilityKind kind, out EnumTrade serves)
+                             && kind == f.Kind
+                             && (kind == EnumFacilityKind.Bed || serves == f.Serves);
+                if (!still) gone.Add(f);
+            }
+
+            foreach (VillageFacility f in gone) DropFacility(v, f);
         }
 
         public static VillageFacility FacilityAt(Village v, BlockPos pos)
