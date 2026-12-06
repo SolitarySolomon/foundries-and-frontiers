@@ -60,10 +60,22 @@ namespace FoundriesFrontiers
         protected override bool ShouldRun()
         {
             if (Villager == null || Villager.VillageId == 0) return false;
-            if (entity.World.ElapsedMilliseconds / 1000.0 < standDownUntil) return false;
 
             EnumDayPhase phase = Phase;
-            return phase == EnumDayPhase.Sleep || phase == EnumDayPhase.Shelter;
+            bool bedtime = phase == EnumDayPhase.Sleep || phase == EnumDayPhase.Shelter;
+
+            // Out of bed when it is not bedtime, whoever put them there. EntityAgent
+            // re-mounts a saved seat on load (decompiled: Initialize reads "mountedOn"),
+            // so a villager saved asleep comes back asleep, and the only unmount in the
+            // mod was this task's own OnStop, which only fires for a mount it made. A
+            // villager loaded in bed at 05:59 otherwise stayed there all day.
+            if (!bedtime && entity.MountedOn?.MountSupplier is BlockEntityBed)
+            {
+                entity.TryUnmount();
+            }
+
+            if (entity.World.ElapsedMilliseconds / 1000.0 < standDownUntil) return false;
+            return bedtime;
         }
 
         protected override void OnStart()
@@ -183,7 +195,19 @@ namespace FoundriesFrontiers
             // the four neighbours, which in a row of beds is somebody else's bed.
             if (bed == null) bed = HeadOfThisBed(bedPos);
 
-            if (bed == null || bed.AnyMounted()) return false;
+            if (bed == null) return false;
+
+            // Already in it. A villager saved asleep is re-mounted by the engine on load,
+            // before this task has run, so the occupant AnyMounted reports can be them.
+            // Reading that as "somebody else is in my bed" stood them down and left them
+            // mounted with nothing that would ever take them out.
+            if (bed.MountedBy == entity)
+            {
+                mounted = true;
+                return true;
+            }
+
+            if (bed.AnyMounted()) return false;
 
             IMountableSeat seat = (bed as IMountable)?.Seats?.Length > 0
                 ? ((IMountable)bed).Seats[0]
@@ -250,11 +274,10 @@ namespace FoundriesFrontiers
             mounted = false;
             shelteringByBed = false;
 
-            // Deliberately does not cancel the walk. This task hands the actual walking
-            // to ffgoto, and ffgoto outranks it, so being stopped is the normal way a
-            // trip to bed begins rather than a sign anything went wrong. Cancelling here
-            // tore up the order the instant it was given, which is why nobody ever
-            // arrived anywhere.
+            // Deliberately does not cancel the walk. Something that preempts this task
+            // and wants the villager elsewhere orders its own walk, which replaces this
+            // one. An older version that cancelled here, when walking shared this slot,
+            // tore up the order the instant it was given and nobody ever arrived.
             bedPos = null;
         }
 
