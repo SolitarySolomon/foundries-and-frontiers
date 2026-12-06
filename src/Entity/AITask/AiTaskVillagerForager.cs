@@ -72,9 +72,11 @@ namespace FoundriesFrontiers
                       || path.StartsWith("looserubble")
                       || path.StartsWith("looseores");
 
+            // No tall grass. It used to be listed, but its drop is gated on a knife and
+            // GetDrops with no player returns nothing for it, so WorthTaking always said
+            // no and the branch never fired.
             bool candidate = loose
                           || path.StartsWith("mushroom-")
-                          || path.StartsWith("tallgrass")
                           || path.StartsWith("smallberrybush")
                           || ((block is BlockPlant || block is BlockSeaweed)
                               && (path.Contains("flax") || path.Contains("reed")
@@ -113,27 +115,56 @@ namespace FoundriesFrontiers
         /// </summary>
         private bool Pick(Block bush, BlockPos pos)
         {
+            // The empty bush first, before anything is taken. If it does not resolve,
+            // the bush cannot be put back to its picked state, and taking the berries
+            // anyway left it ripe: a free berry tap on one block, picked every visit,
+            // with no log line. Vanilla resolves; a modded bush with a different variant
+            // scheme need not.
+            Block empty = entity.World.GetBlock(bush.CodeWithVariant("state", "empty"));
+            if (empty == null || empty.Id == 0)
+            {
+                entity.Api.Logger.Warning(
+                    "[F&F] {0} has no 'state-empty' variant, so it cannot be picked without stripping it. Leaving it.",
+                    bush.Code);
+                return false;
+            }
+
             ItemStack[] drops = bush.GetDrops(entity.World, pos, null);
             int taken = 0;
+            var spill = new System.Collections.Generic.List<ItemStack>();
 
             if (drops != null)
             {
                 foreach (ItemStack drop in drops)
                 {
-                    if (drop?.Collectible is Block) continue;   // the bush itself, not its fruit
-                    taken += Harvest(drop);
+                    if (drop == null || drop.StackSize <= 0) continue;
+                    if (drop.Collectible is Block) continue;   // the bush itself, not its fruit
+
+                    int got = Harvest(drop);
+                    taken += got;
+
+                    // What would not fit falls by the bush, as it does everywhere else.
+                    // This used to be thrown away.
+                    if (got < drop.StackSize)
+                    {
+                        ItemStack rest = drop.Clone();
+                        rest.StackSize = drop.StackSize - got;
+                        spill.Add(rest);
+                    }
                 }
             }
 
+            // Nothing went into the hands, so nothing was picked. The berries stay on the
+            // bush rather than being knocked onto the floor.
             if (taken == 0) return false;
 
-            Block empty = entity.World.GetBlock(bush.CodeWithVariant("state", "empty"));
-            if (empty != null)
+            foreach (ItemStack rest in spill)
             {
-                entity.World.BlockAccessor.SetBlock(empty.BlockId, pos);
-                entity.World.BlockAccessor.TriggerNeighbourBlockUpdate(pos);
+                entity.World.SpawnItemEntity(rest, pos.ToVec3d().Add(0.5, 0.5, 0.5));
             }
 
+            entity.World.BlockAccessor.SetBlock(empty.BlockId, pos);
+            entity.World.BlockAccessor.TriggerNeighbourBlockUpdate(pos);
             return true;
         }
     }

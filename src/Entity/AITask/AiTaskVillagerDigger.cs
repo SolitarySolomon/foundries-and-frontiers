@@ -57,7 +57,11 @@ namespace FoundriesFrontiers
 
             // Never touch anything the village put there itself, or anything a player
             // built. A digger that levels the storehouse is not a digger.
-            if (block.BlockEntityBehaviors != null && block.EntityClass != null) return false;
+            //
+            // EntityClass alone. This used to be ANDed with BlockEntityBehaviors != null,
+            // which the engine never leaves null, so it read like a second condition and
+            // was not one.
+            if (block.EntityClass != null) return false;
 
             string path = block.Code?.Path;
             if (path == null) return false;
@@ -73,7 +77,14 @@ namespace FoundriesFrontiers
         {
             // Dig from the top down, or the digger stands under an overhang taking the
             // block beneath it and falls into its own hole.
-            BlockPos top = HighestDiggableAbove(pos) ?? pos;
+            BlockPos top = HighestDiggableAbove(pos);
+            if (top == null)
+            {
+                entity.Api.Logger.VerboseDebug(
+                    "[F&F] {0} left the column at {1}: it rises out of reach and digging under it would undercut it.",
+                    Label(), pos);
+                return false;
+            }
 
             int before = entity.World.BlockAccessor.GetBlock(top)?.Id ?? 0;
             BreakAndCarry(top);
@@ -89,6 +100,17 @@ namespace FoundriesFrontiers
         /// <summary>
         /// Walks up the column from the target and returns the highest block that still
         /// wants digging, so a column comes down in the order gravity expects.
+        ///
+        /// **Only the unbroken stack resting on the target, and only what is in reach.**
+        /// This used to step over air and keep climbing, so a block floating further up
+        /// the column, a ledge or an overhang, became the "top" and the column came down
+        /// out of order, which is what digging top down exists to prevent. It also
+        /// climbed the full eight blocks of the search with no thought for whether the
+        /// villager could reach that high. A gap ends the stack.
+        ///
+        /// Null when the stack carries on above what the villager can reach. Digging the
+        /// reachable part of it would undercut the rest, which is the overhang this whole
+        /// method exists to avoid, so the column is left alone instead.
         /// </summary>
         private BlockPos HighestDiggableAbove(BlockPos pos)
         {
@@ -97,10 +119,11 @@ namespace FoundriesFrontiers
 
             for (int y = pos.Y + 1; y <= pos.Y + VerticalSearch; y++)
             {
-                var at = new BlockPos(pos.X, y, pos.Z, 0);
+                var at = new BlockPos(pos.X, y, pos.Z, pos.dimension);
                 Block block = ba.GetBlock(at);
-                if (block == null || block.Id == 0) continue;
+                if (block == null || block.Id == 0) break;
                 if (!IsTarget(block, at)) break;
+                if (!WithinReach(at)) return null;
                 best = at;
             }
 

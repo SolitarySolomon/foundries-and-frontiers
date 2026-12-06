@@ -441,6 +441,17 @@ namespace FoundriesFrontiers
             if (path.StartsWith("stonebrick") || path.StartsWith("cobblestone")
                 || path.StartsWith("polishedrock") || path.StartsWith("drystone")) return false;
 
+            // **The materials are broader than their names.** Plant is crops as well as
+            // weeds, Leaves includes leaves a player placed, and Soil includes cob, mud
+            // brick, rammed earth, packed dirt, peat brick and straw bedding, all of them
+            // things a person builds with. Prefixes from the 1.22.7 soil blocktypes.
+            // Farmland needs no line here: it carries a block entity and is refused above.
+            if (block.BlockMaterial == EnumBlockMaterial.Plant && path.StartsWith("crop")) return false;
+            if (block.BlockMaterial == EnumBlockMaterial.Leaves && path.Contains("-placed")) return false;
+            if (path.StartsWith("cob") || path.StartsWith("mudbrick") || path.StartsWith("rammed")
+                || path.StartsWith("packeddirt") || path.StartsWith("drypackeddirt")
+                || path.StartsWith("peatbrick") || path.StartsWith("strawbedding")) return false;
+
             return true;
         }
 
