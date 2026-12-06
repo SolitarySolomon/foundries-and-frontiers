@@ -22,6 +22,9 @@ namespace FoundriesFrontiers
         private double nextWanderAt;
         private double abandonAt;
 
+        /// <summary>The stroll this task ordered, so it can withdraw that and only that.</summary>
+        private BlockPos strollTarget;
+
         public AiTaskVillagerWander(EntityAgent entity, JsonObject taskConfig, JsonObject aiConfig)
             : base(entity, taskConfig, aiConfig) { }
 
@@ -63,10 +66,12 @@ namespace FoundriesFrontiers
                            * (cfg.WanderCooldownMaxSec - cfg.WanderCooldownMinSec)
                          + cfg.WanderCooldownMinSec;
 
+            strollTarget = null;
             if (target == null) return;
 
             abandonAt = entity.World.ElapsedMilliseconds / 1000.0 + cfg.WanderGiveUpSec;
             Villager.OrderGoto(target, MoveSpeeds.Stroll);
+            strollTarget = target;
         }
 
         protected override bool OnTick(float dt)
@@ -85,8 +90,19 @@ namespace FoundriesFrontiers
 
         protected override void OnStop(bool cancelled)
         {
-            // The walk belongs to ffgoto. Being stopped because something better came
-            // along is not a reason to tear it up.
+            // Preempted means something more important wants this villager, and a stroll
+            // has no purpose of its own to finish. Leaving it standing was how a bedless
+            // villager at lights-out walked off across the village on a stroll ordered a
+            // minute before: sleep took the slot, found no bed, stood down, and ffgoto
+            // carried on with the stroll. Pending, it also made ffhome decline.
+            //
+            // Withdraw it only if it is still ours. Whatever preempted this task may
+            // already have ordered a walk of its own, and that one is not ours to cancel.
+            if (cancelled && strollTarget != null && strollTarget.Equals(Villager?.GotoTarget))
+            {
+                Villager.CancelGoto();
+            }
+            strollTarget = null;
         }
 
         /// <summary>
