@@ -365,18 +365,41 @@ namespace FoundriesFrontiers
             private set => SetHand(HandTool, RightHandItemSlot, value);
         }
 
+        /// <summary>
+        /// True while this villager is writing its own hands into the attributes.
+        ///
+        /// MarkPathDirty calls the modified listeners synchronously (decompiled), and the
+        /// listener on ffHands is ReadHandsFromAttributes, which rebuilds both slots from
+        /// clones. So writing one hand used to swap the other hand's ItemStack for a copy
+        /// behind the caller's back: anything holding the tool across a SetHand and then
+        /// damaging it was damaging a stack nobody held any more. Nothing does that today
+        /// only because both tool-wear sites call RefreshHands on the next line. On this
+        /// side the slots are already right; the listener is for the other side's copy.
+        ///
+        /// Covers the whole write, not just the final MarkPathDirty: the first
+        /// GetOrAddTreeAttribute on a villager with no ffHands yet goes through
+        /// SyncedTreeAttribute.SetAttribute, which fires the same listener (decompiled),
+        /// and that would empty the slot just set from a tree not yet written.
+        /// </summary>
+        private bool writingHands;
+
         private void SetHand(string key, ItemSlot slot, ItemStack stack)
         {
             if (slot == null) return;
 
-            slot.Itemstack = stack;
-            slot.MarkDirty();
+            writingHands = true;
+            try
+            {
+                slot.Itemstack = stack;
+                slot.MarkDirty();
 
-            ITreeAttribute hands = WatchedAttributes.GetOrAddTreeAttribute(AttrHands);
-            if (stack == null) hands.RemoveAttribute(key);
-            else hands.SetItemstack(key, stack.Clone());
+                ITreeAttribute hands = WatchedAttributes.GetOrAddTreeAttribute(AttrHands);
+                if (stack == null) hands.RemoveAttribute(key);
+                else hands.SetItemstack(key, stack.Clone());
 
-            WatchedAttributes.MarkPathDirty(AttrHands);
+                WatchedAttributes.MarkPathDirty(AttrHands);
+            }
+            finally { writingHands = false; }
         }
 
         /// <summary>
@@ -390,12 +413,17 @@ namespace FoundriesFrontiers
         /// </summary>
         public void RefreshHands()
         {
-            ITreeAttribute hands = WatchedAttributes.GetOrAddTreeAttribute(AttrHands);
+            writingHands = true;
+            try
+            {
+                ITreeAttribute hands = WatchedAttributes.GetOrAddTreeAttribute(AttrHands);
 
-            Mirror(hands, HandCarried, LeftHandItemSlot?.Itemstack);
-            Mirror(hands, HandTool, RightHandItemSlot?.Itemstack);
+                Mirror(hands, HandCarried, LeftHandItemSlot?.Itemstack);
+                Mirror(hands, HandTool, RightHandItemSlot?.Itemstack);
 
-            WatchedAttributes.MarkPathDirty(AttrHands);
+                WatchedAttributes.MarkPathDirty(AttrHands);
+            }
+            finally { writingHands = false; }
         }
 
         private static void Mirror(ITreeAttribute hands, string key, ItemStack stack)
@@ -407,6 +435,7 @@ namespace FoundriesFrontiers
         /// <summary>Rebuilds the hand slots from the synced attributes.</summary>
         private void ReadHandsFromAttributes()
         {
+            if (writingHands) return;
             if (LeftHandItemSlot == null || RightHandItemSlot == null) return;
 
             ITreeAttribute hands = WatchedAttributes.GetTreeAttribute(AttrHands);
