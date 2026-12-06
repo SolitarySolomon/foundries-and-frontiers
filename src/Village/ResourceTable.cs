@@ -110,7 +110,8 @@ namespace FoundriesFrontiers
 
             try
             {
-                var loaded = JsonConvert.DeserializeObject<Dictionary<string, ResourceRule>>(asset.ToText());
+                var loaded = JsonConvert.DeserializeObject<Dictionary<string, ResourceRule>>(asset.ToText())
+                             ?? new Dictionary<string, ResourceRule>();
                 foreach (var kv in loaded)
                 {
                     EnumVillageResource? r = VillageResources.Parse(kv.Key);
@@ -119,7 +120,12 @@ namespace FoundriesFrontiers
                         api.Logger.Warning("[F&F] resources.json has an unknown pool '{0}', ignoring it.", kv.Key);
                         continue;
                     }
-                    rules[r.Value] = kv.Value;
+                    if (kv.Value == null)
+                    {
+                        api.Logger.Warning("[F&F] resources.json gives pool '{0}' as null, ignoring it.", kv.Key);
+                        continue;
+                    }
+                    rules[r.Value] = Normalise(kv.Value, kv.Key, api);
                 }
                 api.Logger.Notification("[F&F] Resource table loaded for {0} pool(s).", rules.Count);
                 VerifyForms(api);
@@ -128,6 +134,70 @@ namespace FoundriesFrontiers
             {
                 api.Logger.Error("[F&F] resources.json failed to parse: {0}", e.Message);
             }
+        }
+
+        /// <summary>
+        /// Makes a rule safe to read without a null check anywhere else.
+        ///
+        /// Newtonsoft keeps a field initialiser for a missing key but not for an explicit
+        /// null, so a pool written as <c>"exclude": null</c> arrives with a null array,
+        /// and a <c>forms</c> list with a stray null in it arrives with a null entry.
+        /// Every reader of these fields used to have to remember that, and the ones that
+        /// forgot threw inside Classify, which has no try/catch and sits under every
+        /// deposit and every block price. Cleaning once at load means none of them has to.
+        ///
+        /// Weight keys are lowercased here too, and an empty one is dropped: an empty key
+        /// is contained in every code, so it would quietly replace the pool's default
+        /// weight for anything no other key matched.
+        /// </summary>
+        private static ResourceRule Normalise(ResourceRule rule, string poolName, ICoreAPI api)
+        {
+            rule.Match = Clean(rule.Match);
+            rule.Exclude = Clean(rule.Exclude);
+            rule.ExcludeExact = Clean(rule.ExcludeExact);
+
+            var weights = new Dictionary<string, float>();
+            if (rule.Weights != null)
+            {
+                foreach (var kv in rule.Weights)
+                {
+                    if (string.IsNullOrWhiteSpace(kv.Key))
+                    {
+                        api.Logger.Warning("[F&F] resources.json pool '{0}' has an empty weight key, ignoring it.", poolName);
+                        continue;
+                    }
+                    weights[kv.Key.ToLowerInvariant()] = kv.Value;
+                }
+            }
+            rule.Weights = weights;
+
+            var forms = new List<ResourceForm>();
+            if (rule.Forms != null)
+            {
+                foreach (ResourceForm form in rule.Forms)
+                {
+                    if (form == null || string.IsNullOrWhiteSpace(form.Code))
+                    {
+                        api.Logger.Warning("[F&F] resources.json pool '{0}' has a form with no code, ignoring it.", poolName);
+                        continue;
+                    }
+                    forms.Add(form);
+                }
+            }
+            rule.Forms = forms.ToArray();
+            return rule;
+        }
+
+        /// <summary>Drops null and empty entries and lowercases the rest.</summary>
+        private static string[] Clean(string[] values)
+        {
+            if (values == null) return Array.Empty<string>();
+            var kept = new List<string>(values.Length);
+            foreach (string v in values)
+            {
+                if (!string.IsNullOrWhiteSpace(v)) kept.Add(v.ToLowerInvariant());
+            }
+            return kept.ToArray();
         }
 
         /// <summary>
