@@ -114,6 +114,7 @@
     "match": [
       "log-",
       "plank-",
+      "planks-",
       "firewood",
       "board-",
       "lumber",
@@ -124,12 +125,14 @@
       "sapling",
       "treeseed",
       "stickpile",
-      "chiselblock"
+      "chiselblock",
+      "burnedplanks"
     ],
     "defaultWeight": 1,
     "weights": {
       "log-": 4,
       "plank-": 1,
+      "planks-": 4,
       "firewood": 1,
       "board-": 1,
       "lumber": 1,
