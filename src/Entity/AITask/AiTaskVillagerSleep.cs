@@ -3,6 +3,7 @@ using Vintagestory.API.Common.Entities;
 using Vintagestory.API.Datastructures;
 using Vintagestory.API.MathTools;
 using Vintagestory.API.Server;
+using Vintagestory.API.Util;
 using Vintagestory.GameContent;
 
 namespace FoundriesFrontiers
@@ -22,6 +23,8 @@ namespace FoundriesFrontiers
     {
         private BlockPos bedPos;
         private bool mounted;
+        private bool shelteringByBed;
+        private SystemTemporalStability stability;
         private double gaveUpChasingAt;
         private double retryAt;
 
@@ -56,16 +59,35 @@ namespace FoundriesFrontiers
 
         protected override bool ShouldRun()
         {
-            if (Villager == null || Villager.VillageId == 0) return false;
-            if (entity.World.ElapsedMilliseconds / 1000.0 < standDownUntil) return false;
+            if (Villager == null) return false;
 
             EnumDayPhase phase = Phase;
-            return phase == EnumDayPhase.Sleep || phase == EnumDayPhase.Shelter;
+            bool bedtime = phase == EnumDayPhase.Sleep || phase == EnumDayPhase.Shelter;
+
+            // Out of bed when it is not bedtime, whoever put them there. EntityAgent
+            // re-mounts a saved seat on load (decompiled: Initialize reads "mountedOn"),
+            // so a villager saved asleep comes back asleep, and the only unmount in the
+            // mod was this task's own OnStop, which only fires for a mount it made. A
+            // villager loaded in bed at 05:59 otherwise stayed there all day.
+            //
+            // Before the village check: a villager saved asleep whose village was removed
+            // while they were unloaded comes back mounted with no village, and would
+            // otherwise be pinned in that bed for good.
+            if (!bedtime && entity.MountedOn?.MountSupplier is BlockEntityBed)
+            {
+                entity.TryUnmount();
+            }
+
+            if (Villager.VillageId == 0) return false;
+
+            if (entity.World.ElapsedMilliseconds / 1000.0 < standDownUntil) return false;
+            return bedtime;
         }
 
         protected override void OnStart()
         {
             mounted = false;
+            shelteringByBed = false;
             retryAt = 0;
             gaveUpChasingAt = entity.World.ElapsedMilliseconds / 1000.0 + WalkTimeoutSeconds;
 
@@ -78,23 +100,19 @@ namespace FoundriesFrontiers
             EnumDayPhase phase = Phase;
             if (phase != EnumDayPhase.Sleep && phase != EnumDayPhase.Shelter) return false;
 
-            // Still actually in it?
-            //
-            // Beds throw people out. A temporal storm unmounts a sleeper within a fifth
-            // of a second unless the server allows storm sleeping, and this task used to
-            // set a flag and believe it for the rest of the night, holding the slot while
-            // the villager stood beside the bed in the open.
+            // Still actually in it? Beds throw people out: a temporal storm, a broken
+            // bed. The flag is only a record of the last mount, so check the outcome.
             if (mounted && entity.MountedOn == null) mounted = false;
 
             if (mounted) return true;
 
-            double now2 = entity.World.ElapsedMilliseconds / 1000.0;
+            double now = entity.World.ElapsedMilliseconds / 1000.0;
 
             if (bedPos == null)
             {
                 // No bed to go to, or could not get to the one they had. End and wait a
                 // while before asking again, so the tether gets a turn.
-                standDownUntil = now2 + GaveUpStandDownSec;
+                standDownUntil = now + GaveUpStandDownSec;
                 return false;
             }
 
@@ -103,11 +121,44 @@ namespace FoundriesFrontiers
 
             if (distSq <= arrival * arrival)
             {
-                TryGetIntoBed();
-                return true;
-            }
+                // Got here, so the walk timeout is spent. Without this a villager tipped
+                // out of bed hours after arriving was a block from the bed and already
+                // past the deadline, and gave up on it as unreachable.
+                gaveUpChasingAt = now + WalkTimeoutSeconds;
 
-            double now = entity.World.ElapsedMilliseconds / 1000.0;
+                // A storm the bed will not let anyone sleep through. The engine's bed
+                // unmounts its sleeper on its next 200 ms rest tick and teleports them
+                // to a free block beside it, so mounting here was a five-times-a-second
+                // mount, unmount and teleport loop for the whole storm, per villager.
+                // Detecting the unmount was never enough; the fix is not to get in.
+                // Stay by the bed instead, which is indoors, which is what sheltering
+                // asks for. When the storm passes the phase changes and this either
+                // ends (daytime) or gets into bed (night).
+                if (BedRefusesSleepers())
+                {
+                    Villager.CancelGoto();
+                    shelteringByBed = true;
+                    return true;
+                }
+                shelteringByBed = false;
+
+                if (TryGetIntoBed()) return true;
+
+                // Standing at the bed and cannot use it: somebody broke it, somebody else
+                // is in it, or it is not a bed any more. This used to return true
+                // regardless, and because the walk timeout below is only read while the
+                // villager is still on the way, nothing ever ended the task. It held the
+                // slot until dawn, blocking the tether and every job, and asked for the
+                // block entity again on every tick of the night.
+                //
+                // Give up on the bed and stand down like a villager who has none, so the
+                // next attempt is a fresh FindBed in a while rather than another grab at
+                // the same bed thirty times a second.
+                Villager.CancelGoto();
+                bedPos = null;
+                standDownUntil = now + GaveUpStandDownSec;
+                return false;
+            }
 
             if (now > gaveUpChasingAt)
             {
@@ -115,7 +166,7 @@ namespace FoundriesFrontiers
                 // walking into a wall all night.
                 Villager.CancelGoto();
                 bedPos = null;
-                DevStats.Bump(DevStats.PathsFailed);
+                DevStats.Bump(StatGaveUpWalking);
                 standDownUntil = now + GaveUpStandDownSec;
                 return false;
             }
@@ -135,28 +186,40 @@ namespace FoundriesFrontiers
         /// Actually lie down. The game's beds are mountable seats, so a villager uses one
         /// the same way a player does, which is why they visibly lie in it rather than
         /// standing beside it looking tired.
+        ///
+        /// Reports whether they are actually lying in it now, not whether they tried.
         /// </summary>
-        private void TryGetIntoBed()
+        private bool TryGetIntoBed()
         {
             Villager.CancelGoto();
 
             BlockEntityBed bed = entity.World.BlockAccessor.GetBlockEntity(bedPos) as BlockEntityBed;
 
-            // The block entity sits on one half of the bed. If this is the other half,
-            // look at the four neighbours for it rather than giving up.
-            if (bed == null)
+            // The block entity sits on the head half. The facility scan only ever records
+            // the head, but if this is somehow the feet, find this bed's own head and
+            // nothing else. The old version took the first bed block entity in any of
+            // the four neighbours, which in a row of beds is somebody else's bed.
+            if (bed == null) bed = HeadOfThisBed(bedPos);
+
+            if (bed == null) return false;
+
+            // Already in it. A villager saved asleep is re-mounted by the engine on load,
+            // before this task has run, so the occupant AnyMounted reports can be them.
+            // Reading that as "somebody else is in my bed" stood them down and left them
+            // mounted with nothing that would ever take them out.
+            //
+            // Either side of the mount counts. EntityAgent.Initialize sets MountedOn before
+            // TryMount on load and leaves it set if TryMount is refused (decompiled), for
+            // instance when the bed still holds a stale copy of this villager from a chunk
+            // that unloaded without unmounting. Then the villager is pinned to the bed
+            // while the bed thinks someone else is in it.
+            if (bed.MountedBy == entity || entity.MountedOn == bed)
             {
-                foreach (BlockFacing face in BlockFacing.HORIZONTALS)
-                {
-                    if (entity.World.BlockAccessor.GetBlockEntity(bedPos.AddCopy(face)) is BlockEntityBed neighbour)
-                    {
-                        bed = neighbour;
-                        break;
-                    }
-                }
+                mounted = true;
+                return true;
             }
 
-            if (bed == null || bed.AnyMounted()) return;
+            if (bed.AnyMounted()) return false;
 
             IMountableSeat seat = (bed as IMountable)?.Seats?.Length > 0
                 ? ((IMountable)bed).Seats[0]
@@ -164,20 +227,69 @@ namespace FoundriesFrontiers
 
             if (seat != null && seat.CanMount(entity) && entity.TryMount(seat))
             {
-                mounted = true;
+                // TryMount reports the attempt. MountedOn is the outcome.
+                mounted = entity.MountedOn != null;
             }
+
+            return mounted;
+        }
+
+        /// <summary>
+        /// The head block entity belonging to the bed whose feet are at this position,
+        /// or null if the block here is not a bed's feet.
+        ///
+        /// Uses the same pairing the game uses to break both halves together
+        /// (BlockBed.OnBlockRemoved, decompiled): the other half is one block along the
+        /// block's own side code, flipped for the feet. Each candidate head is checked
+        /// the other way round as well, so a head that merely happens to be next door
+        /// is never mistaken for this bed's.
+        /// </summary>
+        private BlockEntityBed HeadOfThisBed(BlockPos pos)
+        {
+            IBlockAccessor ba = entity.World.BlockAccessor;
+            Block here = ba.GetBlock(pos);
+            if (!(here is BlockBed) || here.Variant == null) return null;
+            if (!here.Variant.TryGetValue("part", out string part) || part != "feet") return null;
+
+            BlockFacing side = BlockFacing.FromCode(here.LastCodePart());
+            if (side == null) return null;
+
+            BlockPos headPos = pos.AddCopy(side.Opposite);
+            Block head = ba.GetBlock(headPos);
+            if (!(head is BlockBed)) return null;
+
+            BlockFacing headSide = BlockFacing.FromCode(head.LastCodePart());
+            if (headSide == null || !headPos.AddCopy(headSide).Equals(pos)) return null;
+
+            return ba.GetBlockEntity(headPos) as BlockEntityBed;
+        }
+
+        /// <summary>
+        /// Whether the game's bed would throw a sleeper out right now.
+        ///
+        /// Exactly the test BlockEntityBed.RestPlayer makes in 1.22.7, decompiled rather
+        /// than inferred: storm sleeping off in the world config and any storm strength
+        /// at all. Deliberately not VillageSchedule.IsStorming, which also asks about
+        /// local stability, because what matters here is what the bed will do.
+        /// </summary>
+        private bool BedRefusesSleepers()
+        {
+            if (entity.World.Config.GetString("temporalStormSleeping", "0").ToInt() != 0) return false;
+
+            stability ??= entity.Api.ModLoader.GetModSystem<SystemTemporalStability>();
+            return stability != null && stability.StormStrength > 0f;
         }
 
         protected override void OnStop(bool cancelled)
         {
             if (mounted) entity.TryUnmount();
             mounted = false;
+            shelteringByBed = false;
 
-            // Deliberately does not cancel the walk. This task hands the actual walking
-            // to ffgoto, and ffgoto outranks it, so being stopped is the normal way a
-            // trip to bed begins rather than a sign anything went wrong. Cancelling here
-            // tore up the order the instant it was given, which is why nobody ever
-            // arrived anywhere.
+            // Deliberately does not cancel the walk. Something that preempts this task
+            // and wants the villager elsewhere orders its own walk, which replaces this
+            // one. An older version that cancelled here, when walking shared this slot,
+            // tore up the order the instant it was given and nobody ever arrived.
             bedPos = null;
         }
 
@@ -197,7 +309,7 @@ namespace FoundriesFrontiers
 
         public override string DebugLabel()
             => Phase == EnumDayPhase.Shelter
-                ? (mounted ? "sheltering in bed" : "sheltering")
+                ? (mounted ? "sheltering in bed" : shelteringByBed ? "sheltering by bed" : "sheltering")
                 : (mounted ? "asleep" : bedPos == null ? "no bed" : "going to bed");
     }
 }

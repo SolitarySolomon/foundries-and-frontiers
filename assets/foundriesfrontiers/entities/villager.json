@@ -330,28 +330,23 @@
 			{
 				code: "taskai",
 				aiCreatureType: "Humanoid",
+				// ORDER MATTERS. This list is in descending priority on purpose.
+				//
+				// AiTaskManager.StartNewTasks (decompiled) walks it top to bottom every
+				// tick and starts any task that outranks whatever holds its slot, then
+				// carries on down the list. The final winner is right whatever the order,
+				// but every loser listed above the winner still ran its StartExecute
+				// first and was cancelled a moment later. ffwander's start issues a walk
+				// order that outlives it, and ffhome declines while one is pending, so a
+				// stroll ordered and cancelled in the same tick silently suspended the
+				// tether. Highest first means nothing can start and then be beaten by
+				// something below it. Keep it that way when adding a task.
 				aitasks: [
 					{
-						// Ours, not the game's. The built in wander anchors to wherever an
-						// entity spawned, which is right on the day a villager is born and
-						// wrong every day after, and is why a village looked like a crowd
-						// standing where it was put. This one anchors to the claim.
-						code: "ffwander",
-						priority: 1.0,
-						priorityForCancel: 1.0
-					},
-					{
-						code: "lookaround",
-						priority: 0.5,
-						mincooldown: 4000,
-						maxcooldown: 12000
-					},
-					{
-						// Highest of the ambient tasks: an order to be somewhere beats
-						// pottering about. Real work will sit above this again.
 						// Slot 1, on its own. Walking is a service the deciding tasks in
 						// slot 0 ask for, so it has to be able to run alongside them
-						// rather than shouldering whichever one gave it the order.
+						// rather than shouldering whichever one gave it the order. Being
+						// in its own slot it takes no part in the ordering above.
 						code: "ffgoto",
 						slot: 1,
 						priority: 2.0,
@@ -373,11 +368,21 @@
 						priorityForCancel: 1.8
 					},
 					{
-						// The tether. Above wandering, below an explicit order, because
-						// being told to go somewhere is itself a reason to leave.
-						code: "ffhome",
-						priority: 1.6,
-						priorityForCancel: 1.6
+						// Above every job, because a worker with no tool is a worker doing
+						// a fraction of their job and the walk pays for itself many times
+						// over. It only ever runs when the rack actually has something of
+						// the right kind, so it is not a standing interruption.
+						code: "fffetchtool",
+						priority: 1.78,
+						priorityForCancel: 1.78
+					},
+					{
+						// Above the digger, so a builder with a site to work goes and
+						// works it rather than levelling ground for a building nobody has
+						// started yet. Levelling is what they do when there is no site.
+						code: "ffbuilder",
+						priority: 1.75,
+						priorityForCancel: 1.75
 					},
 					{
 						// The producing jobs, all at the same priority.
@@ -389,6 +394,8 @@
 						//
 						// Each one refuses immediately unless the villager's trade matches,
 						// so listing all of them costs a field comparison per thought.
+						// Equal priorities cannot preempt each other (the engine's test is
+						// strictly greater), so their order among themselves is harmless.
 						code: "fflumberjack",
 						priority: 1.7,
 						priorityForCancel: 1.7
@@ -421,23 +428,6 @@
 						priorityForCancel: 1.7
 					},
 					{
-						// Above the digger, so a builder with a site to work goes and
-						// works it rather than levelling ground for a building nobody has
-						// started yet. Levelling is what they do when there is no site.
-						code: "ffbuilder",
-						priority: 1.75,
-						priorityForCancel: 1.75
-					},
-					{
-						// Above every job, because a worker with no tool is a worker doing
-						// a fraction of their job and the walk pays for itself many times
-						// over. It only ever runs when the rack actually has something of
-						// the right kind, so it is not a standing interruption.
-						code: "fffetchtool",
-						priority: 1.78,
-						priorityForCancel: 1.78
-					},
-					{
 						// Below the rest: foraging is what a villager does when their real
 						// trade has nothing for them, and it is the one job that always
 						// has somewhere to go.
@@ -446,9 +436,31 @@
 						priorityForCancel: 1.65
 					},
 					{
+						// The tether. Above wandering, below an explicit order, because
+						// being told to go somewhere is itself a reason to leave.
+						code: "ffhome",
+						priority: 1.6,
+						priorityForCancel: 1.6
+					},
+					{
+						// Ours, not the game's. The built in wander anchors to wherever an
+						// entity spawned, which is right on the day a villager is born and
+						// wrong every day after, and is why a village looked like a crowd
+						// standing where it was put. This one anchors to the claim.
+						code: "ffwander",
+						priority: 1.0,
+						priorityForCancel: 1.0
+					},
+					{
 						code: "ffloiter",
 						priority: 0.8,
 						chance: 0.15
+					},
+					{
+						code: "lookaround",
+						priority: 0.5,
+						mincooldown: 4000,
+						maxcooldown: 12000
 					}
 				]
 			}

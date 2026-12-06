@@ -88,9 +88,10 @@ namespace FoundriesFrontiers
             if (now - lastThoughtAt < interval) return false;
             lastThoughtAt = now;
 
-            bool run = ShouldRun();
-            if (run) DevStats.Bump(DevStats.TasksStarted);
-            return run;
+            // Not counted here. ShouldExecute is a bid: the engine can still refuse it
+            // (an OnShouldExecuteTask veto) and, with the list out of priority order, a
+            // task could start and be cancelled the same tick. StartExecute is the start.
+            return ShouldRun();
         }
 
         /// <summary>Cheap check for whether any player is close enough for this to matter.</summary>
@@ -104,9 +105,17 @@ namespace FoundriesFrontiers
 
         public sealed override void StartExecute()
         {
+            DevStats.Bump(DevStats.TasksStarted);
             base.StartExecute();
             OnStart();
         }
+
+        /// <summary>
+        /// A task giving up on getting somewhere, as distinct from the pathfinder failing
+        /// to find a way. Both used to go into path.failed, so its failure rate mixed one
+        /// refused search with a two minute walk that ended in a give-up.
+        /// </summary>
+        protected const string StatGaveUpWalking = "task.gave_up_walking";
 
         public sealed override bool ContinueExecute(float dt)
         {

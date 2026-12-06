@@ -24,7 +24,41 @@ namespace FoundriesFrontiers
         private BlockPos target;
         private double startedAt;
         private double retryAt;
-        private int failures;
+
+        /// <summary>Orders given this trip, for the log. Reset every time the task starts.</summary>
+        private int tries;
+
+        /// <summary>
+        /// Direct journeys home refused in a row, capped at <see cref="StageAfterRefusals"/>.
+        ///
+        /// Survives a restart on purpose: staged journeys begin after a couple of
+        /// refusals, and zeroing this every time the task started made that recovery
+        /// unreachable for exactly the villager who needed it, the one too far out to
+        /// path home in one hop. Reset when they get home.
+        ///
+        /// This used to be one counter doing both jobs. It counted every re-order, so
+        /// it ran to about twenty-three a trip, and was folded back to 3 whenever it
+        /// passed 6 and never reset on a give-up. The warning said "after 4 tries"
+        /// whatever the real count, and every trip after the first started already
+        /// past the staging threshold, so the direct journey was never tried again.
+        /// </summary>
+        private int directRefusals;
+
+        /// <summary>Whether the order in flight is the direct one, so its result can be read.</summary>
+        private bool aimedDirect;
+
+        private const int StageAfterRefusals = 2;
+
+        /// <summary>
+        /// Longest stage to try next. Shortened past the last stage tried whenever one
+        /// fails, so the next try aims nearer rather than asking for the same refused
+        /// leg again from the same cell. Over a lake the furthest ground is often the far
+        /// shore, no more reachable than home.
+        /// </summary>
+        private double stageLimit = StageMaxBlocks;
+
+        /// <summary>How far out the stage in flight was, so a failure can shorten past it.</summary>
+        private double lastStageDist;
 
         /// <summary>Wait this long before asking for a path again after one fails.</summary>
         private const double RetryDelaySeconds = 4;
@@ -69,7 +103,15 @@ namespace FoundriesFrontiers
             Village village = Home;
             if (village == null) return false;
 
-            return !WithinTether(village, entity.Pos.AsBlockPos);
+            if (WithinTether(village, entity.Pos.AsBlockPos))
+            {
+                // Home by whatever means, a job's walk or a stroll as much as this task.
+                // Only resetting in this task's own OnTick left a villager who gave up and
+                // later got in some other way starting their next trip already staged.
+                directRefusals = 0;
+                return false;
+            }
+            return true;
         }
 
         protected override void OnStart()
@@ -83,12 +125,9 @@ namespace FoundriesFrontiers
             startedAt = entity.World.ElapsedMilliseconds / 1000.0;
             retryAt = 0;
 
-            // failures deliberately survives a restart now. Staged journeys only begin
-            // after a couple of refusals, and zeroing the count every time the task
-            // started again made that recovery unreachable for exactly the villager who
-            // needed it: the one too far out to path home in one hop.
-
-            Villager.OrderGoto(target, MoveSpeeds.Walk);
+            tries = 0;
+            stageLimit = StageMaxBlocks;
+            OrderLeg(village);
 
             entity.Api.Logger.Notification(
                 "[F&F] {0} is {1} blocks outside {2} and heading home.",
@@ -111,7 +150,7 @@ namespace FoundriesFrontiers
             if (WellInside(village, entity.Pos.AsBlockPos))
             {
                 Villager.CancelGoto();
-                failures = 0;
+                directRefusals = 0;
                 return false;
             }
 
@@ -120,11 +159,11 @@ namespace FoundriesFrontiers
             if (now - startedAt > GiveUpAfterSeconds)
             {
                 Villager.CancelGoto();
-                DevStats.Bump(DevStats.PathsFailed);
+                DevStats.Bump(StatGaveUpWalking);
                 entity.Api.Logger.Warning(
                     "[F&F] Gave up walking {0} home after {1} tries. Still {2} blocks out.",
                     Villager.GivenName == "" ? "#" + entity.EntityId : Villager.GivenName,
-                    failures, (int)village.HorizontalDistanceTo(entity.Pos.XYZ));
+                    tries, (int)village.HorizontalDistanceTo(entity.Pos.XYZ));
 
                 standDownUntil = now + GaveUpStandDownSec;
                 return false;
@@ -136,30 +175,63 @@ namespace FoundriesFrontiers
             if (Villager.GotoTarget == null)
             {
                 if (now < retryAt) return true;
-
-                failures++;
                 retryAt = now + RetryDelaySeconds;
 
-                // Capped, because it survives a restart on purpose and an uncapped
-                // counter turns the give-up message into nonsense ("after 66 tries") and
-                // means every later trip skips straight to a staged journey whether or
-                // not the direct one would have worked.
-                if (failures > 6) failures = 3;
+                // Read how the last leg ended before ordering the next one.
+                bool failed = Villager.LastGotoResult.StartsWith("failed");
+                if (aimedDirect && failed)
+                {
+                    directRefusals = Math.Min(StageAfterRefusals, directRefusals + 1);
+                }
+                else if (!aimedDirect && failed)
+                {
+                    // That stage was no more reachable than home. Aim nearer next time.
+                    // Halved rather than stepped: each new stage is a new goal, so the
+                    // pathfinder's memory of refusals does not cover it and every try is a
+                    // full search. 48, 24, 12 is three searches; 8-block steps were six.
+                    stageLimit = lastStageDist / 2;
+                }
+                else if (!aimedDirect)
+                {
+                    // A stage landed. From nearer in the direct journey may work now, so
+                    // allow it one more go before staging again, with full-length stages.
+                    directRefusals = Math.Min(directRefusals, StageAfterRefusals - 1);
+                    stageLimit = StageMaxBlocks;
+                }
 
-                // A long way from home is a long way for a pathfinder. After a couple of
-                // refusals, aim at a point part of the way back instead and make the
-                // journey in stages.
-                BlockPos aim = failures <= 2 ? target : PartWayHome(village);
-                Villager.OrderGoto(aim, MoveSpeeds.Walk);
+                string previous = Villager.LastGotoResult;
+                BlockPos aim = OrderLeg(village);
 
-                entity.Api.Logger.Notification(
+                // Debug, not notification: this fires every few seconds for a villager
+                // with no way home, and the start and the give-up are already logged.
+                entity.Api.Logger.VerboseDebug(
                     "[F&F] Retry {0} getting {1} home, aiming at {2} ({3}).",
-                    failures,
+                    tries,
                     Villager.GivenName == "" ? "#" + entity.EntityId : Villager.GivenName,
-                    aim, Villager.LastGotoResult);
+                    aim, previous);
             }
 
             return true;
+        }
+
+        /// <summary>
+        /// Orders the next leg home and says where it aimed.
+        ///
+        /// A long way from home is a long way for a pathfinder. After a couple of refused
+        /// direct journeys, aim at a point part of the way back instead and make the
+        /// journey in stages. With no ground anywhere along the way to aim at, the direct
+        /// order is all that is left; the pathfinder remembers refusing it, so asking
+        /// again costs a lookup, and the give-up ends it.
+        /// </summary>
+        private BlockPos OrderLeg(Village village)
+        {
+            BlockPos aim = directRefusals >= StageAfterRefusals ? PartWayHome(village) : null;
+            aimedDirect = aim == null;
+            if (aim == null) aim = target;
+
+            tries++;
+            Villager.OrderGoto(aim, MoveSpeeds.Walk);
+            return aim;
         }
 
         protected override void OnStop(bool cancelled)
@@ -171,23 +243,50 @@ namespace FoundriesFrontiers
             target = null;
         }
 
+        /// <summary>Longest single leg of a staged journey home. A choice, not a measurement:
+        /// short enough that the pathfinder's own limits are not the problem.</summary>
+        private const double StageMaxBlocks = 48;
+
+        /// <summary>Shortest leg worth ordering. Closer than this is not a stage.</summary>
+        private const double StageMinBlocks = 8;
+
         /// <summary>
-        /// A point between here and the village, on the ground. Splitting an impossible
-        /// journey into possible ones beats standing still, and beats teleporting.
+        /// A point on the ground between here and the village, or null if there is none
+        /// along the way. Splitting an impossible journey into possible ones beats
+        /// standing still, and beats teleporting.
+        ///
+        /// Tries the furthest leg first and steps back toward the villager. This used to
+        /// try the midpoint only and fall back to the village centre when it was not
+        /// ground, and over open water the midpoint never is, so the staged recovery
+        /// handed back the very target that had just failed, in exactly the case it was
+        /// written for.
         /// </summary>
         private BlockPos PartWayHome(Village village)
         {
             Vec3d here = entity.Pos.XYZ;
-            double toX = (here.X + village.CentreX) / 2;
-            double toZ = (here.Z + village.CentreZ) / 2;
+            double dx = village.CentreX + 0.5 - here.X;
+            double dz = village.CentreZ + 0.5 - here.Z;
+            double dist = Math.Sqrt(dx * dx + dz * dz);
+            if (dist < StageMinBlocks * 2) return null;
 
-            // Real ground rather than the worldgen map. This is the recovery path for a
-            // villager who could not path home in one hop, so handing it a y that has
-            // been wrong since the first terrace was cut makes the recovery fail in
-            // exactly the case it exists for.
-            int y = Ground.StandableIn(entity.World.BlockAccessor, (int)toX, (int)toZ);
+            dx /= dist;
+            dz /= dist;
 
-            return y > 0 ? new BlockPos((int)toX, y, (int)toZ, 0) : village.Centre;
+            for (double d = Math.Min(dist / 2, stageLimit); d >= StageMinBlocks; d -= StageMinBlocks)
+            {
+                lastStageDist = d;
+                int x = (int)Math.Floor(here.X + dx * d);
+                int z = (int)Math.Floor(here.Z + dz * d);
+
+                // Real ground rather than the worldgen map. This is the recovery path for a
+                // villager who could not path home in one hop, so handing it a y that has
+                // been wrong since the first terrace was cut makes the recovery fail in
+                // exactly the case it exists for.
+                int y = Ground.StandableIn(entity.World.BlockAccessor, x, z);
+                if (y > 0) return new BlockPos(x, y, z, 0);
+            }
+
+            return null;
         }
 
         private Village Home

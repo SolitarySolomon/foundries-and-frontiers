@@ -79,7 +79,7 @@ namespace FoundriesFrontiers
             if (pf == null) { Fail("no pathfinder"); return; }
 
             BlockPos start = pf.GetStartPos(entity.Pos.XYZ);
-            waypoints = pf.FindPathAsWaypoints(start, target);
+            waypoints = pf.FindPathAsWaypoints(start, target, entity);
 
             if (waypoints == null || waypoints.Count == 0)
             {

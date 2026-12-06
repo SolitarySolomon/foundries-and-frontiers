@@ -4,6 +4,7 @@
 
 using System.Collections.Generic;
 using Vintagestory.API.Common;
+using Vintagestory.API.Common.Entities;
 using Vintagestory.API.MathTools;
 using Vintagestory.API.Server;
 
@@ -13,14 +14,14 @@ public class VillagerPathfind
 {
 	private VillagerAStarNew villagerAStar;
 
-	private WaypointAStar waypointAStar;
+	// CHANGED FROM UPSTREAM: the WaypointAStar instance is gone. It was constructed and
+	// never used.
 
 	public VillagerPathfind(ICoreServerAPI sapi)
 	{
 		// relight:false because pathfinding only reads blocks; the lighting machinery was dead overhead per villager.
 		ICachingBlockAccessor cachingBlockAccessor = sapi.World.GetCachingBlockAccessor(synchronize: true, relight: false);
 		villagerAStar = new VillagerAStarNew(cachingBlockAccessor, sapi.World);
-		waypointAStar = new WaypointAStar(cachingBlockAccessor, sapi.World);
 	}
 
 	public BlockPos GetStartPos(Vec3d startPos)
@@ -28,15 +29,17 @@ public class VillagerPathfind
 		return villagerAStar.GetStartPos(startPos);
 	}
 
-	public List<VillagerPathNode> FindPath(BlockPos start, BlockPos end)
+	/// <param name="owner">Who will walk it. Passed per call because this instance is
+	/// shared by every villager on the server; see VillagerAStarNew.</param>
+	public List<VillagerPathNode> FindPath(BlockPos start, BlockPos end, Entity owner = null)
 	{
 		// Defers to VillagerAStarNew.FindPath default (12000). The previous 5000 cap silently failed long routes.
-		return villagerAStar.FindPath(start, end);
+		return villagerAStar.FindPath(start, end, owner);
 	}
 
-	public List<Vec3d> FindPathAsWaypoints(BlockPos start, BlockPos end)
+	public List<Vec3d> FindPathAsWaypoints(BlockPos start, BlockPos end, Entity owner = null)
 	{
-		List<VillagerPathNode> list = FindPath(start, end);
+		List<VillagerPathNode> list = FindPath(start, end, owner);
 		if (list != null)
 		{
 			return ToWaypoints(list);
