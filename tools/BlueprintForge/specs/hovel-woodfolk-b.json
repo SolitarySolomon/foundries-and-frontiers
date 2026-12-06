@@ -1,0 +1,63 @@
+// Bench 11b, tier 1. Build 11 x 7 x 5 against the Bench 11 x 9 x 6. Housing, 1 bed.
+// Two small wattle huts with cut corners side by side, joined by a short covered walkway
+// with wattle sides, each hut under its own hipped thatch roof with a hay cap. The door
+// is in the south of the west hut; the bed is in the east hut. Kept on the ground: the
+// two raised huts the Bench implies would not leave room for stairs in this footprint.
+// Corner pieces: NW "-east", NE "-south", SW "-north", SE "-west". North at the top.
+{
+  "code": "hovel-woodfolk-b",
+  "manifest": { "name": "Twin Huts", "need": "Housing", "cultures": ["woodfolk"], "tier": 1, "quality": 1, "maxPerVillage": 0 },
+  "palette": {
+    "w": "daub-green-wattle",
+    "D": { "door": "door-solid-oak", "facing": "south" },
+    "H": "bed-wood-head-south",
+    "f": "bed-wood-feet-south",
+    "h": "hay-normal-ud",
+    "S": "slantedroofing-thatch-south-free",
+    "N": "slantedroofing-thatch-north-free",
+    "E": "slantedroofing-thatch-east-free",
+    "W": "slantedroofing-thatch-west-free",
+    "Q": "slantedroofingridge-thatch-we-free",
+    "a": "slantedroofingcornerouter-thatch-east-free",
+    "b": "slantedroofingcornerouter-thatch-south-free",
+    "c": "slantedroofingcornerouter-thatch-north-free",
+    "d": "slantedroofingcornerouter-thatch-west-free"
+  },
+  "layers": [
+    [ ".www...www.",
+      "w...w.wH..w",
+      "w...wwwf..w",
+      "w.........w",
+      "w...www...w",
+      "w...w.w...w",
+      ".wDw...www." ],
+    [ ".www...www.",
+      "w...w.w...w",
+      "w...www...w",
+      "w.........w",
+      "w...www...w",
+      "w...w.w...w",
+      ".wDw...www." ],
+    [ "aSSSb.aSSSb",
+      "E...W.E...W",
+      "E...WQE...W",
+      "E...WQE...W",
+      "E...WQE...W",
+      "E...W.E...W",
+      "cNNNd.cNNNd" ],
+    [ "...........",
+      ".aSb...aSb.",
+      ".E.W...E.W.",
+      ".E.W...E.W.",
+      ".E.W...E.W.",
+      ".cNd...cNd.",
+      "..........." ],
+    [ "...........",
+      "...........",
+      "..h.....h..",
+      "..h.....h..",
+      "..h.....h..",
+      "...........",
+      "..........." ]
+  ]
+}

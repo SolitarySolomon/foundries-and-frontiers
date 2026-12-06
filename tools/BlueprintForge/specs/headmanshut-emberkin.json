@@ -1,0 +1,76 @@
+// Bench 11b, tier 1. Build 11 x 9 x 6. Housing, 1 bed and a firepit.
+// Two mud brick ranges in an L round a walled courtyard: the north range sleeps, the west
+// range keeps the fire. Flat roofs at layer 4 with a parapet; a plank stair on a stepped
+// brick base climbs west along the north range and lets out onto the roof through a gap
+// in the parapet. Courtyard walls two high with a gateway in the south wall. A high
+// window in the north wall. "plankstairs-oak-up-west" is tall on the west side, so it
+// climbs going west. North at the top.
+{
+  "code": "headmanshut-emberkin",
+  "manifest": { "name": "Courtyard House", "need": "Housing", "cultures": ["emberkin"], "tier": 1, "quality": 2, "maxPerVillage": 1 },
+  "palette": {
+    "m": "mudbrick-light",
+    "s": "plankstairs-oak-up-west-free",
+    "F": "firepit-extinct",
+    "D": { "door": "door-solid-oak", "facing": "south" },
+    "d": { "door": "door-solid-oak", "facing": "east" },
+    "H": "bed-wood-head-south",
+    "f": "bed-wood-feet-south"
+  },
+  "layers": [
+    [ "mmmmmmmmmmm",
+      "mH........m",
+      "mf........m",
+      "m..mmmmmmDm",
+      "m..mmmmms.m",
+      "m..m......m",
+      "m.Fd......m",
+      "m..m......m",
+      "mmmmmmm.mmm" ],
+    [ "mmmmmmmmmmm",
+      "m.........m",
+      "m.........m",
+      "m..mmmmmmDm",
+      "m..mmmms..m",
+      "m..m......m",
+      "m..d......m",
+      "m..m......m",
+      "mmmmmmm.mmm" ],
+    [ "mmmmm.mmmmm",
+      "m.........m",
+      "m.........m",
+      "m..mmmmmmmm",
+      "m..mmms....",
+      "m..m.......",
+      "m..m.......",
+      "m..m.......",
+      "mmmm......." ],
+    [ "mmmmmmmmmmm",
+      "m.........m",
+      "m.........m",
+      "m..mmmmmmmm",
+      "m..ms......",
+      "m..m.......",
+      "m..m.......",
+      "m..m.......",
+      "mmmm......." ],
+    [ "mmmmmmmmmmm",
+      "mmmmmmmmmmm",
+      "mmmmmmmmmmm",
+      "mmmmmmmmmmm",
+      "mmmms......",
+      "mmmm.......",
+      "mmmm.......",
+      "mmmm.......",
+      "mmmm......." ],
+    [ "mmmmmmmmmmm",
+      "m.........m",
+      "m.........m",
+      "m..m.mmmmmm",
+      "m..m.......",
+      "m..m.......",
+      "m..m.......",
+      "m..m.......",
+      "mmmm......." ]
+  ]
+}

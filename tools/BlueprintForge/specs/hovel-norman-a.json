@@ -1,0 +1,63 @@
+// Bench 11b, tier 1. Build 7 x 7 x 6, inside 5 x 5. Housing, 1 bed.
+// One bay cot: thatch, daub panels in a timber frame, door centred in the north wall and
+// a shutter opening either side of it. "slantedroofing-thatch-south" climbs toward the
+// south, so it is the NORTH slope. Height 6 against the Bench 5: a 7 deep gable needs
+// three courses of roof over the walls plus the ridge. North at the top.
+{
+  "code": "hovel-norman-a",
+  "manifest": { "name": "Cot", "need": "Housing", "cultures": ["norman"], "tier": 1, "quality": 1, "maxPerVillage": 0 },
+  "palette": {
+    "T": "log-placed-oak-ud",
+    "d": "daub-brownlight-normal",
+    "D": { "door": "door-solid-oak", "facing": "north" },
+    "H": "bed-wood-head-south",
+    "f": "bed-wood-feet-south",
+    "S": "slantedroofing-thatch-south-free",
+    "N": "slantedroofing-thatch-north-free",
+    "Q": "slantedroofingridge-thatch-we-free"
+  },
+  "layers": [
+    [ "TdTDTdT",
+      "d.....d",
+      "d.....d",
+      "T.....T",
+      "dH....d",
+      "df....d",
+      "TddTddT" ],
+    [ "T.TDT.T",
+      "d.....d",
+      "d.....d",
+      "T.....T",
+      "d.....d",
+      "d.....d",
+      "TddTddT" ],
+    [ "SSSSSSS",
+      "d.....d",
+      "d.....d",
+      "T.....T",
+      "d.....d",
+      "d.....d",
+      "NNNNNNN" ],
+    [ ".......",
+      "SSSSSSS",
+      "d.....d",
+      "T.....T",
+      "d.....d",
+      "NNNNNNN",
+      "......." ],
+    [ ".......",
+      ".......",
+      "SSSSSSS",
+      "d.....d",
+      "NNNNNNN",
+      ".......",
+      "......." ],
+    [ ".......",
+      ".......",
+      ".......",
+      "QQQQQQQ",
+      ".......",
+      ".......",
+      "......." ]
+  ]
+}

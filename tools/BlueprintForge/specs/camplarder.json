@@ -1,0 +1,21 @@
+// Bench §11, tier 0, every culture. Build 3 x 3 x 3, inside 1 x 1. Storage.
+// "Three cob walls and a crate. Not a building, a corner to keep things dry in."
+// The crate is the vanilla one, NOT the mod's storehouse block: a village places its own
+// storehouse itself, and the schematics README forbids it in a file. Open to the north.
+{
+  "code": "camplarder",
+  "manifest": { "name": "Camp Larder", "need": "Storage", "cultures": [], "tier": 0, "quality": 1, "maxPerVillage": 1 },
+  "palette": {
+    "c": "cob-normal",
+    "C": "crate"
+  },
+  "layers": [
+    [ "c.c",
+      "cCc",
+      "ccc" ],
+    { "repeat": 2, "rows": [
+      "c.c",
+      "c.c",
+      "ccc" ] }
+  ]
+}

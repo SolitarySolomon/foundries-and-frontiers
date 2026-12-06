@@ -1,0 +1,35 @@
+// Bench §11, tier 0 ruin camp. Build 5 x 7 x 3, inside 3 x 5. Housing, 1 bed.
+// "Sod and turf piled into two low walls, open to the sky, bed against the west wall."
+// Turf walls are peat brick (Bench §7). No roof on purpose. North at the top.
+{
+  "code": "shelter-norse",
+  "manifest": { "name": "Turf Shelter", "need": "Housing", "cultures": ["norse"], "tier": 0, "quality": 1, "maxPerVillage": 0 },
+  "palette": {
+    "k": "peatbrick",
+    "H": "bed-hay-head-south",
+    "f": "bed-hay-feet-south"
+  },
+  "layers": [
+    [ "k...k",
+      "kH..k",
+      "kf..k",
+      "k...k",
+      "k...k",
+      "k...k",
+      "k...k" ],
+    [ "k...k",
+      "k...k",
+      "k...k",
+      "k...k",
+      "k....",
+      "k...k",
+      "....k" ],
+    [ "k....",
+      "k....",
+      "k...k",
+      "k...k",
+      ".....",
+      ".....",
+      "....." ]
+  ]
+}

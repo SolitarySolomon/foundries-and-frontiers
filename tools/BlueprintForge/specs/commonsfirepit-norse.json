@@ -1,0 +1,65 @@
+// Bench 11b, tier 1. Build 9 x 9 x 5. Amenity, a firepit.
+// Open sided: a sod roof on six posts, plank benches down two sides, the fire in the
+// middle under a gap in the ridge. The eaves come down to one block above the ground,
+// so the roof reaches the edge of the footprint. "slantedroofing-sod-east" climbs toward
+// the east, so it is the WEST slope. North at the top.
+{
+  "code": "commonsfirepit-norse",
+  "manifest": { "name": "Fire Hall", "need": "Amenity", "cultures": ["norse"], "tier": 1, "quality": 1, "maxPerVillage": 1 },
+  "palette": {
+    "L": "log-placed-oak-ud",
+    "b": "plankslab-oak-down-free",
+    "F": "firepit-extinct",
+    "E": "slantedroofing-sod-east-free",
+    "W": "slantedroofing-sod-west-free",
+    "R": "slantedroofingridge-sod-ns-free"
+  },
+  "layers": [
+    [ ".........",
+      ".L.....L.",
+      "..b...b..",
+      "..b...b..",
+      ".Lb.F.bL.",
+      "..b...b..",
+      "..b...b..",
+      ".L.....L.",
+      "........." ],
+    [ "E.......W",
+      "EL.....LW",
+      "E.......W",
+      "E.......W",
+      "EL.....LW",
+      "E.......W",
+      "E.......W",
+      "EL.....LW",
+      "E.......W" ],
+    { "repeat": 1, "rows": [
+      ".E.....W.",
+      ".E.....W.",
+      ".E.....W.",
+      ".E.....W.",
+      ".E.....W.",
+      ".E.....W.",
+      ".E.....W.",
+      ".E.....W.",
+      ".E.....W." ] },
+    [ "..E...W..",
+      "..E...W..",
+      "..E...W..",
+      "..E...W..",
+      "..E...W..",
+      "..E...W..",
+      "..E...W..",
+      "..E...W..",
+      "..E...W.." ],
+    [ "...ERW...",
+      "...ERW...",
+      "...ERW...",
+      "...ERW...",
+      "...E.W...",
+      "...ERW...",
+      "...ERW...",
+      "...ERW...",
+      "...ERW..." ]
+  ]
+}
