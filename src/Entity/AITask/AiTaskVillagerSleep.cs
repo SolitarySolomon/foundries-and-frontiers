@@ -148,7 +148,7 @@ namespace FoundriesFrontiers
                 // walking into a wall all night.
                 Villager.CancelGoto();
                 bedPos = null;
-                DevStats.Bump(DevStats.PathsFailed);
+                DevStats.Bump(StatGaveUpWalking);
                 standDownUntil = now + GaveUpStandDownSec;
                 return false;
             }

@@ -139,7 +139,7 @@ namespace FoundriesFrontiers
             if (now - startedAt > GiveUpAfterSeconds)
             {
                 Villager.CancelGoto();
-                DevStats.Bump(DevStats.PathsFailed);
+                DevStats.Bump(StatGaveUpWalking);
                 entity.Api.Logger.Warning(
                     "[F&F] Gave up walking {0} home after {1} tries. Still {2} blocks out.",
                     Villager.GivenName == "" ? "#" + entity.EntityId : Villager.GivenName,
