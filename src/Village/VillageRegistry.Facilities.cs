@@ -75,8 +75,42 @@ namespace FoundriesFrontiers
 
         // --- recognising things -----------------------------------------------------
 
+        /// <summary>
+        /// Recognise's answer per block id. The answer depends only on the block type and
+        /// on facilities.json, which is read once at startup, so it never goes stale.
+        ///
+        /// A full scan of a tier 5 claim visits over a million positions, and each one used
+        /// to lower-case the block's code into a new string and walk every workstation
+        /// fragment with a Contains, on the main thread inside SetTier. Almost all of those
+        /// positions are a handful of block types, so after the first of each the answer
+        /// is one dictionary lookup.
+        /// </summary>
+        private readonly Dictionary<int, (bool ok, EnumFacilityKind kind, EnumTrade serves)> recognised =
+            new Dictionary<int, (bool, EnumFacilityKind, EnumTrade)>();
+
         /// <summary>What a block at this position counts as, if anything.</summary>
         private bool Recognise(Block block, out EnumFacilityKind kind, out EnumTrade serves)
+        {
+            if (block == null)
+            {
+                kind = EnumFacilityKind.Bed;
+                serves = EnumTrade.Forager;
+                return false;
+            }
+
+            if (!recognised.TryGetValue(block.BlockId, out var answer))
+            {
+                bool ok = RecogniseUncached(block, out EnumFacilityKind k, out EnumTrade s);
+                answer = (ok, k, s);
+                recognised[block.BlockId] = answer;
+            }
+
+            kind = answer.kind;
+            serves = answer.serves;
+            return answer.ok;
+        }
+
+        private bool RecogniseUncached(Block block, out EnumFacilityKind kind, out EnumTrade serves)
         {
             kind = EnumFacilityKind.Bed;
             serves = EnumTrade.Forager;
