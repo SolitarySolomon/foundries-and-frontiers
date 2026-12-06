@@ -608,12 +608,18 @@ namespace FoundriesFrontiers
             if (b == null || b.Id == 0) return false;
             if (b.IsLiquid()) return false;
 
+            string path = b.Code?.Path;
+            if (path == null) return false;
+
+            // The one exception to the rule below. A resin-bearing trunk in a standing pine
+            // or acacia carries a block entity for its resin, which is the tree's own state
+            // and nobody's property, and refusing it refused every site with such a pine
+            // in it. Only the grown resin logs; nothing a player places has this code.
+            if (path.StartsWith("log-resin", StringComparison.OrdinalIgnoreCase)) return true;
+
             // Anything with a block entity is holding state somebody cares about: stored
             // items, a village's ledger crate, a bed somebody sleeps in. Never.
             if (sapi.World.BlockAccessor.GetBlockEntity(pos) != null) return false;
-
-            string path = b.Code?.Path;
-            if (path == null) return false;
 
             switch (b.BlockMaterial)
             {
@@ -1043,7 +1049,7 @@ namespace FoundriesFrontiers
                         if (b == null || b.Id == 0) continue;
 
                         if (!MayBuildOver(pos, b)) return false;
-                        if (dy >= tolerance && Ground.IsTerrain(b)) return false;
+                        if (dy >= tolerance && IsNaturalGround(b)) return false;
                     }
                 }
             }
@@ -1060,10 +1066,32 @@ namespace FoundriesFrontiers
         {
             if (b == null || b.Id == 0) return true;
             if (b.IsLiquid()) return false;
-            if (sapi.World.BlockAccessor.GetBlockEntity(pos) != null) return false;
             if (IsGrowth(pos, b)) return true;
-            return Ground.IsTerrain(b);
+            if (sapi.World.BlockAccessor.GetBlockEntity(pos) != null) return false;
+            return IsNaturalGround(b);
         }
+
+        /// <summary>
+        /// Ground worldgen laid down, by name. **Not `Ground.IsTerrain`**, which decides by
+        /// material and so also answers yes for cobblestone, stone bricks, polished stone,
+        /// plaster, stone paths, mud brick, cob, packed dirt, drystone fences and coal piles,
+        /// all of which are Stone, Soil, Gravel or Sand in the 1.22.7 assets. Writing over
+        /// "terrain" meant writing over a player's path or wall with no drop. These first
+        /// code parts are read off the survival blocktypes; anything not on the list is
+        /// treated as somebody's.
+        /// </summary>
+        private static bool IsNaturalGround(Block b)
+        {
+            if (!Ground.IsTerrain(b)) return false;
+            return NaturalGround.Contains(b.FirstCodePart());
+        }
+
+        private static readonly HashSet<string> NaturalGround = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        {
+            "soil", "bonysoil", "forestfloor", "gravel", "dirtygravel", "muddygravel", "sludgygravel",
+            "sand", "sandwavy", "rock", "crackedrock", "ore", "rawclay", "peat", "regolith",
+            "ice", "lakeice", "glacierice", "packedglacierice"
+        };
 
         private bool OverlapsASite(Village village, int x, int z, int w, int d)
         {
