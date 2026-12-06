@@ -42,6 +42,36 @@ namespace FoundriesFrontiers
         private WorldCatalogue Catalogue
             => catalogue ??= entity.Api.ModLoader.GetModSystem<WorldCatalogue>();
 
+        protected override void OnStart()
+        {
+            base.OnStart();
+
+            // The field's higher-tier water, if the village has earned it. Here rather
+            // than on the day clock because the daily pass stops looking at a field once
+            // its first wells are in, and because a farmer standing in the field is the
+            // one moment its chunk is certain to be loaded.
+            TryUpgradeWater();
+        }
+
+        private void TryUpgradeWater()
+        {
+            Village village = Home;
+            if (village == null || Plot == null) return;
+            if (Registry.UpgradeDue(village, Plot)) Registry.UpgradeIrrigation(village, Plot);
+        }
+
+        /// <summary>
+        /// A square the upgrade is waiting to turn to water. Not tilled and not sown,
+        /// or the field would never have it bare long enough to dig: the farmer reaps it,
+        /// re-sows it a moment later, and the channel waits a whole season more.
+        /// </summary>
+        private bool ReservedForWater(BlockPos pos)
+        {
+            Village village = Home;
+            if (village == null || Plot == null) return false;
+            return Registry.UpgradeDue(village, Plot) && Registry.IsUpgradeTile(Plot, pos.X, pos.Z);
+        }
+
         protected override bool IsTarget(Block block, BlockPos pos)
         {
             if (block == null || block.Id == 0) return false;
@@ -88,7 +118,11 @@ namespace FoundriesFrontiers
             // A field that is reaped and never sown is a field that empties. The next pass
             // over the plot will find bare farmland and put something in it.
             Block now = entity.World.BlockAccessor.GetBlock(pos);
-            return now == null || now.Id == 0 || !WorldCatalogue.IsRipeCrop(entity.World, now, pos);
+            bool reaped = now == null || now.Id == 0 || !WorldCatalogue.IsRipeCrop(entity.World, now, pos);
+
+            if (reaped && ReservedForWater(pos)) TryUpgradeWater();
+
+            return reaped;
         }
 
         // --- dead crops --------------------------------------------------------------
@@ -139,6 +173,8 @@ namespace FoundriesFrontiers
 
             Block now = ba.GetBlock(pos);
             if (now != null && now.Id != 0 && IsDeadCrop(now)) return false;
+
+            if (ReservedForWater(pos)) TryUpgradeWater();
 
             foreach (ItemStack drop in drops)
             {
@@ -255,6 +291,8 @@ namespace FoundriesFrontiers
             // up. Four of them per field, forever.
             if (above != null && above.IsLiquid()) return false;
 
+            if (ReservedForWater(pos)) return false;
+
             return above == null || above.Id == 0 || above.IsReplacableBy(block);
         }
 
@@ -303,6 +341,8 @@ namespace FoundriesFrontiers
 
             if (entity.World.BlockAccessor.GetBlockEntity(pos) is not BlockEntityFarmland farm) return false;
             if (!farm.CanPlant()) return false;
+
+            if (ReservedForWater(pos)) return false;
 
             return PeekSeedForField(village, farm) != null;
         }

@@ -186,6 +186,14 @@ namespace FoundriesFrontiers
         [JsonProperty] public bool Irrigated;
 
         /// <summary>
+        /// Whether this field has had its higher-tier water, the channels or the well
+        /// grid, put in. Separate from Irrigated, which is the founding four wells, and
+        /// set only once every column of the layout has been seen.
+        /// </summary>
+        [JsonProperty] public bool IrrigationUpgraded;
+
+
+        /// <summary>
         /// Game day after which this plot is worth looking at again, or negative if it
         /// never went quiet.
         ///

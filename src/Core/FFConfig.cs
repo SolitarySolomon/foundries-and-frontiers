@@ -413,6 +413,37 @@ namespace FoundriesFrontiers
             /// </summary>
             [JsonProperty] public int FieldWellSpacing = 3;
 
+            /// <summary>
+            /// What a field's water becomes once the village is big enough:
+            /// "channels", "grid" or "none".
+            ///
+            /// "channels" is two full-length channels at plus and minus
+            /// FieldChannelSpacing from the centre. On a 13 by 13 field that is 26 tiles
+            /// of water, about 15% of the field. Average floor moisture rises from 0.44
+            /// to 0.52, but the field loses 22 more tiles than the four wells do, so
+            /// total growth in dry weather falls by about 6%.
+            ///
+            /// "grid" is a three by three grid of wells at plus and minus
+            /// FieldGridSpacing, nine tiles. With the four original wells still in place
+            /// that puts every tile within two of water, average floor moisture 0.64, and
+            /// total dry-weather growth about 14% above the four wells.
+            ///
+            /// Both figures come from the game's own formulas: moisture 1 - d/4 on the
+            /// Chebyshev distance, and growth rate (moisture * 100/70 - 0.143) ^ 0.35,
+            /// both in BlockEntitySoilNutrition.
+            /// </summary>
+            [JsonProperty] public string FieldIrrigationUpgrade = "channels";
+
+            /// <summary>Village tier at which fields get the upgrade above.</summary>
+            [JsonProperty] public int FieldIrrigationUpgradeFromTier = 3;
+
+            /// <summary>How far from a field's centre line its two channels run.</summary>
+            [JsonProperty] public int FieldChannelSpacing = 3;
+
+            /// <summary>How far from a field's centre the outer wells of the grid go.</summary>
+            [JsonProperty] public int FieldGridSpacing = 4;
+
+
             /// <summary>How many kinds of seed a village is founded with.</summary>
             [JsonProperty] public int FoundingSeedKinds = 3;
 
