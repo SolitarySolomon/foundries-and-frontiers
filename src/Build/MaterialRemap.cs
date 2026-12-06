@@ -143,6 +143,29 @@ namespace FoundriesFrontiers
             return swapped ?? block;
         }
 
+        /// <summary>
+        /// Whether a block is a trunk that grew there, as opposed to one a player placed.
+        ///
+        /// Every trunk block in 1.22.7 has a `type` variant of grown or placed: `log`,
+        /// `logsection`, `lognarrow` and `bamboo`. The placed half is what a player builds
+        /// with. `log-resin-*` and `log-resinharvested-*` are the resin-bearing trunks in a
+        /// standing pine or acacia and only ever grow. Matching on "log" alone took
+        /// `log-placed-*` too, which is a player's cabin wall. The lumberjack has always
+        /// drawn this line; this is the same line for everything else.
+        /// </summary>
+        public static bool IsGrownTrunk(Block b)
+        {
+            string path = b?.Code?.Path;
+            if (path == null) return false;
+
+            return path.StartsWith("log-grown-", StringComparison.OrdinalIgnoreCase)
+                || path.StartsWith("log-resin-", StringComparison.OrdinalIgnoreCase)
+                || path.StartsWith("log-resinharvested-", StringComparison.OrdinalIgnoreCase)
+                || path.StartsWith("logsection-grown-", StringComparison.OrdinalIgnoreCase)
+                || path.StartsWith("lognarrow-grown-", StringComparison.OrdinalIgnoreCase)
+                || path.StartsWith("bamboo-grown-", StringComparison.OrdinalIgnoreCase);
+        }
+
         // --- finding out what a village is standing on -------------------------------
 
         /// <summary>

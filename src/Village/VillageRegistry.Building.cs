@@ -426,6 +426,15 @@ namespace FoundriesFrontiers
         /// happened to be queued over a player's cabin swept the cabin, which is the
         /// opposite of the rule this whole mod is built round. Only trunks qualify, and
         /// they are named as trunks.
+        ///
+        /// **And "named as a trunk" means grown, not placed.** `log-placed-*` is the block a
+        /// player builds a cabin from, and it starts with "log" exactly as a trunk does, so
+        /// a prefix test on "log" swept log cabins. Every trunk block in 1.22.7 carries a
+        /// `type` variant of grown or placed, and only the grown one is taken. The same
+        /// goes for leaves (`leaves-placed-*` is decoration) and for Plant, which is crops
+        /// and hay bales as well as grass: Plant is an allow list of wild things by first
+        /// code part, because a crop has no block entity and a player's wheat would
+        /// otherwise vanish with no drop.
         /// </summary>
         private bool IsGrowth(BlockPos pos, Block b)
         {
@@ -437,24 +446,45 @@ namespace FoundriesFrontiers
             if (sapi.World.BlockAccessor.GetBlockEntity(pos) != null) return false;
 
             string path = b.Code?.Path;
+            if (path == null) return false;
 
             switch (b.BlockMaterial)
             {
                 case EnumBlockMaterial.Plant:
+                    // Wild things only. Not on this list, and so left alone: crop, deadcrop,
+                    // hay, pumpkin, cropprop, pineapple, and anything a mod adds.
+                    return WildPlants.Contains(b.FirstCodePart());
+
                 case EnumBlockMaterial.Leaves:
-                    return true;
+                    // leaves-placed, leavesbranchy-placed, leavesnarrow-placed,
+                    // bambooleaves-placed: all somebody's decoration.
+                    return path.IndexOf("-placed", StringComparison.OrdinalIgnoreCase) < 0;
 
                 case EnumBlockMaterial.Wood:
-                    // A trunk, and nothing else made of wood.
-                    return path != null
-                        && (path.StartsWith("log", StringComparison.OrdinalIgnoreCase)
-                         || path.StartsWith("bamboo", StringComparison.OrdinalIgnoreCase));
+                    // A grown trunk, and nothing else made of wood.
+                    return MaterialRemap.IsGrownTrunk(b);
             }
 
-            // Snow layers and the loose cover the engine already calls replaceable. Soil,
-            // sand, gravel and stone all sit well below this line and are never touched.
+            // Snow layers and the loose cover the engine itself places straight through:
+            // Block.IsReplacableBy answers true for anything at 6000 or above being
+            // replaced by a block with a lower number, which is every solid block. So a
+            // player placing a block here would erase this too, with no drop. Soil, sand,
+            // gravel and stone all sit well below this line and are never touched.
             return b.Replaceable >= 6000;
         }
+
+        /// <summary>
+        /// First code parts of the Plant-material blocks worldgen scatters and nobody
+        /// plants on purpose, read off the 1.22.7 survival assets. A sapling is on it
+        /// although a player can plant one, because there is no telling the two apart
+        /// and a sapling costs a player one seed.
+        /// </summary>
+        private static readonly HashSet<string> WildPlants = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        {
+            "tallgrass", "flower", "fern", "tallfern", "herb", "lichen", "hanginglichen",
+            "mushroom", "sapling", "tallplant", "wildvine", "wildvinestatic",
+            "barrelcactus", "saguarocactus", "attachingplant", "mosslayertinted"
+        };
 
         private void Finish(Village village, VillageBuildSite site, BuildingPlan plan)
         {
