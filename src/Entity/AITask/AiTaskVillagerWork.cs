@@ -1101,7 +1101,7 @@ namespace FoundriesFrontiers
         private void SwingAnimation()
         {
             if (entity.AnimManager?.IsAnimationActive("hit") == true) return;
-            entity.AnimManager?.StartAnimation("hit");
+            entity.AnimManager?.StartAnimation("hurt");
         }
 
         protected string Label()

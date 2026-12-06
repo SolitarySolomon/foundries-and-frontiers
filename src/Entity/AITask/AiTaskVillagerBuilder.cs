@@ -161,7 +161,7 @@ namespace FoundriesFrontiers
             if (Now < nextBatchAt) return true;
             nextBatchAt = Now + cfg.SecondsPerBatch;
 
-            entity.AnimManager?.StartAnimation("hit");
+            entity.AnimManager?.StartAnimation("hurt");
 
             int placed = Registry.PlaceSlice(village, site, cfg.BlocksPerVisit);
             if (placed == 0 && site.State != EnumBuildState.Done)

@@ -100,7 +100,10 @@ namespace FoundriesFrontiers
             if (now < nextSwingAt) return true;
 
             nextSwingAt = now + cfg.AttackIntervalSec;
-            entity.AnimManager?.StartAnimation("hit");
+            // "hurt" is the villager.json entry whose animation is the seraph's "hit"
+            // swing. StartAnimation(string) looks up the entry's code, not the animation
+            // name, and silently returns false on a miss, so "hit" never played.
+            entity.AnimManager?.StartAnimation("hurt");
 
             threat.ReceiveDamage(new DamageSource
             {
