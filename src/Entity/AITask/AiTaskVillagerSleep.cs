@@ -177,19 +177,11 @@ namespace FoundriesFrontiers
 
             BlockEntityBed bed = entity.World.BlockAccessor.GetBlockEntity(bedPos) as BlockEntityBed;
 
-            // The block entity sits on one half of the bed. If this is the other half,
-            // look at the four neighbours for it rather than giving up.
-            if (bed == null)
-            {
-                foreach (BlockFacing face in BlockFacing.HORIZONTALS)
-                {
-                    if (entity.World.BlockAccessor.GetBlockEntity(bedPos.AddCopy(face)) is BlockEntityBed neighbour)
-                    {
-                        bed = neighbour;
-                        break;
-                    }
-                }
-            }
+            // The block entity sits on the head half. The facility scan only ever records
+            // the head, but if this is somehow the feet, find this bed's own head and
+            // nothing else. The old version took the first bed block entity in any of
+            // the four neighbours, which in a row of beds is somebody else's bed.
+            if (bed == null) bed = HeadOfThisBed(bedPos);
 
             if (bed == null || bed.AnyMounted()) return false;
 
@@ -204,6 +196,36 @@ namespace FoundriesFrontiers
             }
 
             return mounted;
+        }
+
+        /// <summary>
+        /// The head block entity belonging to the bed whose feet are at this position,
+        /// or null if the block here is not a bed's feet.
+        ///
+        /// Uses the same pairing the game uses to break both halves together
+        /// (BlockBed.OnBlockRemoved, decompiled): the other half is one block along the
+        /// block's own side code, flipped for the feet. Each candidate head is checked
+        /// the other way round as well, so a head that merely happens to be next door
+        /// is never mistaken for this bed's.
+        /// </summary>
+        private BlockEntityBed HeadOfThisBed(BlockPos pos)
+        {
+            IBlockAccessor ba = entity.World.BlockAccessor;
+            Block here = ba.GetBlock(pos);
+            if (!(here is BlockBed) || here.Variant == null) return null;
+            if (!here.Variant.TryGetValue("part", out string part) || part != "feet") return null;
+
+            BlockFacing side = BlockFacing.FromCode(here.LastCodePart());
+            if (side == null) return null;
+
+            BlockPos headPos = pos.AddCopy(side.Opposite);
+            Block head = ba.GetBlock(headPos);
+            if (!(head is BlockBed)) return null;
+
+            BlockFacing headSide = BlockFacing.FromCode(head.LastCodePart());
+            if (headSide == null || !headPos.AddCopy(headSide).Equals(pos)) return null;
+
+            return ba.GetBlockEntity(headPos) as BlockEntityBed;
         }
 
         /// <summary>
