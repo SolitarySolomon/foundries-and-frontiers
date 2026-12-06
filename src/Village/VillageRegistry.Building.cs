@@ -771,7 +771,7 @@ namespace FoundriesFrontiers
         }
 
         /// <summary>
-        /// Gives up on a site, and gives the materials back if they were ever taken.
+        /// Gives up on a site, and gives back what it paid for the part that was never built.
         ///
         /// The refund is the part that matters. A village that pays sixty wood for a
         /// house and then abandons the site because its schematic vanished has lost sixty
@@ -790,13 +790,24 @@ namespace FoundriesFrontiers
                 // rather than quietly cleared.
                 float[] paid = site.PaidCost ?? Buildings?.Get(site.PlanCode)?.LedgerCost;
 
+                // Only for what was never built. Whatever is standing stays standing, as a
+                // ruin a player can salvage, so refunding all of it paid the village twice:
+                // once in the ledger and once in the ground. The share is by block count,
+                // which is an approximation (a stone course and a thatch course cost
+                // different amounts), but it is the measure the site actually keeps, and
+                // since the cursor now only moves past blocks that are standing it is a
+                // count of what is really there.
+                float unbuilt = site.Total <= 0
+                    ? 1f
+                    : 1f - GameMath.Clamp(site.Placed / (float)site.Total, 0f, 1f);
+
                 if (paid != null)
                 {
                     foreach (EnumVillageResource r in VillageResources.All)
                     {
                         int i = (int)r;
                         if (i >= paid.Length || paid[i] <= 0) continue;
-                        village.Ledger.Refund(r, paid[i]);
+                        village.Ledger.Refund(r, paid[i] * unbuilt);
                     }
                     RefreshStorehouse(village);
                 }
@@ -1049,8 +1060,8 @@ namespace FoundriesFrontiers
             foreach (VillageBuildSite s in village.BuildSites)
             {
                 // An abandoned site with nothing placed is just a cancelled idea and the
-                // ground is free. One with blocks on it is a ruin, and the village has
-                // already been refunded for it, so putting a new house through it would
+                // ground is free. One with blocks on it is a ruin the village paid for and
+                // left standing, so putting a new house through it would
                 // cost the player a salvage they were entitled to.
                 if (s.State == EnumBuildState.Abandoned && s.Placed <= 0) continue;
 
