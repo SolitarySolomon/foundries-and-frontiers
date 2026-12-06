@@ -1876,9 +1876,10 @@ namespace FoundriesFrontiers
             // and a crate pointing at one is then genuinely an orphan.
             saveLoaded = true;
 
+            byte[] raw = null;
             try
             {
-                byte[] raw = sapi.WorldManager.SaveGame.GetData(SaveKey);
+                raw = sapi.WorldManager.SaveGame.GetData(SaveKey);
                 if (raw == null || raw.Length == 0)
                 {
                     sapi.Logger.Notification("[F&F] No villages in this world yet.");
@@ -1888,6 +1889,7 @@ namespace FoundriesFrontiers
                 SaveData data = JsonConvert.DeserializeObject<SaveData>(Encoding.UTF8.GetString(raw));
                 if (data?.Villages == null)
                 {
+                    KeepUnreadable(raw);
                     sapi.Logger.Warning("[F&F] Village save data was unreadable. Starting empty.");
                     return;
                 }
@@ -1900,19 +1902,30 @@ namespace FoundriesFrontiers
                         data.Version, SaveFormatVersion);
                 }
 
+                // One village at a time, so one bad record costs that record and not the
+                // world's every village. A throw used to land in the catch below with half
+                // the list loaded, and the next world save then wrote that half over the
+                // whole.
+                bool lostAny = false;
                 foreach (Village v in data.Villages)
                 {
                     if (v == null || v.Id <= 0) continue;
-                    v.MemberIds ??= new List<long>();
-                    v.MemberMissedDays ??= new Dictionary<long, int>();
-                    v.Ledger ??= new VillageLedger();
-                    v.Ledger.Grow();
-                    v.Standing ??= new Dictionary<string, float>();
-                    v.Facilities ??= new List<VillageFacility>();
-                    byId[v.Id] = v;
-                    loadedMembers[v.Id] = new List<FFVillager>();
-                    RegisterFacilities(v);
+                    try
+                    {
+                        Normalise(v);
+                        byId[v.Id] = v;
+                        loadedMembers[v.Id] = new List<FFVillager>();
+                        RegisterFacilities(v);
+                    }
+                    catch (Exception e)
+                    {
+                        lostAny = true;
+                        byId.Remove(v.Id);
+                        loadedMembers.Remove(v.Id);
+                        sapi.Logger.Error("[F&F] Village #{0} could not be loaded and is left out: {1}", v.Id, e);
+                    }
                 }
+                if (lostAny) KeepUnreadable(raw);
 
                 if (data.Remains != null)
                 {
@@ -1931,9 +1944,67 @@ namespace FoundriesFrontiers
             }
             catch (Exception e)
             {
+                KeepUnreadable(raw);
                 sapi.Logger.Error("[F&F] Village save data failed to load: {0}", e);
-                sapi.Logger.Error("[F&F] Continuing with no villages so the world still opens.");
+                sapi.Logger.Error("[F&F] Continuing with the {0} village(s) read so far so the world still opens.", byId.Count);
             }
+        }
+
+        /// <summary>
+        /// Keeps a copy of village data that could not be read in full, under its own key,
+        /// before the next save writes over it with whatever did load. Recoverable by hand;
+        /// without this it was simply gone.
+        /// </summary>
+        private void KeepUnreadable(byte[] raw)
+        {
+            if (raw == null || raw.Length == 0) return;
+            try
+            {
+                string key = SaveKey + "-unreadable-" + (long)sapi.World.Calendar.TotalDays;
+                sapi.WorldManager.SaveGame.StoreData(key, raw);
+                sapi.Logger.Warning("[F&F] Kept a copy of the unreadable village data in the save under '{0}'.", key);
+            }
+            catch (Exception e)
+            {
+                sapi.Logger.Error("[F&F] Could not keep a copy of the unreadable village data: {0}", e.Message);
+            }
+        }
+
+        /// <summary>
+        /// Makes a loaded record safe to use: every collection present, no null entries.
+        ///
+        /// Newtonsoft keeps a field initialiser for a missing key but not for an explicit
+        /// null, so a save holding "Plots": null left the list null where one omitting it
+        /// left it empty. Only four of the collections were guarded here, and the rest
+        /// were dereferenced unchecked in several places, which meant one bad value in a
+        /// save took out world load instead of costing that one field. All of them now,
+        /// the same reasoning CultureConfig applies to culture files.
+        /// </summary>
+        private static void Normalise(Village v)
+        {
+            v.Name ??= "";
+            v.CultureCode ??= CultureSystem.DefaultCulture;
+
+            v.MemberIds ??= new List<long>();
+            v.MemberMissedDays ??= new Dictionary<long, int>();
+            v.Ledger ??= new VillageLedger();
+            v.Ledger.Grow();
+            v.Standing ??= new Dictionary<string, float>();
+
+            v.Facilities ??= new List<VillageFacility>();
+            v.Facilities.RemoveAll(f => f == null);
+
+            v.Plots ??= new List<VillagePlot>();
+            v.Plots.RemoveAll(p => p == null);
+            foreach (VillagePlot p in v.Plots) p.WorkerIds ??= new List<long>();
+
+            v.BuildSites ??= new List<VillageBuildSite>();
+            v.BuildSites.RemoveAll(s => s == null);
+
+            v.SeedStock ??= new Dictionary<string, int>();
+            v.ToolRack ??= new Dictionary<string, int>();
+            v.ViableSeeds ??= new List<string>();
+            v.ViableSeeds.RemoveAll(s => s == null);
         }
 
         private void OnGameWorldSave()
