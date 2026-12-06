@@ -149,7 +149,11 @@ namespace FoundriesFrontiers
                 // A long way from home is a long way for a pathfinder. After a couple of
                 // refusals, aim at a point part of the way back instead and make the
                 // journey in stages.
-                BlockPos aim = failures <= 2 ? target : PartWayHome(village);
+                //
+                // With no ground anywhere along the way to aim at, the direct order is all
+                // that is left. The pathfinder remembers refusing it, so asking again
+                // costs a dictionary lookup, and the give-up below ends it.
+                BlockPos aim = failures <= 2 ? target : (PartWayHome(village) ?? target);
                 Villager.OrderGoto(aim, MoveSpeeds.Walk);
 
                 entity.Api.Logger.Notification(
@@ -171,23 +175,49 @@ namespace FoundriesFrontiers
             target = null;
         }
 
+        /// <summary>Longest single leg of a staged journey home. A choice, not a measurement:
+        /// short enough that the pathfinder's own limits are not the problem.</summary>
+        private const double StageMaxBlocks = 48;
+
+        /// <summary>Shortest leg worth ordering. Closer than this is not a stage.</summary>
+        private const double StageMinBlocks = 8;
+
         /// <summary>
-        /// A point between here and the village, on the ground. Splitting an impossible
-        /// journey into possible ones beats standing still, and beats teleporting.
+        /// A point on the ground between here and the village, or null if there is none
+        /// along the way. Splitting an impossible journey into possible ones beats
+        /// standing still, and beats teleporting.
+        ///
+        /// Tries the furthest leg first and steps back toward the villager. This used to
+        /// try the midpoint only and fall back to the village centre when it was not
+        /// ground, and over open water the midpoint never is, so the staged recovery
+        /// handed back the very target that had just failed, in exactly the case it was
+        /// written for.
         /// </summary>
         private BlockPos PartWayHome(Village village)
         {
             Vec3d here = entity.Pos.XYZ;
-            double toX = (here.X + village.CentreX) / 2;
-            double toZ = (here.Z + village.CentreZ) / 2;
+            double dx = village.CentreX + 0.5 - here.X;
+            double dz = village.CentreZ + 0.5 - here.Z;
+            double dist = Math.Sqrt(dx * dx + dz * dz);
+            if (dist < StageMinBlocks * 2) return null;
 
-            // Real ground rather than the worldgen map. This is the recovery path for a
-            // villager who could not path home in one hop, so handing it a y that has
-            // been wrong since the first terrace was cut makes the recovery fail in
-            // exactly the case it exists for.
-            int y = Ground.StandableIn(entity.World.BlockAccessor, (int)toX, (int)toZ);
+            dx /= dist;
+            dz /= dist;
 
-            return y > 0 ? new BlockPos((int)toX, y, (int)toZ, 0) : village.Centre;
+            for (double d = Math.Min(dist / 2, StageMaxBlocks); d >= StageMinBlocks; d -= StageMinBlocks)
+            {
+                int x = (int)Math.Floor(here.X + dx * d);
+                int z = (int)Math.Floor(here.Z + dz * d);
+
+                // Real ground rather than the worldgen map. This is the recovery path for a
+                // villager who could not path home in one hop, so handing it a y that has
+                // been wrong since the first terrace was cut makes the recovery fail in
+                // exactly the case it exists for.
+                int y = Ground.StandableIn(entity.World.BlockAccessor, x, z);
+                if (y > 0) return new BlockPos(x, y, z, 0);
+            }
+
+            return null;
         }
 
         private Village Home
