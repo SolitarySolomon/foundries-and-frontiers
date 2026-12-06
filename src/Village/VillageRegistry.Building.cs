@@ -286,6 +286,10 @@ namespace FoundriesFrontiers
         /// what happens here. Blocks are placed individually from the packed data in the
         /// schematic's own order, so a half built house is genuinely half built and
         /// breaking it does what breaking it should.
+        ///
+        /// Returns how many layout positions this call confirmed: written and read back,
+        /// or found already standing. Zero means nothing moved and the site's holdup says
+        /// why. The site's own cursor only ever advances past a block that is there.
         /// </summary>
         public int PlaceSlice(Village village, VillageBuildSite site, int blocks)
         {
@@ -372,7 +376,21 @@ namespace FoundriesFrontiers
                 // block, and a player can build in that time. Look before writing:
                 // SetBlock over a chest removes its block entity and everything in it with
                 // no drops, and nothing would ever say so.
-                Block there = ba.IsValidPos(at) ? ba.GetBlock(at, layer) : null;
+                bool valid = ba.IsValidPos(at);
+
+                // A read in a chunk that is not resident answers air, and a write there is
+                // a silent no-op (decompiled: BlockAccessorRelaxed.SetBlock returns on a
+                // null chunk). Counting that as placed is how a house came to be logged
+                // finished with a wall missing. Wait for it instead. Not a reason to give
+                // up: it loads when somebody comes near, and the builder is standing here.
+                if (valid && ba.GetChunkAtBlockPos(at) == null)
+                {
+                    if (placed > 0) site.BlockedSinceTotalDays = -1;
+                    site.Holdup = "part of the site, at " + at + ", is not loaded";
+                    return placed;
+                }
+
+                Block there = valid ? ba.GetBlock(at, layer) : null;
                 if (there != null && there.Id == block.BlockId)
                 {
                     // Already standing, from before a restart. Nothing to do.
@@ -389,6 +407,16 @@ namespace FoundriesFrontiers
                 }
 
                 ba.SetBlock(block.BlockId, at, layer);
+
+                // The cursor is a count of blocks that are standing, not of calls made.
+                // Read it back, and do not move on from a block that did not take.
+                if (ba.GetBlock(at, layer)?.Id != block.BlockId)
+                {
+                    if (placed > 0) site.BlockedSinceTotalDays = -1;
+                    Stuck(village, site, "the " + block.Code?.ToShortString() + " at " + at + " would not stay placed");
+                    return placed;
+                }
+
                 site.Placed++;
                 placed++;
             }
@@ -451,19 +479,28 @@ namespace FoundriesFrontiers
         /// </summary>
         private void Obstructed(Village village, VillageBuildSite site, BlockPos at, Block there)
         {
-            double now = sapi.World.Calendar.TotalDays;
-            string what = there?.Code?.ToShortString() ?? "the edge of the world";
+            string what = there?.Code?.ToShortString();
+            Stuck(village, site, what == null
+                ? "the next block at " + at + " is outside the world"
+                : "a " + what + " that is not the village's is in the way at " + at);
+        }
 
+        /// <summary>
+        /// The site cannot place its next block, for a reason that will not go away by
+        /// itself. It says why, and after a couple of in-game days of that it is given up.
+        /// </summary>
+        private void Stuck(Village village, VillageBuildSite site, string why)
+        {
+            double now = sapi.World.Calendar.TotalDays;
             if (site.BlockedSinceTotalDays < 0) site.BlockedSinceTotalDays = now;
 
             if (now - site.BlockedSinceTotalDays >= ObstructedGiveUpDays)
             {
-                Abandon(village, site, "a " + what + " that is not the village's has been in the way at "
-                    + at + " for " + ObstructedGiveUpDays.ToString("0") + " days");
+                Abandon(village, site, why + ", for " + ObstructedGiveUpDays.ToString("0") + " days");
                 return;
             }
 
-            site.Holdup = "a " + what + " that is not the village's is in the way at " + at;
+            site.Holdup = why;
         }
 
         /// <summary>
@@ -600,47 +637,121 @@ namespace FoundriesFrontiers
 
         private void Finish(Village village, VillageBuildSite site, BuildingPlan plan)
         {
-            site.State = EnumBuildState.Done;
-            site.Holdup = "";
-            site.BuilderEntityId = 0;
-
             // Block entities and decor come last, in one go. They are not blocks in the
             // packed grid and there is no sensible way to reveal a chest one plank at a
             // time, so a finished building gets its furniture when it is finished.
+            //
+            // **Done is set after this, never before.** It used to be the first thing this
+            // did, and the fittings sat in a try/catch that logged and fell through to
+            // "finished", so a house whose chests and beds never went in read as Done with
+            // no holdup and nothing came back for them.
+            string trouble = PlaceFittings(village, site, plan);
+
+            site.State = EnumBuildState.Done;
+            site.BuilderEntityId = 0;
+            site.BlockedSinceTotalDays = -1;
+            site.Holdup = trouble ?? "";
+
+            if (trouble == null)
+            {
+                sapi.Logger.Notification("[F&F] {0} finished a {1} at {2}.", village.Name, plan.Name, site.Origin);
+            }
+            else
+            {
+                sapi.Logger.Warning(
+                    "[F&F] {0} finished the walls of a {1} at {2}, but {3}.",
+                    village.Name, plan.Name, site.Origin, trouble);
+            }
+
+            // A new building almost certainly contains beds or a workstation, and the
+            // facility scan is the only thing that knows about them.
+            ScanFacilities(village);
+        }
+
+        /// <summary>
+        /// Puts in a finished building's decor and block entities, then reads back how
+        /// many of the block entities are really there. Returns null when all of them are,
+        /// or what went wrong, in words, for the site's holdup and the log.
+        ///
+        /// The engine's own placement carries on past every block entity it cannot place
+        /// without throwing, so a clean return from it says nothing about what landed.
+        ///
+        /// Two things a blueprint can carry are deliberately not placed. **Entities** are
+        /// dropped from the copy before placing: a schematic exported with a dropped item,
+        /// an armour stand or an animal in the selection would otherwise mint a fresh one
+        /// with every house. And **container contents** are emptied after placing, for the
+        /// same reason: a chest exported with something in it would fill itself for free in
+        /// every copy. Only containers that expose an inventory through the engine's
+        /// container interface are emptied; anything else that stores items its own way is
+        /// not, and a blueprint should still be exported with its furniture empty.
+        /// </summary>
+        private string PlaceFittings(Village village, VillageBuildSite site, BuildingPlan plan)
+        {
+            IBlockAccessor ba = sapi.World.BlockAccessor;
+            BlockSchematic turned;
+
             try
             {
-                BlockSchematic turned = plan.SchematicFor(sapi.World, site.Rotation);
+                // Always a clone: the turned schematic is cached on the plan and shared by
+                // every village, and this changes its code table and its entity list.
+                BlockSchematic source = plan.SchematicFor(sapi.World, site.Rotation);
+                turned = source.ClonePacked();
+                turned.Entities = new List<string>();
 
                 // The fittings go through the schematic's own block code table, so the
                 // trim and the furniture only follow the walls into the local materials
-                // if that table is localised too. On a clone, because the turned
-                // schematic is cached on the plan and shared by every village.
+                // if that table is localised too.
                 if (!MaterialRemap.IsAuthored(village.WoodType, village.RockType))
                 {
-                    BlockSchematic local = turned.ClonePacked();
-                    local.BlockCodes = MaterialRemap.LocaliseCodes(
-                        sapi.World, turned.BlockCodes, village.WoodType, village.RockType);
-                    turned = local;
+                    turned.BlockCodes = MaterialRemap.LocaliseCodes(
+                        sapi.World, source.BlockCodes, village.WoodType, village.RockType);
                 }
 
-                turned.PlaceDecors(sapi.World.BlockAccessor, site.Origin);
+                turned.PlaceDecors(ba, site.Origin);
                 turned.PlaceEntitiesAndBlockEntities(
-                    sapi.World.BlockAccessor, sapi.World, site.Origin,
+                    ba, sapi.World, site.Origin,
                     turned.BlockCodes, turned.ItemCodes,
                     false, null, 0, null, true);
             }
             catch (Exception e)
             {
-                sapi.Logger.Warning(
-                    "[F&F] Finishing {0} at {1} threw while placing its fittings: {2}",
-                    plan.Name, site.Origin, e.Message);
+                return "placing its fittings threw: " + e.Message;
             }
 
-            sapi.Logger.Notification("[F&F] {0} finished a {1} at {2}.", village.Name, plan.Name, site.Origin);
+            int expected = 0, missing = 0;
+            var pos = new BlockPos(0, 0, 0, 0);
+            BlockPos origin = site.Origin;
 
-            // A new building almost certainly contains beds or a workstation, and the
-            // facility scan is the only thing that knows about them.
-            ScanFacilities(village);
+            foreach (uint key in turned.BlockEntities.Keys)
+            {
+                // The same unpacking the engine uses for these keys.
+                int x = (int)(key & 0x3FF);
+                int y = (int)((key >> 20) & 0x3FF);
+                int z = (int)((key >> 10) & 0x3FF);
+                pos.Set(origin.X + x, origin.Y + y, origin.Z + z);
+                if (!ba.IsValidPos(pos)) continue;
+
+                expected++;
+                BlockEntity be = ba.GetBlockEntity(pos);
+                if (be == null) { missing++; continue; }
+
+                if (be is IBlockEntityContainer box && box.Inventory != null)
+                {
+                    bool changed = false;
+                    foreach (ItemSlot slot in box.Inventory)
+                    {
+                        if (slot?.Itemstack == null) continue;
+                        slot.Itemstack = null;
+                        slot.MarkDirty();
+                        changed = true;
+                    }
+                    if (changed) be.MarkDirty(true);
+                }
+            }
+
+            return missing == 0
+                ? null
+                : missing + " of its " + expected + " fittings did not go in";
         }
 
         /// <summary>
