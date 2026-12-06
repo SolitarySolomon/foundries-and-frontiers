@@ -77,6 +77,7 @@ namespace FoundriesFrontiers
 
             int dug = 0;
             int unreachable = 0;
+            int refused = 0;
 
             for (int sx = -1; sx <= 1; sx += 2)
             {
@@ -89,6 +90,7 @@ namespace FoundriesFrontiers
                     {
                         case EnumWellResult.Dug: dug++; break;
                         case EnumWellResult.Unreachable: unreachable++; break;
+                        case EnumWellResult.Refused: refused++; break;
                     }
                 }
             }
@@ -130,10 +132,12 @@ namespace FoundriesFrontiers
 
             plot.Irrigated = true;
 
+            // What happened, not what was meant to. A well refused because it would spill
+            // is a dry corner, and the log is where somebody asking why will look.
             sapi.Logger.Notification(
                 "[F&F] {0} watered plot #{1}: {2} well(s) dug{3}.",
                 village.Name, plot.Id, dug,
-                unreachable > 0 ? ", " + unreachable + " column(s) out of reach" : "");
+                refused > 0 ? ", " + refused + " refused (nothing to hold the water in, or something in the way)" : "");
 
             return dug > 0 || upgraded;
         }
@@ -143,6 +147,19 @@ namespace FoundriesFrontiers
         private enum EnumIrrigationUpgrade { None, Channels, Grid }
 
         private bool warnedUpgradeMode;
+
+        /// <summary>
+        /// Columns of a field's upgrade that DigWell has refused for good: a slope edge,
+        /// a chest, nothing under it. Kept so the farmer stops holding those squares bare
+        /// for water that is never coming. Session only; the first pass after a restart
+        /// finds them again.
+        /// </summary>
+        private readonly Dictionary<(long Village, int Plot), HashSet<(int X, int Z)>> refusedUpgradeTiles =
+            new Dictionary<(long, int), HashSet<(int, int)>>();
+
+        /// <summary>Upgrade passes that have ended with a column out of reach, per field.</summary>
+        private readonly Dictionary<(long Village, int Plot), int> stubbornUpgrades =
+            new Dictionary<(long, int), int>();
 
         private EnumIrrigationUpgrade UpgradeMode()
         {
@@ -186,13 +203,21 @@ namespace FoundriesFrontiers
         }
 
         /// <summary>
-        /// Whether a column is one the upgrade will turn to water. The farmer asks this
-        /// so it stops sowing those squares once the upgrade is due, or the field would
-        /// never have them bare long enough to dig.
+        /// Whether a square is waiting to be turned to water. The farmer asks this so it
+        /// stops sowing those squares once the upgrade is due, or the field would never
+        /// have them bare long enough to dig. A column the dig has already refused for
+        /// good is not waiting for anything, so it is not held.
         /// </summary>
-        public bool IsUpgradeTile(VillagePlot plot, int x, int z)
+        public bool IsReservedForWater(Village village, VillagePlot plot, int x, int z)
         {
-            if (plot == null) return false;
+            if (!UpgradeDue(village, plot)) return false;
+
+            if (refusedUpgradeTiles.TryGetValue((village.Id, plot.Id), out var refused)
+                && refused.Contains((x, z)))
+            {
+                return false;
+            }
+
             foreach (var (tx, tz) in UpgradeTiles(plot))
             {
                 if (tx == x && tz == z) return true;
@@ -276,17 +301,43 @@ namespace FoundriesFrontiers
             int unreachable = 0;
             int refused = 0;
 
+            var key = (village.Id, plot.Id);
+            if (!refusedUpgradeTiles.TryGetValue(key, out var refusedHere))
+            {
+                refusedHere = new HashSet<(int, int)>();
+                refusedUpgradeTiles[key] = refusedHere;
+            }
+
             foreach (var (x, z) in UpgradeTiles(plot))
             {
                 switch (DigWell(ba, water, x, z))
                 {
                     case EnumWellResult.Dug: dug++; break;
                     case EnumWellResult.Unreachable: unreachable++; break;
-                    default: refused++; break;
+                    case EnumWellResult.Refused: refused++; refusedHere.Add((x, z)); break;
                 }
             }
 
-            if (unreachable > 0) return dug > 0;
+            if (unreachable > 0)
+            {
+                // Expected for a while: crops stand on the channel squares until they are
+                // reaped. A field still short after many passes has something else wrong
+                // with it, and the log should say so once.
+                stubbornUpgrades.TryGetValue(key, out int tries);
+                stubbornUpgrades[key] = tries + 1;
+
+                if (tries + 1 == StubbornWellWarnAt * 10)
+                {
+                    sapi.Logger.Warning(
+                        "[F&F] Plot #{0} in {1} still has {2} column(s) of its water upgrade out of reach "
+                        + "after {3} tries.", plot.Id, village.Name, unreachable, tries + 1);
+                }
+
+                return dug > 0;
+            }
+
+            stubbornUpgrades.Remove(key);
+            refusedUpgradeTiles.Remove(key);
 
             plot.IrrigationUpgraded = true;
 
@@ -321,7 +372,10 @@ namespace FoundriesFrontiers
             Refused,
 
             /// <summary>Could not see the ground. Ask again when somebody can.</summary>
-            Unreachable
+            Unreachable,
+
+            /// <summary>Water is already here. Settled, and nothing was refused.</summary>
+            AlreadyWet
         }
 
         private EnumWellResult DigWell(IBlockAccessor ba, Block water, int x, int z)
@@ -337,7 +391,18 @@ namespace FoundriesFrontiers
 
             // Already wet. Somebody dug here, or the field was sited on a spring.
             Block had = ba.GetBlock(at, 2);
-            if (had != null && had.LiquidCode == "water") return EnumWellResult.Refused;
+            if (had != null && had.LiquidCode == "water") return EnumWellResult.AlreadyWet;
+
+            // **And the usual case of already wet: a well this field dug before.**
+            //
+            // Water is not standable, so InColumn drops straight through a well and
+            // answers with the soil under it. Without this every retry of a field with a
+            // column still out of reach dug each existing well one block deeper, the
+            // upgrade deepened the four original wells it sits on, and after a dozen
+            // passes the columns ran out of ground to find and went Unreachable for good,
+            // having deleted whatever stone and ore lay under the field on the way.
+            Block over = ba.GetBlock(at.UpCopy(), 2);
+            if (over != null && over.LiquidCode == "water") return EnumWellResult.AlreadyWet;
 
             // Anything with a block entity is holding state somebody cares about: a
             // chest, a crock, a player's sign. Replacing one with water destroys it and

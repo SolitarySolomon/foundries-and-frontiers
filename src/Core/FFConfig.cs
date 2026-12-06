@@ -445,8 +445,8 @@ namespace FoundriesFrontiers
 
             /// <summary>
             /// How long a field remembers that a crop died in it, in game years. While it
-            /// remembers, that field will not grow that crop and picks the hardiest crop
-            /// it holds instead. The length of a year comes from the world's calendar.
+            /// remembers, that field sows the hardiest other crop it holds, and that crop
+            /// only if nothing else is left. The length of a year comes from the calendar.
             /// </summary>
             [JsonProperty] public float DeadCropMemoryYears = 1f;
 

@@ -194,8 +194,8 @@ namespace FoundriesFrontiers
 
         /// <summary>
         /// Crops that died in this field, by seed code, and the game day each last died.
-        /// A field remembers this for a while and will not sow a crop that has just
-        /// proved the weather here kills it.
+        /// A field remembers this for a while and sows something else while it has
+        /// anything else, rather than a crop that has just proved the weather kills it.
         /// </summary>
         [JsonProperty] public Dictionary<string, double> CropDeaths = new Dictionary<string, double>();
 

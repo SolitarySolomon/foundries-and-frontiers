@@ -69,7 +69,7 @@ namespace FoundriesFrontiers
         {
             Village village = Home;
             if (village == null || Plot == null) return false;
-            return Registry.UpgradeDue(village, Plot) && Registry.IsUpgradeTile(Plot, pos.X, pos.Z);
+            return Registry.IsReservedForWater(village, Plot, pos.X, pos.Z);
         }
 
         protected override bool IsTarget(Block block, BlockPos pos)
@@ -164,8 +164,9 @@ namespace FoundriesFrontiers
 
             ItemStack[] drops = block.GetDrops(entity.World, pos, null) ?? Array.Empty<ItemStack>();
 
-            // Which crop this was, read before the block entity holding it goes away.
-            string died = DeadSeedCode(pos, drops);
+            // Which crop this was, and whether the weather is what killed it, read before
+            // the block entity holding both goes away.
+            string died = DeadSeedCode(pos, drops, out bool weather);
 
             // Clear before banking, the same order BreakAndCarry uses. Setting a block in
             // an unloaded chunk is a silent no-op, and doing it the other way round would
@@ -179,8 +180,12 @@ namespace FoundriesFrontiers
 
             // Written down after the clear succeeded, not before. The field now knows
             // this crop dies here and will choose something hardier for this square.
+            //
+            // **Only for the weather.** The engine turns a crop an animal ate into a dead
+            // crop too (ConsumeOnePortion, death reason Eaten), and one rabbit banning a
+            // crop from a field for a year is not the climate saying anything.
             Village village = Home;
-            if (village != null && Plot != null) Registry.RecordCropDeath(village, Plot, died);
+            if (weather && village != null && Plot != null) Registry.RecordCropDeath(village, Plot, died);
 
             if (ReservedForWater(pos)) TryUpgradeWater();
 
@@ -211,9 +216,18 @@ namespace FoundriesFrontiers
         /// what was sown there in every case but a field that changed crop while this
         /// square stood dead.
         /// </summary>
-        private string DeadSeedCode(BlockPos pos, ItemStack[] drops)
+        private string DeadSeedCode(BlockPos pos, ItemStack[] drops, out bool weather)
         {
-            if (entity.World.BlockAccessor.GetBlockEntity(pos) is BlockEntityDeadCrop dead
+            weather = false;
+
+            BlockEntityDeadCrop dead = entity.World.BlockAccessor.GetBlockEntity(pos) as BlockEntityDeadCrop;
+            if (dead != null)
+            {
+                weather = dead.deathReason == EnumCropStressType.TooCold
+                    || dead.deathReason == EnumCropStressType.TooHot;
+            }
+
+            if (dead != null
                 && dead.Inventory != null && dead.Inventory.Count > 0 && !dead.Inventory[0].Empty)
             {
                 Block was = dead.Inventory[0].Itemstack?.Block;
@@ -413,7 +427,7 @@ namespace FoundriesFrontiers
             // the crop that died had already passed that test, which is how a farmer
             // clears a frozen field and sows the same thing straight back. So for as long
             // as the field remembers the death it sows the hardiest crop it holds, read
-            // at the field itself, and never the one that died.
+            // at the field itself, and the one that died only if nothing else is left.
             if (Registry.FieldHasRecentDeath(plot)) return Registry.HardiestSeedFor(village, plot);
 
             if (chosen != null
@@ -532,6 +546,7 @@ namespace FoundriesFrontiers
             foreach (var kv in village.SeedStock)
             {
                 if (kv.Value <= fallbackCount) continue;
+                if (Catalogue?.CropFor(kv.Key) == null) continue;
                 if (!Registry.SeedSurvivesHere(village, kv.Key)) continue;
 
                 fallback = kv.Key;
