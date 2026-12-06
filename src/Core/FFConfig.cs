@@ -567,6 +567,35 @@ namespace FoundriesFrontiers
         /// <summary>The live config. Never null.</summary>
         public static FFConfig Current => current;
 
+        /// <summary>
+        /// Puts back any section the file set to null.
+        ///
+        /// Newtonsoft keeps the initialiser for a section the file leaves out, but
+        /// "Village": null replaces it with null and deserialises without complaint, so the
+        /// catch in Load never saw it and the first read of FFConfig.Current.Village threw
+        /// outside it, taking out world load over one word in a text file.
+        /// </summary>
+        private void FillMissingSections(ICoreAPI api)
+        {
+            var fixedUp = new System.Collections.Generic.List<string>();
+
+            if (Movement == null) { Movement = new MovementConfig(); fixedUp.Add(nameof(Movement)); }
+            if (Chatter == null) { Chatter = new ChatterConfig(); fixedUp.Add(nameof(Chatter)); }
+            if (Villager == null) { Villager = new VillagerConfig(); fixedUp.Add(nameof(Villager)); }
+            if (Village == null) { Village = new VillageConfig(); fixedUp.Add(nameof(Village)); }
+            if (Schedule == null) { Schedule = new ScheduleConfig(); fixedUp.Add(nameof(Schedule)); }
+            if (Performance == null) { Performance = new PerformanceConfig(); fixedUp.Add(nameof(Performance)); }
+            if (Plots == null) { Plots = new PlotConfig(); fixedUp.Add(nameof(Plots)); }
+            if (Work == null) { Work = new WorkConfig(); fixedUp.Add(nameof(Work)); }
+            if (Build == null) { Build = new BuildConfig(); fixedUp.Add(nameof(Build)); }
+
+            if (fixedUp.Count > 0)
+            {
+                api.Logger.Warning("[F&F] Config section(s) {0} were null in ModConfig/{1}. Using the defaults for them.",
+                    string.Join(", ", fixedUp), FileName);
+            }
+        }
+
         public static void Load(ICoreAPI api)
         {
             try
@@ -581,6 +610,7 @@ namespace FoundriesFrontiers
                 }
                 else
                 {
+                    loaded.FillMissingSections(api);
                     current = loaded;
                     // Rewrite it so any newly-added settings appear with their defaults
                     // rather than silently missing from an older file.
