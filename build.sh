@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Builds Foundries & Frontiers and packages it as an installable Vintage Story mod zip.
 set -e
-export PATH="/home/claude/.dotnet:$PATH"
+export PATH="$HOME/.dotnet:/home/claude/.dotnet:$PATH"
 cd "$(dirname "$0")"
 
 VERSION=$(grep -oP '"version"\s*:\s*"\K[^"]+' modinfo.json)

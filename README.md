@@ -211,10 +211,12 @@ full license text in
 [`src/ThirdParty/LICENSE-vsvillage.txt`](src/ThirdParty/LICENSE-vsvillage.txt). Every
 change is marked `CHANGED FROM UPSTREAM` in the source:
 
-- `VillagerAStarNew.cs`, `WaypointAStar.cs`, `VillagerPathNode.cs`, `VillagerPathfind.cs`
+- `VillagerAStarNew.cs`, `VillagerPathNode.cs`, `VillagerPathfind.cs`
 
 What changed: the namespace, swapping VS Village's own village types for an interface this
-mod owns, and some added instrumentation. The algorithm is theirs.
+mod owns, and some added instrumentation. Since 0.15.0 the search also takes the walker on
+each call, treats crowding as a cost, and gives up sooner on a goal it cannot reach.
+`WaypointAStar.cs` was removed as unused. The algorithm is theirs.
 
 VS Village is a good mod in its own right and worth playing.
 

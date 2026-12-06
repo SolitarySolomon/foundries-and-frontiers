@@ -185,7 +185,17 @@ locks before and after each command. Use it for every git call; plain `git` will
 
 ## State of play
 
-Version **0.14.0**. Phases A and B are done. Phase C's machinery is done, and 0.12.1 is
+Version **0.15.0**. It is the December 2026 bug sweep, fixed. Eight parallel sessions each
+took one area of the ledger in `docs/HANDOFF.md` (economy, village lifecycle, plot siting,
+build pipeline, villager AI and pathfinding, farm design), and each ran its own adversarial
+review, then they were merged into one tree. Section B's B3 to B10 landed just before that.
+What is still open is listed at the top of `docs/HANDOFF.md`. **None of 0.15.0 has been run
+in game.** 0.15.0 also brings the first schematics: 26 tier 0 and tier 1 buildings generated
+by `tools/BlueprintForge` from the Schematic Bench specs, so the build pipeline can finally
+be tested end to end. Claude can now author blueprints, and Corey no longer has to build each
+one by hand. `docs/vs-engine/` is a decompile-backed reference to how the engine works.
+
+Phases A and B are done. Phase C's machinery is done, and 0.12.1 is
 the audit that went looking for the parts of it that only looked done. Five defects, listed
 in `docs/BUILD_ORDER.md` under *Bug hunt, 0.12.1*. The one worth remembering: **building
 only ever added blocks and never removed any**, so a house sited on a meadow was built
@@ -236,10 +246,13 @@ other way round in this pass alone, and both produced the same shape of bug: a v
 permanently marked as having a seed kit it never got, and a field marked watered with no
 water in it.
 
-**Corey's outstanding jobs:** export the tier 0 blueprints with `/we export` into
-`VintagestoryData/WorldEdit/`; Claude picks them up from there. The bench needs redoing for
-the shifted tiers (tier 0 is the half-built ruin camp, every other description moves up one)
-before more building.
+**Schematics are generated now.** `tools/BlueprintForge` turns a readable spec in
+`tools/BlueprintForge/specs/` into a schematic in `assets/foundriesfrontiers/worldgen/schematics/`
+and checks it, and its `manifest-entries.json` is what went into `config/buildings.json`. The
+tier 0 ruin camp and the tier 1 list from the Schematic Bench are all there. Several specs
+differ from the Bench where the Bench could not be built as written, and those are listed in
+`tools/BlueprintForge` for Corey to confirm. A hand-built export with `/we export` still works
+and still lands in `VintagestoryData/WorldEdit/`.
 
 **C5 terracing is genuinely not built**, and it is not a schematic problem. The digger cuts
 Terrace *plots*, which is Phase B work and a different thing from cutting the footprint of
@@ -268,10 +281,10 @@ Three variants of a well would be three times the work for something nobody sees
 **Corey's outstanding jobs, not Claude's:**
 
 - `git push`. There are unpushed commits.
-- **C1: the eight placeholder schematics.** Hand-built in game and exported with WorldEdit,
-  all facing north. Nothing in Phase C or D can be tested without them, and this is the one
-  part Claude cannot do. Requirements and the export procedure are in the field manual.
-- Run the test list in the field manual.
+- **Test 0.15.0 in game.** Start with `/we import` on each generated schematic, then
+  `shelter-norse` end to end: `/ff buildings`, then `/ff village build shelter-norse`. After
+  that, run the test list in the Schematic Bench, plus the per-area checks at the top of
+  `docs/HANDOFF.md`.
 
 **Next real work:** Phase D, the brain. Needs model, daily decision tick, the street grid
 and site selection, the build planner, the labour allocator, population growth. `FacingFrom`
