@@ -1,6 +1,8 @@
 // Adapted from VS Village (https://github.com/G3rste/vsvillage), MIT licensed.
 // See src/ThirdParty/LICENSE-vsvillage.txt. Changes: namespace, the coupling to
-// VS Village's own village types replaced with IPathCrowdPolicy, instrumentation.
+// VS Village's own village types replaced with IPathCrowdPolicy, instrumentation,
+// the pathfinding entity passed per call rather than held on the instance, and
+// crowding made a cost rather than a wall.
 
 using System;
 using System.Collections.Generic;
@@ -26,16 +28,24 @@ public class VillagerAStarNew
 	// Cached at construction so the per-door lock check skips the ModLoader.GetModSystem lookup.
 	private ModSystemBlockReinforcement reinforcement;
 
-	// Pathfinding entity, used to self-exclude from the villager/player occupancy scan. Null = no avoidance.
-	public Vintagestory.API.Common.Entities.Entity owner;
-
-	// Set of nearby villager + player foot positions, populated at the start of each FindPath when owner is set.
-	// These cells are treated as impassable (same shape as locked doors) so the villager routes around them.
+	// CHANGED FROM UPSTREAM: upstream kept the pathfinding entity in a field and set it
+	// once, because upstream had one pathfinder per villager. This mod has one shared
+	// pathfinder for the whole server, so there was no correct value to put in a field,
+	// nothing ever assigned it, and every line of crowd avoidance was dead. The entity
+	// now comes in with each FindPath call and the cells below are rebuilt for it.
+	//
+	// Nearby villager and player foot cells for the current search, or null for none.
 	private HashSet<BlockPos> occupiedCells;
 
-	// One-shot flag: when set, the next FindPath skips crowd avoidance entirely. The flag clears
-	// itself after that call. Used by AiTaskGotoAndInteract as the "walk through villagers" fallback.
-	public bool IgnoreCrowdOnce;
+	// CHANGED FROM UPSTREAM: upstream made an occupied cell impassable, with a one-shot
+	// "ignore the crowd" flag for callers to retry with. On a shared instance a one-shot
+	// flag belongs to whoever calls next, and a hard block means one villager standing in
+	// a doorway makes the building unreachable for everybody else, which with a full
+	// failed search costing thousands of expansions is the expensive way to be wrong.
+	// A cost instead: paths bend around people where there is room and go through them
+	// where there is not, and repulseagents does the shoving. The figure is a choice,
+	// not a measurement: about a dozen blocks of detour is worth avoiding one person.
+	public const float CrowdPathPenalty = 12f;
 
 	public const float stepHeight = 1.2f;
 
@@ -71,11 +81,10 @@ public class VillagerAStarNew
 	// FindPath invocation which could produce correlated seeds when called in the same ms.
 	private readonly Random _rng = new Random();
 
-	public VillagerAStarNew(ICachingBlockAccessor blockAccessor, IWorldAccessor world, Vintagestory.API.Common.Entities.Entity owner = null)
+	public VillagerAStarNew(ICachingBlockAccessor blockAccessor, IWorldAccessor world)
 	{
 		this.blockAccessor = blockAccessor;
 		this.world = world;
-		this.owner = owner;
 		reinforcement = world?.Api?.ModLoader?.GetModSystem<ModSystemBlockReinforcement>();
 		collTester = new CollisionTester();
 		traversableCodes = new List<string> { "door", "gate", "ladder", "multiblock" };
@@ -88,12 +97,14 @@ public class VillagerAStarNew
 		tmpCornerB = new BlockPos(0);
 	}
 
-	public List<VillagerPathNode> FindPath(BlockPos start, BlockPos end, int searchDepth = 12000)
+	/// <param name="owner">The entity that will walk the path, or null for no crowd
+	/// avoidance. Excluded from its own crowd.</param>
+	public List<VillagerPathNode> FindPath(BlockPos start, BlockPos end, Vintagestory.API.Common.Entities.Entity owner = null, int searchDepth = 12000)
 	{
 		if (start == null || end == null) return null;
 
 		// Refresh nearby villager positions for soft crowd-avoidance. Bounded radius around start.
-		RefreshOccupiedCells(start);
+		RefreshOccupiedCells(start, owner);
 
 		// Probe near block centre so narrow collision (fences, posts) is reliably detected, no diagonal slip-through.
 		centerOffsetX = 0.45 + _rng.NextDouble() * 0.10;
@@ -149,12 +160,11 @@ public class VillagerAStarNew
 		return null;
 	}
 
-	// Builds the occupiedCells set from nearby villager-bearing entities AND players so
-	// traversable() can mark those cells impassable. Skipped when owner is null (no avoidance)
-	// or during village gather events (villagers need to cluster at the gather point).
-	private void RefreshOccupiedCells(BlockPos start)
+	// Builds the occupiedCells set from nearby villagers AND players so traversable() can
+	// charge for walking through them. Skipped when owner is null (no avoidance) or when
+	// the owner says crowding does not apply to it right now.
+	private void RefreshOccupiedCells(BlockPos start, Vintagestory.API.Common.Entities.Entity owner)
 	{
-		if (IgnoreCrowdOnce) { IgnoreCrowdOnce = false; occupiedCells = null; return; }
 		if (owner == null || world == null) { occupiedCells = null; return; }
 		// CHANGED FROM UPSTREAM: was a check on VS Village's own Village.IsGatherActive.
 		// Replaced with an interface this mod owns, so the pathfinder has no knowledge of
@@ -299,8 +309,8 @@ public class VillagerAStarNew
 			// reinforcement?. handles "no reinforcement mod loaded"; GetReinforcment?. handles "no entry for this pos".
 			if (forceTraversable && isDoor(nodeBlock) && reinforcement?.GetReinforcment(node.BlockPos)?.Locked == true) return false;
 
-			// Villager- or player-occupied cells are impassable so paths route around them.
-			if (occupiedCells != null && occupiedCells.Contains(node.BlockPos)) return false;
+			// Villager- or player-occupied cells cost extra so paths bend around them.
+			if (occupiedCells != null && occupiedCells.Contains(node.BlockPos)) extraCost += CrowdPathPenalty;
 
 			if (forceTraversable || !collTester.IsColliding(blockAccessor, entityCollBox, tmpVec, alsoCheckTouch: false))
 			{

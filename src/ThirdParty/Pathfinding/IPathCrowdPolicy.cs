@@ -1,7 +1,7 @@
 namespace FoundriesFrontiers
 {
     /// <summary>
-    /// Lets an entity tell the pathfinder to stop treating other villagers as obstacles.
+    /// Lets an entity tell the pathfinder to stop steering around other villagers.
     ///
     /// This exists to keep the vendored A* free of any knowledge about villages. Upstream
     /// it checked VS Village's own "is a gather event running" flag directly; here anything
