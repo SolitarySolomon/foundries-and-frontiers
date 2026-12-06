@@ -320,6 +320,11 @@ namespace FoundriesFrontiers
             byId.Remove(v.Id);
             loadedMembers.Remove(v.Id);
             seenToday.Remove(v.Id);
+
+            // Rate limits keyed by village id. Ids are never reused so these could not
+            // misfire, but they were never removed either and simply accumulated.
+            surveyRetryDay.Remove(v.Id);
+            surveyRetryAttempt.Remove(v.Id);
         }
 
         /// <summary>
@@ -891,8 +896,13 @@ namespace FoundriesFrontiers
         {
             // Real ground, so the outline is drawn on the village as it is rather than
             // on the shape of the hill before anybody terraced it.
+            //
+            // A column Ground cannot read is left out rather than guessed. The fallback
+            // here used to be the raw worldgen height map, which is a third answer to
+            // "where is the ground" and is wrong wherever anybody has dug or built. An
+            // unreadable column is an unloaded one, which the client is not drawing either.
             int y = Ground.StandableIn(sapi.World.BlockAccessor, x, z);
-            if (y <= 0) y = sapi.World.BlockAccessor.GetTerrainMapheightAt(new BlockPos(x, 0, z, 0)) + 1;
+            if (y <= 0) return;
             into.Add(new BlockPos(x, y - 1, z, 0));
         }
 
