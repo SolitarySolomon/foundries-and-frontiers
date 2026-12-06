@@ -14,19 +14,19 @@ public class VillagerPathfind
 {
 	private VillagerAStarNew villagerAStar;
 
-	private WaypointAStar waypointAStar;
+	// CHANGED FROM UPSTREAM: the WaypointAStar instance is gone. It was constructed and
+	// never used.
 
 	public VillagerPathfind(ICoreServerAPI sapi)
 	{
 		// relight:false because pathfinding only reads blocks; the lighting machinery was dead overhead per villager.
 		ICachingBlockAccessor cachingBlockAccessor = sapi.World.GetCachingBlockAccessor(synchronize: true, relight: false);
 		villagerAStar = new VillagerAStarNew(cachingBlockAccessor, sapi.World);
-		waypointAStar = new WaypointAStar(cachingBlockAccessor, sapi.World);
 	}
 
-	public BlockPos GetStartPos(Vec3d startPos)
+	public BlockPos GetStartPos(Vec3d startPos, Entity owner = null)
 	{
-		return villagerAStar.GetStartPos(startPos);
+		return villagerAStar.GetStartPos(startPos, owner);
 	}
 
 	/// <param name="owner">Who will walk it. Passed per call because this instance is

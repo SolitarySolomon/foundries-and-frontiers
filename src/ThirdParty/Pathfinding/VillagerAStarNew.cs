@@ -16,9 +16,11 @@ public class VillagerAStarNew
 {
 	public List<string> doorCodes;
 
-	public List<string> climbableCodes;
-
-	public List<string> steppableCodes;
+	// CHANGED FROM UPSTREAM: climbableCodes and steppableCodes removed. Neither was read
+	// anywhere. There is no vertical move generator (Cardinal.ALL is the eight horizontal
+	// directions, and the only height changes are a 1.2 step up and a fall of up to
+	// maxFallHeight), so a villager cannot climb a ladder, and a "ladder" in
+	// traversableCodes below only lets a path pass through a ladder cell on the level.
 
 	public ICachingBlockAccessor blockAccessor;
 
@@ -91,7 +93,12 @@ public class VillagerAStarNew
 
 	protected CollisionTester collTester;
 
-	protected Cuboidf entityCollBox = new Cuboidf(-0.4f, 0f, -0.4f, 0.4f, 1.8f, 0.4f);
+	// The probe the collision tests use. Wider than a seraph's 0.6 on purpose, which with
+	// the near-centre offset below is what stops paths slipping between fence posts, so
+	// only its height follows the walker. See ProbeFor.
+	protected Cuboidf entityCollBox = new Cuboidf(-0.4f, 0f, -0.4f, 0.4f, DefaultProbeHeight, 0.4f);
+
+	private const float DefaultProbeHeight = 1.8f;
 
 	protected double centerOffsetX = 0.5;
 
@@ -119,8 +126,6 @@ public class VillagerAStarNew
 		collTester = new CollisionTester();
 		traversableCodes = new List<string> { "door", "gate", "ladder", "multiblock" };
 		doorCodes = new List<string> { "door", "gate", "multiblock" };
-		climbableCodes = new List<string> { "ladder" };
-		steppableCodes = new List<string> { "stair", "path", "bed-", "farmland", "furrowedland", "slab", "carpet" };
 		tmpVec = new Vec3d();
 		tmpPos = new BlockPos(0);
 		tmpCornerA = new BlockPos(0);
@@ -151,6 +156,8 @@ public class VillagerAStarNew
 			Refuse(refusalKey, nowMs);
 			return null;
 		}
+
+		ProbeFor(owner);
 
 		// Refresh nearby villager positions for soft crowd-avoidance. Bounded radius around start.
 		RefreshOccupiedCells(start, owner);
@@ -299,8 +306,9 @@ public class VillagerAStarNew
 		return result;
 	}
 
-	public BlockPos GetStartPos(Vec3d startPos)
+	public BlockPos GetStartPos(Vec3d startPos, Vintagestory.API.Common.Entities.Entity owner = null)
 	{
+		ProbeFor(owner);
 		BlockPos asBlockPos = startPos.AsBlockPos;
 		tmpVec.Set(startPos.X, startPos.Y, startPos.Z);
 		BlockPos result;
@@ -534,20 +542,16 @@ public class VillagerAStarNew
 		return result;
 	}
 
-	public void SetEntityCollisionBox(Cuboidf collBox)
+	// CHANGED FROM UPSTREAM: the two SetEntityCollisionBox overloads were never called, so
+	// the probe was always the hardcoded 1.8 tall box whatever the walker's hitboxSize.
+	// This is per call because the instance is shared. The probe is never shorter than
+	// the default, so a walker without a collision box changes nothing.
+	private void ProbeFor(Vintagestory.API.Common.Entities.Entity owner)
 	{
-		entityCollBox = collBox;
-	}
+		float height = DefaultProbeHeight;
+		Cuboidf box = owner?.CollisionBox;
+		if (box != null) height = Math.Max(DefaultProbeHeight, box.Y2 - box.Y1);
 
-	public void SetEntityCollisionBox(EntityAgent entity)
-	{
-		if (entity != null && entity.CollisionBox != null)
-		{
-			entityCollBox = entity.CollisionBox;
-		}
-		else
-		{
-			entityCollBox = new Cuboidf(-0.4f, 0f, -0.4f, 0.4f, 1.8f, 0.4f);
-		}
+		if (entityCollBox.Y2 != height) entityCollBox = new Cuboidf(-0.4f, 0f, -0.4f, 0.4f, height, 0.4f);
 	}
 }
