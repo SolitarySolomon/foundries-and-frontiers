@@ -233,10 +233,15 @@ namespace FoundriesFrontiers
             /// </summary>
             [JsonProperty] public float MealServingValue = 1f;
 
-            /// <summary>How far above the village centre a facility scan looks.</summary>
+            /// <summary>
+            /// How far above the village centre a bed or workstation still counts as the
+            /// village's. Applies to the scan and to beds placed one at a time alike, and
+            /// never reaches past ClaimHeightAbove. A bed higher than this, a second storey
+            /// on a hill above the cairn say, is not housing until this is raised.
+            /// </summary>
             [JsonProperty] public int FacilityScanUp = 20;
 
-            /// <summary>And below, for cellars and anything dug in.</summary>
+            /// <summary>And below, for cellars and anything dug in. Never past ClaimDepthBelow.</summary>
             [JsonProperty] public int FacilityScanDown = 10;
 
             /// <summary>

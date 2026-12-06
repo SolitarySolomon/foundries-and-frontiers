@@ -144,6 +144,33 @@ namespace FoundriesFrontiers
         private bool IsChunkLoaded(int x, int y, int z)
             => sapi.WorldManager.GetChunk(x >> 5, y >> 5, z >> 5) != null;
 
+        /// <summary>
+        /// The heights a village looks for beds and workstations at: the configured scan
+        /// band, never reaching outside the claim.
+        ///
+        /// One answer for both ways a facility gets filed. The scan used CentreY-10 to
+        /// CentreY+20 and the incremental path used the whole claim, CentreY-24 to
+        /// CentreY+40, so a bed placed 25 up was filed by one and silently dropped by the
+        /// other on the next tier change, unhousing its owner with no log line.
+        /// </summary>
+        private static void FacilityBand(Village v, out int yMin, out int yMax)
+        {
+            var cfg = FFConfig.Current.Village;
+            int down = Math.Max(0, Math.Min(cfg.FacilityScanDown, cfg.ClaimDepthBelow));
+            int up = Math.Max(0, Math.Min(cfg.FacilityScanUp, cfg.ClaimHeightAbove));
+            yMin = Math.Max(1, v.CentreY - down);
+            yMax = v.CentreY + up;
+        }
+
+        private static bool InFacilityBand(Village v, int x, int y, int z)
+        {
+            FacilityBand(v, out int yMin, out int yMax);
+            int r = v.ClaimRadius;
+            return x >= v.CentreX - r && x <= v.CentreX + r
+                && z >= v.CentreZ - r && z <= v.CentreZ + r
+                && y >= yMin && y <= yMax;
+        }
+
         public int ScanFacilities(Village v)
         {
             if (v == null) return 0;
@@ -153,7 +180,7 @@ namespace FoundriesFrontiers
             var owners = new Dictionary<string, long>();
             foreach (VillageFacility old in v.Facilities)
             {
-                if (old.OwnerEntityId != 0) owners[old.X + "," + old.Y + "," + old.Z] = old.OwnerEntityId;
+                if (old != null && old.OwnerEntityId != 0) owners[old.X + "," + old.Y + "," + old.Z] = old.OwnerEntityId;
             }
 
             // Keep everything the scan cannot see.
@@ -164,20 +191,26 @@ namespace FoundriesFrontiers
             // unloaded corner, and a tier 5 claim is far bigger than the loaded region.
             // The result was a town where most of the population was permanently homeless
             // because a rescan quietly forgot where their beds were.
+            //
+            // Only inside the facility band, though. A demotion shrinks the claim in one
+            // step, from 96 to 74 at the top, and anything in the surrendered ring used to
+            // be kept forever whenever its chunk happened to be unloaded, registered as a
+            // POI that no later scan's box could reach to clean up.
             var kept = new List<VillageFacility>();
             foreach (VillageFacility old in v.Facilities)
             {
-                if (IsChunkLoaded(old.X, old.Y, old.Z)) pois?.RemovePOI(old);
-                else kept.Add(old);
+                if (old == null) continue;
+                if (!IsChunkLoaded(old.X, old.Y, old.Z) && InFacilityBand(v, old.X, old.Y, old.Z)) kept.Add(old);
+                else pois?.RemovePOI(old);
             }
 
             v.Facilities.Clear();
             v.Facilities.AddRange(kept);
 
+            FacilityBand(v, out int yMin, out int yMax);
             int r = v.ClaimRadius;
-            var cfg = FFConfig.Current.Village;
-            var min = new BlockPos(v.CentreX - r, Math.Max(1, v.CentreY - cfg.FacilityScanDown), v.CentreZ - r, 0);
-            var max = new BlockPos(v.CentreX + r, v.CentreY + cfg.FacilityScanUp, v.CentreZ + r, 0);
+            var min = new BlockPos(v.CentreX - r, yMin, v.CentreZ - r, 0);
+            var max = new BlockPos(v.CentreX + r, yMax, v.CentreZ + r, 0);
 
             sapi.World.BlockAccessor.WalkBlocks(min, max, (block, x, y, z) =>
             {
@@ -319,6 +352,7 @@ namespace FoundriesFrontiers
 
             Village home = VillageAt(pos);
             if (home == null || FacilityAt(home, pos) != null) return;
+            if (!InFacilityBand(home, pos.X, pos.Y, pos.Z)) return;
 
             var facility = new VillageFacility
             {
