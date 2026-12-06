@@ -42,6 +42,36 @@ namespace FoundriesFrontiers
         private WorldCatalogue Catalogue
             => catalogue ??= entity.Api.ModLoader.GetModSystem<WorldCatalogue>();
 
+        protected override void OnStart()
+        {
+            base.OnStart();
+
+            // The field's higher-tier water, if the village has earned it. Here rather
+            // than on the day clock because the daily pass stops looking at a field once
+            // its first wells are in, and because a farmer standing in the field is the
+            // one moment its chunk is certain to be loaded.
+            TryUpgradeWater();
+        }
+
+        private void TryUpgradeWater()
+        {
+            Village village = Home;
+            if (village == null || Plot == null) return;
+            if (Registry.UpgradeDue(village, Plot)) Registry.UpgradeIrrigation(village, Plot);
+        }
+
+        /// <summary>
+        /// A square the upgrade is waiting to turn to water. Not tilled and not sown,
+        /// or the field would never have it bare long enough to dig: the farmer reaps it,
+        /// re-sows it a moment later, and the channel waits a whole season more.
+        /// </summary>
+        private bool ReservedForWater(BlockPos pos)
+        {
+            Village village = Home;
+            if (village == null || Plot == null) return false;
+            return Registry.IsReservedForWater(village, Plot, pos.X, pos.Z);
+        }
+
         protected override bool IsTarget(Block block, BlockPos pos)
         {
             if (block == null || block.Id == 0) return false;
@@ -88,7 +118,11 @@ namespace FoundriesFrontiers
             // A field that is reaped and never sown is a field that empties. The next pass
             // over the plot will find bare farmland and put something in it.
             Block now = entity.World.BlockAccessor.GetBlock(pos);
-            return now == null || now.Id == 0 || !WorldCatalogue.IsRipeCrop(entity.World, now, pos);
+            bool reaped = now == null || now.Id == 0 || !WorldCatalogue.IsRipeCrop(entity.World, now, pos);
+
+            if (reaped && ReservedForWater(pos)) TryUpgradeWater();
+
+            return reaped;
         }
 
         // --- dead crops --------------------------------------------------------------
@@ -130,6 +164,10 @@ namespace FoundriesFrontiers
 
             ItemStack[] drops = block.GetDrops(entity.World, pos, null) ?? Array.Empty<ItemStack>();
 
+            // Which crop this was, and whether the weather is what killed it, read before
+            // the block entity holding both goes away.
+            string died = DeadSeedCode(pos, drops, out bool weather);
+
             // Clear before banking, the same order BreakAndCarry uses. Setting a block in
             // an unloaded chunk is a silent no-op, and doing it the other way round would
             // pay the village for a dead crop still standing, which the farmer would come
@@ -139,6 +177,17 @@ namespace FoundriesFrontiers
 
             Block now = ba.GetBlock(pos);
             if (now != null && now.Id != 0 && IsDeadCrop(now)) return false;
+
+            // Written down after the clear succeeded, not before. The field now knows
+            // this crop dies here and will choose something hardier for this square.
+            //
+            // **Only for the weather.** The engine turns a crop an animal ate into a dead
+            // crop too (ConsumeOnePortion, death reason Eaten), and one rabbit banning a
+            // crop from a field for a year is not the climate saying anything.
+            Village village = Home;
+            if (weather && village != null && Plot != null) Registry.RecordCropDeath(village, Plot, died);
+
+            if (ReservedForWater(pos)) TryUpgradeWater();
 
             foreach (ItemStack drop in drops)
             {
@@ -157,6 +206,44 @@ namespace FoundriesFrontiers
             }
 
             return true;
+        }
+
+        /// <summary>
+        /// The seed code of the crop a dead crop block used to be.
+        ///
+        /// The block entity holds the crop itself, so that is asked first. Failing that,
+        /// whatever seed the drops carry. Failing that, the field's own crop, which is
+        /// what was sown there in every case but a field that changed crop while this
+        /// square stood dead.
+        /// </summary>
+        private string DeadSeedCode(BlockPos pos, ItemStack[] drops, out bool weather)
+        {
+            weather = false;
+
+            BlockEntityDeadCrop dead = entity.World.BlockAccessor.GetBlockEntity(pos) as BlockEntityDeadCrop;
+            if (dead != null)
+            {
+                weather = dead.deathReason == EnumCropStressType.TooCold
+                    || dead.deathReason == EnumCropStressType.TooHot;
+            }
+
+            if (dead != null
+                && dead.Inventory != null && dead.Inventory.Count > 0 && !dead.Inventory[0].Empty)
+            {
+                Block was = dead.Inventory[0].Itemstack?.Block;
+                if (was?.Code != null && was.FirstCodePart() == "crop")
+                {
+                    string code = "seeds-" + was.FirstCodePart(1);
+                    if (Catalogue?.CropFor(code) != null) return code;
+                }
+            }
+
+            foreach (ItemStack drop in drops)
+            {
+                if (drop?.Item is ItemPlantableSeed && drop.Item.Code?.Path != null) return drop.Item.Code.Path;
+            }
+
+            return Plot?.CropCode;
         }
 
         // --- relaying ----------------------------------------------------------------
@@ -255,6 +342,8 @@ namespace FoundriesFrontiers
             // up. Four of them per field, forever.
             if (above != null && above.IsLiquid()) return false;
 
+            if (ReservedForWater(pos)) return false;
+
             return above == null || above.Id == 0 || above.IsReplacableBy(block);
         }
 
@@ -304,6 +393,8 @@ namespace FoundriesFrontiers
             if (entity.World.BlockAccessor.GetBlockEntity(pos) is not BlockEntityFarmland farm) return false;
             if (!farm.CanPlant()) return false;
 
+            if (ReservedForWater(pos)) return false;
+
             return PeekSeedForField(village, farm) != null;
         }
 
@@ -329,6 +420,15 @@ namespace FoundriesFrontiers
             if (plot == null) return null;
 
             string chosen = plot.CropCode;
+
+            // **A field that has just lost a crop chooses the way the founding kit does.**
+            //
+            // The ordinary rules below only ask whether a crop survives here at all, and
+            // the crop that died had already passed that test, which is how a farmer
+            // clears a frozen field and sows the same thing straight back. So for as long
+            // as the field remembers the death it sows the hardiest crop it holds, read
+            // at the field itself, and the one that died only if nothing else is left.
+            if (Registry.FieldHasRecentDeath(plot)) return Registry.HardiestSeedFor(village, plot);
 
             if (chosen != null
                 && Registry.SeedCount(village, chosen) > 0
@@ -446,6 +546,7 @@ namespace FoundriesFrontiers
             foreach (var kv in village.SeedStock)
             {
                 if (kv.Value <= fallbackCount) continue;
+                if (Catalogue?.CropFor(kv.Key) == null) continue;
                 if (!Registry.SeedSurvivesHere(village, kv.Key)) continue;
 
                 fallback = kv.Key;
