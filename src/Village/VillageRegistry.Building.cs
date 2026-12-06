@@ -921,6 +921,14 @@ namespace FoundriesFrontiers
                 if (!usable) continue;
                 if (maxY - minY > cfg.FlatnessTolerance) continue;
 
+                // Inside the claim vertically as well. The search only ever bounded x and
+                // z, so a house on a steep hillside could stand above or below the claim
+                // box while every other system, the facility scan among them, believed it
+                // was inside.
+                int height = Math.Max(1, plan.SizeY);
+                if (!village.Contains(new BlockPos(x, minY, z, 0))) continue;
+                if (!village.Contains(new BlockPos(x + w - 1, minY + height - 1, z + d - 1, 0))) continue;
+
                 // Near the centre and flat. A village grows outward from its square, so
                 // wanting to be close to it is most of what makes a settlement read as one
                 // place rather than scattered huts.
@@ -932,7 +940,7 @@ namespace FoundriesFrontiers
                 // and the score keeps it to a handful of footprints a day.
                 if (score <= bestScore) continue;
 
-                if (!FootprintIsFree(x, minY, z, w, d, Math.Max(1, plan.SizeY), cfg.FlatnessTolerance)) continue;
+                if (!FootprintIsFree(x, minY, z, w, d, height, cfg.FlatnessTolerance)) continue;
 
                 {
                     bestScore = score;
