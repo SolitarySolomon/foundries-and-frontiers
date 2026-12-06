@@ -198,7 +198,12 @@ namespace FoundriesFrontiers
                     probe.Set(x, y, z);
                     Block b = ba.GetBlock(probe);
                     if (b?.Code == null) continue;
-                    if (b.FirstCodePart() != "log") continue;
+
+                    // Grown trunks only. FirstCodePart() == "log" also took log-placed,
+                    // so a village founded beside a player's birch cabin decided its whole
+                    // architecture was birch. Bamboo has no wood variant and falls out at
+                    // the variant lookup below.
+                    if (!IsGrownTrunk(b)) continue;
                     if (b.Variant == null) continue;
                     if (!b.Variant.TryGetValue(WoodGroup, out string wood) || wood == null) continue;
 
