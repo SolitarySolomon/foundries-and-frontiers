@@ -104,10 +104,10 @@ namespace FoundriesFrontiers
 
             if (!force && Overlapping(village, minX, minZ, maxX, maxZ) != null) return null;
 
-            // The height map returns zero for a chunk that is not loaded, which is not
-            // the same as ground at bedrock. A plot that records a floor of zero is a
-            // terrace whose digger will happily excavate the entire column, so refuse to
-            // create one rather than persist a number that means "do not know".
+            // GroundAt answers -1 where it cannot see the ground, an unloaded chunk above
+            // all. A plot that records a floor it never saw is a terrace whose digger will
+            // happily excavate the entire column, so refuse to create one rather than
+            // persist a number that means "do not know".
             int ground = GroundAt(centre.X, centre.Z);
             if (ground <= 1)
             {
@@ -574,61 +574,34 @@ namespace FoundriesFrontiers
         }
 
         /// <summary>
-        /// The topmost solid ground block in this column. **Not** the free space above it:
-        /// every call site here reads it as the ground itself and has done since Phase B.
+        /// The ground block in this column, or -1 when the world cannot be seen there.
+        /// **Not** the free space above it: every call site reads it as the ground itself.
+        /// The ground block's own Y, as <see cref="Ground"/> documents.
         ///
-        /// **The worldgen height map is a hint, not an answer.** The engine's own
-        /// documentation is explicit that GetTerrainMapheightAt reports the surface "as it
-        /// was during world generation" and "is not updated after placing/removing
-        /// blocks", so on ground a digger has already cut it still describes the hillside
-        /// that used to be there. Siting read it straight, so a building queued on a
-        /// terrace was placed at the old surface and left hanging in the air over the cut.
+        /// This used to be its own walk down from the worldgen height map, a second answer
+        /// to the question <see cref="Ground"/> exists to answer once. It differed in three
+        /// ways and all three were wrong: it never climbed, so on built-up ground it
+        /// answered with the buried surface; its walk ran unbounded to y=1; and when it
+        /// found nothing it **fell back to the height map**. Finding nothing is exactly
+        /// what an unloaded chunk looks like, because every read there answers air, so an
+        /// unloaded lake came back as its dry lakebed and siting could put a house in the
+        /// middle of the water. It now asks <see cref="Ground.SurfaceAt"/>, which answers
+        /// -1 for "cannot see", and every caller already refuses anything at or below 1.
         ///
-        /// So the hint is where the search starts and the world is what answers it: walk
-        /// down from the worldgen surface to the first block that is really ground. On a
-        /// column nothing has touched the very first test passes and this returns the hint
-        /// unchanged, which is what makes the change a no-op everywhere it was already
-        /// right. On a column a digger has cut it returns where the ground actually is.
-        ///
-        /// **The value is the ground block's own Y, not the space above it.** The engine's
-        /// two accessors differ by exactly one here and picking the wrong one moves every
-        /// plot and every building up a block: `GetTerrainMapheightAt` hands back the
-        /// height map raw, while `GetTerrainGenSurfacePosY` returns the same number plus
-        /// one to get somewhere to stand. Checked by decompiling both, after a review
-        /// caught this returning the standable position and quietly shifting the world.
-        ///
-        /// Starting at the hint rather than above it is deliberate: trees, snow and
-        /// anything a village has built all stand above the worldgen surface, and a
-        /// downward search from overhead would happily call the top of a spruce "ground".
+        /// The signature is unchanged on purpose: the building sites call it too.
         /// </summary>
         private int GroundAt(int x, int z)
         {
-            IBlockAccessor ba = sapi.World.BlockAccessor;
-
-            int hint = ba.GetTerrainMapheightAt(new BlockPos(x, 0, z, 0));
-            if (hint <= 0) return 0;
-
-            var pos = new BlockPos(x, Math.Min(hint, ba.MapSizeY - 2), z, 0);
-            for (int y = pos.Y; y > 0; y--)
-            {
-                pos.Y = y;
-                if (IsStandableGround(ba.GetBlock(pos))) return y;
-            }
-
-            // Nothing found. In an unloaded chunk every read comes back as air, so this is
-            // "cannot see the ground from here" rather than "there is no ground", and
-            // answering 0 would quietly shrink a claim that straddles the loaded edge.
-            // Fall back to the height map, which is exactly what this used to return.
-            return hint;
+            return Ground.SurfaceAt(sapi.World.BlockAccessor, new BlockPos(x, 0, z, 0), x, z, GroundSlack);
         }
 
         /// <summary>
-        /// Whether a block counts as the ground rather than what is lying on top of it.
-        ///
-        /// Tall grass, flowers, snow layers and saplings are cover: a house on a meadow
-        /// should stand on the soil, not a block above it on the grass.
+        /// How far from the worldgen surface a column's real ground may have moved and
+        /// still be found. The old walk was unbounded and ran to bedrock, about 25 times
+        /// per candidate over 60 candidates. A terrace or a pit cut deeper than this reads
+        /// as "do not know", which refuses the site rather than guessing.
         /// </summary>
-        private static bool IsStandableGround(Block b) => Ground.IsStandable(b);
+        private const int GroundSlack = 32;
 
         // --- outlines ---------------------------------------------------------------
 
@@ -656,13 +629,13 @@ namespace FoundriesFrontiers
 
                 for (int x = plot.MinX; x <= plot.MaxX; x++)
                 {
-                    AddPlotOutlineBlock(blocks, colours, x, plot.MinZ, colour);
-                    AddPlotOutlineBlock(blocks, colours, x, plot.MaxZ, colour);
+                    AddPlotOutlineBlock(blocks, colours, x, plot.MinZ, plot.Y, colour);
+                    AddPlotOutlineBlock(blocks, colours, x, plot.MaxZ, plot.Y, colour);
                 }
                 for (int z = plot.MinZ + 1; z < plot.MaxZ; z++)
                 {
-                    AddPlotOutlineBlock(blocks, colours, plot.MinX, z, colour);
-                    AddPlotOutlineBlock(blocks, colours, plot.MaxX, z, colour);
+                    AddPlotOutlineBlock(blocks, colours, plot.MinX, z, plot.Y, colour);
+                    AddPlotOutlineBlock(blocks, colours, plot.MaxX, z, plot.Y, colour);
                 }
             }
 
@@ -706,9 +679,12 @@ namespace FoundriesFrontiers
             }
         }
 
-        private void AddPlotOutlineBlock(List<BlockPos> into, List<int> colours, int x, int z, int colour)
+        private void AddPlotOutlineBlock(List<BlockPos> into, List<int> colours, int x, int z, int plotY, int colour)
         {
+            // Cosmetic, so a column that cannot be read is drawn at the plot's recorded
+            // floor rather than at -1, which is where "do not know" would put it.
             int y = GroundAt(x, z);
+            if (y <= 1) y = plotY;
             into.Add(new BlockPos(x, y, z, 0));
             colours.Add(colour);
         }

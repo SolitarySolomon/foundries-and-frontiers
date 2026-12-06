@@ -137,6 +137,47 @@ namespace FoundriesFrontiers
         }
 
         /// <summary>
+        /// The ground block in this column, read from the world, or -1 when the world
+        /// cannot be seen there.
+        ///
+        /// <see cref="InColumn"/> with the hint and the loaded test done for the caller,
+        /// because both have been got wrong separately. The worldgen height map lives on
+        /// the map chunk and the blocks live in the block chunks, which are two separate
+        /// lookups, so a nonzero hint is not proof that the blocks are there to read. In
+        /// an unloaded chunk every read answers air, and a
+        /// search that then fell back to the hint reported a lakebed as dry, flat ground
+        /// and sited a house in the middle of a pond. So: no map chunk is -1, no block
+        /// chunk at the hint is -1, and an answer whose own chunk or the one above it is
+        /// missing is -1, since every caller goes on to read the block standing on it.
+        ///
+        /// Decompiled, 1.22.7: <c>GetTerrainMapheightAt</c> returns 0 when the map chunk
+        /// is null and the raw <c>WorldGenTerrainHeightMap</c> entry otherwise;
+        /// <c>GetChunkAtBlockPos</c> is a plain lookup that never loads anything.
+        /// </summary>
+        public static int SurfaceAt(IBlockAccessor ba, BlockPos probe, int x, int z, int slack)
+        {
+            if (ba == null || probe == null) return -1;
+
+            int ceiling = ba.MapSizeY - 2;
+            if (ceiling < 1) return -1;
+
+            probe.Set(x, 0, z);
+            int hint = ba.GetTerrainMapheightAt(probe);
+            if (hint <= 0) return -1;
+
+            int start = GameMath.Clamp(hint, 1, ceiling);
+            if (ba.GetChunkAtBlockPos(x, start, z) == null) return -1;
+
+            int y = InColumn(ba, probe, x, z, start, slack);
+            if (y < 1) return -1;
+
+            if (ba.GetChunkAtBlockPos(x, y, z) == null) return -1;
+            if (ba.GetChunkAtBlockPos(x, Math.Min(y + 1, ceiling), z) == null) return -1;
+
+            return y;
+        }
+
+        /// <summary>
         /// How far above the ground to look for room for a person before giving up.
         /// </summary>
         private const int HeadroomSearch = 12;
