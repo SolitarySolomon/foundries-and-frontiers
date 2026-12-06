@@ -319,6 +319,7 @@ namespace FoundriesFrontiers
             HidePlotsEverywhere(v.Id);
             byId.Remove(v.Id);
             loadedMembers.Remove(v.Id);
+            seenToday.Remove(v.Id);
         }
 
         /// <summary>
@@ -574,6 +575,7 @@ namespace FoundriesFrontiers
 
             villager.VillageId = village.Id;
             if (!village.MemberIds.Contains(villager.EntityId)) village.MemberIds.Add(villager.EntityId);
+            village.MemberMissedDays.Remove(villager.EntityId);
             TrackLoaded(villager, village.Id);
             villager.RefreshNameTag();
             return true;
@@ -627,6 +629,7 @@ namespace FoundriesFrontiers
             }
 
             if (!village.MemberIds.Contains(villager.EntityId)) village.MemberIds.Add(villager.EntityId);
+            village.MemberMissedDays.Remove(villager.EntityId);
             TrackLoaded(villager, id);
         }
 
@@ -642,7 +645,14 @@ namespace FoundriesFrontiers
             // A chunk unloading is not leaving the village, so the roster keeps them.
             // Anything else means this villager is not coming back and the roster would
             // otherwise fill up with people who no longer exist.
-            EnumDespawnReason why = reason?.Reason ?? EnumDespawnReason.Death;
+            //
+            // No reason at all is "we do not know", not a death. It used to be filed as
+            // one, which took them off the roster and counted a death that may not have
+            // happened. Kept on now, and the daily roster check takes them off if they
+            // really are gone.
+            if (reason == null) return;
+
+            EnumDespawnReason why = reason.Reason;
             bool stillOnRoster =
                 why == EnumDespawnReason.Unload ||
                 why == EnumDespawnReason.OutOfRange ||
@@ -650,9 +660,85 @@ namespace FoundriesFrontiers
 
             if (!stillOnRoster)
             {
-                Get(id)?.MemberIds.Remove(villager.EntityId);
+                Village v = Get(id);
+                v?.MemberIds.Remove(villager.EntityId);
+                v?.MemberMissedDays.Remove(villager.EntityId);
                 if (why == EnumDespawnReason.Death) DevStats.Bump(DevStats.VillagersDied);
             }
+        }
+
+        /// <summary>
+        /// Members seen loaded since the last observed day closed, per village. In memory
+        /// only: it describes the current day, and a restart is a fresh look.
+        /// </summary>
+        private readonly Dictionary<long, HashSet<long>> seenToday = new Dictionary<long, HashSet<long>>();
+
+        private void NoteMembersSeen(Village v)
+        {
+            if (!seenToday.TryGetValue(v.Id, out HashSet<long> seen))
+            {
+                seen = new HashSet<long>();
+                seenToday[v.Id] = seen;
+            }
+            foreach (FFVillager villager in LoadedMembers(v.Id)) seen.Add(villager.EntityId);
+        }
+
+        /// <summary>
+        /// **The roster is reconciled against who has actually been seen.**
+        ///
+        /// MemberIds only ever shrank on a despawn with a reason other than unloading, so
+        /// anything else that removed a villager (a crash before save, an admin's kill, an
+        /// entity lost with its chunk, a death while the server was down) left the id on
+        /// the roster for good. Two places read the roster as "alive": a ghost kept its
+        /// bed, so the village read as housed when it was not, and kept its worker slot
+        /// on a plot, so two or three ghosts made a plot permanently full and the village
+        /// sited replacements staffed by nobody.
+        ///
+        /// Run only when an observed day closes, and only counts that day against
+        /// members who were not loaded at any point in it. A village nobody watches never
+        /// loses anyone this way. A member dropped by mistake is put back the moment they
+        /// load, by OnEntityAppeared.
+        /// </summary>
+        private void ReconcileRoster(Village v)
+        {
+            int limit = Math.Max(1, FFConfig.Current.Village.MemberMissingObservedDays);
+
+            NoteMembersSeen(v);
+            seenToday.TryGetValue(v.Id, out HashSet<long> seen);
+
+            var lost = new List<long>();
+            foreach (long id in v.MemberIds)
+            {
+                if (seen != null && seen.Contains(id))
+                {
+                    v.MemberMissedDays.Remove(id);
+                    continue;
+                }
+
+                v.MemberMissedDays.TryGetValue(id, out int missed);
+                missed++;
+                if (missed >= limit) lost.Add(id);
+                else v.MemberMissedDays[id] = missed;
+            }
+
+            foreach (long id in lost)
+            {
+                v.MemberIds.Remove(id);
+                v.MemberMissedDays.Remove(id);
+                sapi.Logger.Notification(
+                    "[F&F] {0} let villager #{1} go from its roster: not seen once in {2} watched day(s).",
+                    v.Name, id, limit);
+            }
+
+            // Anything left in the missed table for somebody no longer on the roster is litter.
+            if (v.MemberMissedDays.Count > v.MemberIds.Count)
+            {
+                var stale = new List<long>();
+                foreach (long id in v.MemberMissedDays.Keys) if (!v.MemberIds.Contains(id)) stale.Add(id);
+                foreach (long id in stale) v.MemberMissedDays.Remove(id);
+            }
+
+            seen?.Clear();
         }
 
         // --- tier --------------------------------------------------------------------
@@ -843,6 +929,7 @@ namespace FoundriesFrontiers
             {
                 bool observed = IsLoaded(v);
                 v.Ledger.NoteObservation(observed);
+                if (observed) NoteMembersSeen(v);
 
                 // A day counts as measured only if the village was running for enough of
                 // it. Below the threshold the day is left out of the history entirely and
@@ -870,6 +957,11 @@ namespace FoundriesFrontiers
                     // would have cleared the gate faster than the one being played beside.
                     // Fast-forward (F1) decides what unwatched time is worth, not this.
                     if (dayObserved) v.DaysAtCurrentTier++;
+
+                    // Who was seen is a question about the day that just closed, so it is
+                    // settled on the first turn and forgotten either way.
+                    if (dayObserved) ReconcileRoster(v);
+                    else if (caughtUp == 0 && seenToday.TryGetValue(v.Id, out HashSet<long> seen)) seen.Clear();
                     v.LastSimulatedDay += 1;
                     caughtUp++;
 
@@ -1767,6 +1859,7 @@ namespace FoundriesFrontiers
                 {
                     if (v == null || v.Id <= 0) continue;
                     v.MemberIds ??= new List<long>();
+                    v.MemberMissedDays ??= new Dictionary<long, int>();
                     v.Ledger ??= new VillageLedger();
                     v.Ledger.Grow();
                     v.Standing ??= new Dictionary<string, float>();

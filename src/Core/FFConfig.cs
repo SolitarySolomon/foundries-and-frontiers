@@ -266,6 +266,18 @@ namespace FoundriesFrontiers
 
             /// <summary>Wood the village spends rebuilding its storehouse.</summary>
             [JsonProperty] public float StorehouseRepairWood = 16f;
+
+            /// <summary>
+            /// Observed days in a row a member may go without being loaded once before the
+            /// roster lets them go. Only days the village itself was watched count, so a
+            /// village nobody visits never loses anyone this way. A member who turns up
+            /// again afterwards is put straight back on.
+            ///
+            /// A judgement, not a measurement: long enough that somebody who wandered past
+            /// the loaded edge for an afternoon keeps their bed, short enough that a
+            /// villager lost to a crash does not hold a bed and a plot slot for good.
+            /// </summary>
+            [JsonProperty] public int MemberMissingObservedDays = 3;
         }
 
         public class ScheduleConfig

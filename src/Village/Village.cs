@@ -177,6 +177,14 @@ namespace FoundriesFrontiers
         [JsonProperty] public List<long> MemberIds = new List<long>();
 
         /// <summary>
+        /// For each member, how many observed days in a row have closed without them being
+        /// loaded once. Past the configured limit they come off the roster, because an id
+        /// that never appears while the village itself is being watched is somebody lost
+        /// with a chunk, a crash or an admin's kill, not somebody round the corner.
+        /// </summary>
+        [JsonProperty] public Dictionary<long, int> MemberMissedDays = new Dictionary<long, int>();
+
+        /// <summary>
         /// Whether the centre cairn is currently in the world. A broken cairn does not
         /// destroy the village, it just leaves it unmarked until someone puts one back.
         /// </summary>
