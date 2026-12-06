@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using Vintagestory.API.Common;
 using Vintagestory.API.MathTools;
+using Vintagestory.GameContent;
 
 namespace FoundriesFrontiers
 {
@@ -702,21 +703,26 @@ namespace FoundriesFrontiers
         }
 
         /// <summary>
-        /// Puts in a finished building's decor and block entities, then reads back how
-        /// many of the block entities are really there. Returns null when all of them are,
-        /// or what went wrong, in words, for the site's holdup and the log.
+        /// Puts in a finished building's decor and block entities, then checks every
+        /// fitting has a block entity to sit in. Returns null when all of them do, or what
+        /// went wrong, in words, for the site's holdup and the log.
         ///
-        /// The engine's own placement carries on past every block entity it cannot place
-        /// without throwing, so a clean return from it says nothing about what landed.
+        /// **What that check cannot see**, decompiled rather than assumed: on this accessor
+        /// the block entity already exists before the engine imports anything into it,
+        /// because placing the block spawned it, and when the import is refused (a class
+        /// or block-type mismatch) the engine logs "Could not import block entity data"
+        /// and moves on. So a chest that went in empty of its configured data still counts
+        /// as present here. The engine's own warning in the server log is the only record
+        /// of that, and it is worth searching for when a finished house looks wrong.
         ///
-        /// Two things a blueprint can carry are deliberately not placed. **Entities** are
-        /// dropped from the copy before placing: a schematic exported with a dropped item,
-        /// an armour stand or an animal in the selection would otherwise mint a fresh one
-        /// with every house. And **container contents** are emptied after placing, for the
-        /// same reason: a chest exported with something in it would fill itself for free in
-        /// every copy. Only containers that expose an inventory through the engine's
-        /// container interface are emptied; anything else that stores items its own way is
-        /// not, and a blueprint should still be exported with its furniture empty.
+        /// Things a blueprint can carry that are deliberately not handed out. **Entities**
+        /// are dropped from the copy before placing: a schematic exported with a dropped
+        /// item, an armour stand or an animal in the selection would otherwise mint a fresh
+        /// one with every house. **Inventories** are emptied after placing, for containers
+        /// and tool racks (the rack keeps its own inventory outside the container
+        /// interface). **Item piles** are removed outright, since a pile is nothing but its
+        /// items. A block entity that stores items some other way is not covered, and a
+        /// blueprint should still be exported with its furniture empty.
         /// </summary>
         private string PlaceFittings(Village village, VillageBuildSite site, BuildingPlan plan)
         {
@@ -751,7 +757,7 @@ namespace FoundriesFrontiers
                 return "placing its fittings threw: " + e.Message;
             }
 
-            int expected = 0, missing = 0;
+            int expected = 0, missing = 0, piles = 0;
             var pos = new BlockPos(0, 0, 0, 0);
             BlockPos origin = site.Origin;
 
@@ -768,23 +774,41 @@ namespace FoundriesFrontiers
                 BlockEntity be = ba.GetBlockEntity(pos);
                 if (be == null) { missing++; continue; }
 
-                if (be is IBlockEntityContainer box && box.Inventory != null)
+                // A pile of items is nothing but the items, so there is no emptying it:
+                // the pile goes. Otherwise a blueprint with a firewood stack or an ingot
+                // pile in it hands out that stack with every house, unpriced.
+                if (be is BlockEntityItemPile)
                 {
-                    bool changed = false;
-                    foreach (ItemSlot slot in box.Inventory)
-                    {
-                        if (slot?.Itemstack == null) continue;
-                        slot.Itemstack = null;
-                        slot.MarkDirty();
-                        changed = true;
-                    }
-                    if (changed) be.MarkDirty(true);
+                    ba.SetBlock(0, pos);
+                    piles++;
+                    continue;
                 }
+
+                IInventory inv = (be as IBlockEntityContainer)?.Inventory
+                              ?? (be as BlockEntityToolrack)?.inventory;
+                if (inv == null) continue;
+
+                bool changed = false;
+                foreach (ItemSlot slot in inv)
+                {
+                    if (slot?.Itemstack == null) continue;
+                    slot.Itemstack = null;
+                    slot.MarkDirty();
+                    changed = true;
+                }
+                if (changed) be.MarkDirty(true);
+            }
+
+            if (piles > 0)
+            {
+                sapi.Logger.Warning(
+                    "[F&F] The {0} blueprint has {1} item pile(s) in it. They were removed from the copy at {2}; "
+                    + "re-export it without them.", plan.Code, piles, origin);
             }
 
             return missing == 0
                 ? null
-                : missing + " of its " + expected + " fittings did not go in";
+                : missing + " of its " + expected + " fittings have no block to sit in";
         }
 
         /// <summary>
@@ -798,6 +822,16 @@ namespace FoundriesFrontiers
         public void Abandon(Village village, VillageBuildSite site, string why)
         {
             if (village == null || site == null) return;
+
+            // Only an open site can be given up. A finished house turned Abandoned dropped
+            // out of CountBuilt, so the village ranked it as never built and wanted another.
+            if (!site.IsOpen)
+            {
+                sapi.Logger.Notification(
+                    "[F&F] {0} was asked to give up on {1}, which is already {2}. Nothing changed.",
+                    village.Name, site.PlanCode, site.State.ToString().ToLowerInvariant());
+                return;
+            }
 
             if (site.Paid)
             {
