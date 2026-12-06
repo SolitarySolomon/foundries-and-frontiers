@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using Newtonsoft.Json;
+using Newtonsoft.Json.Linq;
 using Vintagestory.API.Common;
 using Vintagestory.API.MathTools;
 using Vintagestory.API.Server;
@@ -652,20 +653,69 @@ namespace FoundriesFrontiers
                 return found;
             }
 
+            // Parsed as a plain array first and then one entry at a time. Deserialising the
+            // whole array in one go meant a single misspelt enum ("Houseing") threw for
+            // all of it, and one typo in one entry disabled every building in the game
+            // behind a single warning line.
+            JArray entries;
             try
             {
-                var loaded = JsonConvert.DeserializeObject<BuildingManifest[]>(asset.ToText());
-                if (loaded == null) return found;
-
-                foreach (BuildingManifest m in loaded)
+                // Comments ignored explicitly: with no settings a comment before the opening
+                // bracket comes back as the root token instead of the array.
+                JToken root = JToken.Parse(asset.ToText(),
+                    new JsonLoadSettings { CommentHandling = CommentHandling.Ignore });
+                entries = root as JArray;
+                if (entries == null)
                 {
-                    if (string.IsNullOrWhiteSpace(m?.Code)) continue;
-                    found[m.Code] = m;
+                    complaints.Add("config/buildings.json should be a list [ ... ] of entries, and is not.");
+                    return found;
                 }
             }
             catch (Exception e)
             {
                 complaints.Add("config/buildings.json would not parse: " + e.Message);
+                return found;
+            }
+
+            for (int i = 0; i < entries.Count; i++)
+            {
+                JToken entry = entries[i];
+                if (entry == null || entry.Type == JTokenType.Null)
+                {
+                    complaints.Add("config/buildings.json entry " + (i + 1) + " is null and was skipped.");
+                    continue;
+                }
+
+                BuildingManifest m;
+                try
+                {
+                    m = entry.ToObject<BuildingManifest>();
+                }
+                catch (Exception e)
+                {
+                    complaints.Add("config/buildings.json entry " + (i + 1) + " would not read and was skipped: "
+                        + e.Message);
+                    continue;
+                }
+
+                if (m == null || string.IsNullOrWhiteSpace(m.Code))
+                {
+                    complaints.Add("config/buildings.json entry " + (i + 1) + " has no code and was skipped.");
+                    continue;
+                }
+
+                // Newtonsoft keeps a field initialiser for a missing key but not for an
+                // explicit null, so "cultures": null would otherwise reach BuiltBy as null.
+                if (m.Cultures == null) m.Cultures = Array.Empty<string>();
+
+                if (found.ContainsKey(m.Code))
+                {
+                    complaints.Add("config/buildings.json lists " + m.Code
+                        + " more than once. The first entry is used; remove the others.");
+                    continue;
+                }
+
+                found[m.Code] = m;
             }
 
             return found;
