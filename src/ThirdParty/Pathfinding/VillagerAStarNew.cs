@@ -47,6 +47,36 @@ public class VillagerAStarNew
 	// not a measurement: about a dozen blocks of detour is worth avoiding one person.
 	public const float CrowdPathPenalty = 12f;
 
+	// CHANGED FROM UPSTREAM: three limits on what a refused search costs. Upstream was
+	// bounded only by searchDepth, and a refusal is the worst case: every one of the
+	// 12,000 expansions generates eight neighbours, each with collision probes and block
+	// reads, synchronously on the server tick. The callers retry (the tether every four
+	// seconds, bedtime the same), so one villager with no route paid that over and over.
+	//
+	// 1. A search that has not got any closer to the goal in this many expansions gives
+	//    up. A* only stops improving its closest approach while it floods round an
+	//    obstacle, and a flood this size without one step of progress is a flood with no
+	//    way through. Chosen, not measured: big enough to go the long way round a walled
+	//    compound to a gate on the far side, well short of the full depth.
+	public const int StallLimit = 6000;
+
+	// 2. The same start and goal refused within this long are refused again at once.
+	//    Nothing a retry four seconds later could change is likely to have changed, and
+	//    a villager stuck in place asks from the same cell every time. Short enough that
+	//    a door opened or a wall finished is noticed on the next try or the one after.
+	public const long RefusalMemoryMs = 20000;
+
+	// 3. A goal or start in an unloaded chunk is refused without searching. Unloaded
+	//    chunks read as air through this accessor (decompiled: GetBlockId returns 0 with
+	//    no chunk), which can never be stood on, so no path can reach one anyway.
+
+	private readonly Dictionary<(int, int, int, int, int, int), long> recentRefusals = new Dictionary<(int, int, int, int, int, int), long>();
+
+	public const string StatRefusedCached = "path.search_refused_cached";
+	public const string StatUnloaded = "path.search_unloaded";
+	public const string StatStalled = "path.search_stalled";
+	public const string StatExhausted = "path.search_exhausted";
+
 	public const float stepHeight = 1.2f;
 
 	// Capped at 2 so villagers don't ragdoll off 3-5 block ledges. The traversable()
@@ -103,6 +133,25 @@ public class VillagerAStarNew
 	{
 		if (start == null || end == null) return null;
 
+		long nowMs = world?.ElapsedMilliseconds ?? 0;
+		var refusalKey = (start.X, start.Y, start.Z, end.X, end.Y, end.Z);
+		if (recentRefusals.TryGetValue(refusalKey, out long refusedUntil))
+		{
+			if (nowMs < refusedUntil)
+			{
+				DevStats.Bump(StatRefusedCached);
+				return null;
+			}
+			recentRefusals.Remove(refusalKey);
+		}
+
+		if (blockAccessor.GetChunkAtBlockPos(end) == null || blockAccessor.GetChunkAtBlockPos(start) == null)
+		{
+			DevStats.Bump(StatUnloaded);
+			Refuse(refusalKey, nowMs);
+			return null;
+		}
+
 		// Refresh nearby villager positions for soft crowd-avoidance. Bounded radius around start.
 		RefreshOccupiedCells(start, owner);
 
@@ -119,6 +168,10 @@ public class VillagerAStarNew
 		openSet.Add(startNode);
 		openLookup[start] = startNode;
 
+		float closestH = startNode.hCost;
+		int sinceCloser = 0;
+		bool stalled = false;
+
 		int iterations = 0;
 		while (iterations++ < searchDepth && openSet.Count > 0)
 		{
@@ -130,6 +183,18 @@ public class VillagerAStarNew
 			if (current.BlockPos.Equals(end))
 				return current.RetracePath();
 
+			// Half a block, so wobbling along a contour does not count as progress.
+			if (current.hCost < closestH - 0.5f)
+			{
+				closestH = current.hCost;
+				sinceCloser = 0;
+			}
+			else if (++sinceCloser > StallLimit)
+			{
+				stalled = true;
+				break;
+			}
+
 			foreach (Cardinal cardinal in Cardinal.ALL)
 			{
 				VillagerPathNode neighbour = new VillagerPathNode(current, cardinal);
@@ -137,6 +202,11 @@ public class VillagerAStarNew
 
 				float extraCost = 0f;
 				if (!traversable(neighbour, end, cardinal, ref extraCost)) continue;
+
+				// traversable() moves the node down a ledge or up a step, so it may now be
+				// a cell already expanded. Re-expanding it was wasted work in exactly the
+				// searches that already cost the most.
+				if (closedSet.Contains(neighbour)) continue;
 
 				neighbour.SetGCostFromParent(current, extraCost);
 				neighbour.Init(end, isDoor(blockAccessor.GetBlock(neighbour.BlockPos)));
@@ -157,7 +227,27 @@ public class VillagerAStarNew
 				}
 			}
 		}
+
+		DevStats.Bump(stalled ? StatStalled : StatExhausted);
+		Refuse(refusalKey, nowMs);
 		return null;
+	}
+
+	private void Refuse((int, int, int, int, int, int) key, long nowMs)
+	{
+		// Bounded: drop what has expired, and if a crowd of distinct refusals still fills
+		// it, start again rather than grow without limit.
+		if (recentRefusals.Count >= 512)
+		{
+			List<(int, int, int, int, int, int)> expired = new List<(int, int, int, int, int, int)>();
+			foreach (KeyValuePair<(int, int, int, int, int, int), long> kv in recentRefusals)
+			{
+				if (kv.Value <= nowMs) expired.Add(kv.Key);
+			}
+			foreach ((int, int, int, int, int, int) k in expired) recentRefusals.Remove(k);
+			if (recentRefusals.Count >= 512) recentRefusals.Clear();
+		}
+		recentRefusals[key] = nowMs + RefusalMemoryMs;
 	}
 
 	// Builds the occupiedCells set from nearby villagers AND players so traversable() can
