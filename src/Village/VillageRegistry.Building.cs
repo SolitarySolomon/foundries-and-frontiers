@@ -776,8 +776,9 @@ namespace FoundriesFrontiers
 
                 // A pile of items is nothing but the items, so there is no emptying it:
                 // the pile goes. Otherwise a blueprint with a firewood stack or an ingot
-                // pile in it hands out that stack with every house, unpriced.
-                if (be is BlockEntityItemPile)
+                // pile in it hands out that stack with every house, unpriced. Ground storage
+                // is the same thing, and emptied it would linger as an empty pile.
+                if (be is BlockEntityItemPile || be is BlockEntityGroundStorage)
                 {
                     ba.SetBlock(0, pos);
                     piles++;
@@ -1125,6 +1126,10 @@ namespace FoundriesFrontiers
         /// </summary>
         private static bool IsNaturalGround(Block b)
         {
+            // Snow blocks are the surface layer in the coldest climates. Snow is not terrain
+            // to Ground, and below the replaceable line, so without this a cold village
+            // could site nothing at all.
+            if (b != null && string.Equals(b.FirstCodePart(), "snowblock", StringComparison.OrdinalIgnoreCase)) return true;
             if (!Ground.IsTerrain(b)) return false;
             return NaturalGround.Contains(b.FirstCodePart());
         }
@@ -1133,7 +1138,11 @@ namespace FoundriesFrontiers
         {
             "soil", "bonysoil", "forestfloor", "gravel", "dirtygravel", "muddygravel", "sludgygravel",
             "sand", "sandwavy", "rock", "crackedrock", "ore", "rawclay", "peat", "regolith",
-            "ice", "lakeice", "glacierice", "packedglacierice"
+            "ice", "lakeice", "glacierice", "packedglacierice",
+            // Worldgen scatter with no replaceable value, so the engine defaults it to Stone
+            // and it reads as terrain: seashells on every beach, bones, termite mounds on
+            // the savanna, stalagmites, meteorites. Left off, a beach refused every site.
+            "seashell", "bonyremains", "termitemound", "stalagsection", "meteorite"
         };
 
         private bool OverlapsASite(Village village, int x, int z, int w, int d)
