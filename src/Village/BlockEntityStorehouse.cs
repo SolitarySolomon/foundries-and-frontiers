@@ -260,9 +260,15 @@ namespace FoundriesFrontiers
             }
 
             float delta = shown - shownValue[(int)pool];
-            shownValue[(int)pool] = shown;
 
+            // Too small to be anything but rounding between how a rebuild and this sum the
+            // same stacks. Left out of shownValue rather than written into it, so a real
+            // but tiny change, a meal with a fraction of a serving say, adds up with the
+            // next one instead of being marked as seen, never credited, and then deleted
+            // by the next rebuild.
             if (Math.Abs(delta) < 0.001f) return;
+
+            shownValue[(int)pool] = shown;
 
             if (delta > 0)
             {
