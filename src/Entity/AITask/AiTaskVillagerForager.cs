@@ -42,6 +42,25 @@ namespace FoundriesFrontiers
         public AiTaskVillagerForager(EntityAgent entity, JsonObject taskConfig, JsonObject aiConfig)
             : base(entity, taskConfig, aiConfig) { }
 
+        /// <summary>
+        /// Foragers, and stone workers who have nothing to cut with.
+        ///
+        /// A quarrier or miner with no pickaxe cannot work a face, and the workings will
+        /// not start without one. Rather than stand idle they pick stone and ore up off
+        /// the ground: loose stones for the stone pool and loose copper for the metal a
+        /// first pickaxe costs. A small trickle by design, because loose stone is sparse
+        /// and this job sits below every real one, so it stops the moment a pickaxe is in
+        /// hand and the quarry outranks it.
+        /// </summary>
+        protected override bool ServesTrade(EnumTrade trade)
+        {
+            if (trade == EnumTrade.Forager) return true;
+            return IsStoneWorkerWithoutPick(trade);
+        }
+
+        private bool IsStoneWorkerWithoutPick(EnumTrade trade)
+            => (trade == EnumTrade.Quarrier || trade == EnumTrade.Miner) && !HoldsTradeTool();
+
         protected override bool IsTarget(Block block, BlockPos pos)
         {
             if (block == null || block.Id == 0) return false;
@@ -49,17 +68,6 @@ namespace FoundriesFrontiers
             string path = block.Code?.Path;
             if (path == null) return false;
 
-            // Ripe berries. An unripe bush is left standing, which is the difference
-            // between foraging and stripping the countryside.
-            if (block is BlockBerryBush)
-            {
-                return path.EndsWith("-ripe") && EmptyBushFor(block) != null;
-            }
-
-            // Mushrooms, reeds and the small ground plants worth bending down for. Worth
-            // is not a judgement made here: the resource table already knows which
-            // mushrooms a village will eat, so asking it keeps the forager away from the
-            // deathcaps without a second list to maintain.
             // Stone lying loose on the ground. This is where a village's first stone
             // comes from, and until the quarry and the mine exist it is where nearly all
             // of it comes from. Boulders and rubble give five to seven each, which is
@@ -72,6 +80,25 @@ namespace FoundriesFrontiers
                       || path.StartsWith("looserubble")
                       || path.StartsWith("looseores");
 
+            // A stone worker standing in only gathers stone and ore. Berries and reeds
+            // are the forager's, and a quarrier picking mushrooms is not the bootstrap.
+            if (Villager != null && Villager.Trade != EnumTrade.Forager)
+            {
+                return loose && WorthTaking(block, pos);
+            }
+
+            // Ripe berries. An unripe bush is left standing, which is the difference
+            // between foraging and stripping the countryside.
+            if (block is BlockBerryBush)
+            {
+                return path.EndsWith("-ripe") && EmptyBushFor(block) != null;
+            }
+
+            // Mushrooms, reeds and the small ground plants worth bending down for. Worth
+            // is not a judgement made here: the resource table already knows which
+            // mushrooms a village will eat, so asking it keeps the forager away from the
+            // deathcaps without a second list to maintain.
+            //
             // No tall grass. It used to be listed, but its drop is gated on a knife and
             // GetDrops with no player returns nothing for it, so WorthTaking always said
             // no and the branch never fired.

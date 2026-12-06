@@ -50,6 +50,13 @@ namespace FoundriesFrontiers
         /// <summary>Which trade does this job. Anyone else is not asked.</summary>
         protected abstract EnumTrade Trade { get; }
 
+        /// <summary>
+        /// Whether a villager of this trade may run this job right now. Their own trade,
+        /// by default. The forager overrides it to take in workers whose own job cannot
+        /// run, so a quarrier with no pickaxe gathers loose stone instead of standing still.
+        /// </summary>
+        protected virtual bool ServesTrade(EnumTrade trade) => trade == Trade;
+
         /// <summary>Which kind of plot this job needs. The village sites one if it can.</summary>
         protected abstract EnumPlotKind PlotKind { get; }
 
@@ -203,7 +210,7 @@ namespace FoundriesFrontiers
 
         protected override bool ShouldRun()
         {
-            if (Villager == null || Villager.Trade != Trade) return false;
+            if (Villager == null || !ServesTrade(Villager.Trade)) return false;
             if (Villager.VillageId == 0) return false;
 
             // Somebody with fuller hands than this is already moving them.
@@ -250,7 +257,12 @@ namespace FoundriesFrontiers
         protected override void OnStart()
         {
             Village village = Home;
-            Plot = village == null ? null : Registry.PlotOf(village, entity.EntityId);
+            // Only a job that works a plot takes one. A plotless job used to pick up
+            // whatever plot the villager held for their own trade, which nothing noticed
+            // until a quarrier with a broken pickaxe started foraging: the forager then
+            // searched only the quarry pit, found nothing, struck four times, and
+            // retired the quarry for good as "worked out".
+            Plot = village == null || !NeedsPlot ? null : Registry.PlotOf(village, entity.EntityId);
 
             stepStartedAt = Now;
             failuresHere = 0;
@@ -815,6 +827,19 @@ namespace FoundriesFrontiers
         /// The lumberjack does not call this. Its swing goes through the axe itself,
         /// which damages the slot on the way past.
         /// </summary>
+
+        /// <summary>
+        /// Whether the villager holds the kind of tool their trade works with
+        /// (config/tools.json), and it is one that wears. A quarrier with a shovel does
+        /// not have a pickaxe, and asking only "does it wear" let one start the workings
+        /// and stand at a face it could never use, with no fallback.
+        /// </summary>
+        protected bool HoldsTradeTool()
+        {
+            if (!HoldsToolThatWears()) return false;
+            EnumTool? wants = Sapi?.ModLoader.GetModSystem<WorldCatalogue>()?.ToolFor(Villager.Trade)?.Tool;
+            return wants == null || entity.RightHandItemSlot.Itemstack.Collectible.Tool == wants;
+        }
 
         protected void WearTool(int amount = 1)
         {

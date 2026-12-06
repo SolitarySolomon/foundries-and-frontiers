@@ -127,7 +127,8 @@ namespace FoundriesFrontiers
                     // be swinging the cheapest thing that works, not a steel axe.
                     EnumTool kind = item.Tool.Value;
                     if (!basicToolByType.TryGetValue(kind, out Item had)
-                        || item.ToolTier < had.ToolTier)
+                        || item.ToolTier < had.ToolTier
+                        || (item.ToolTier == had.ToolTier && NamedFor(item, kind) && !NamedFor(had, kind)))
                     {
                         basicToolByType[kind] = item;
                     }
@@ -265,10 +266,25 @@ namespace FoundriesFrontiers
             foreach (Item item in list)
             {
                 if (item.ToolTier > maxTier) continue;
-                if (best == null || item.ToolTier > best.ToolTier) best = item;
+                if (best == null || item.ToolTier > best.ToolTier
+                    || (item.ToolTier == best.ToolTier && NamedFor(item, kind) && !NamedFor(best, kind)))
+                {
+                    best = item;
+                }
             }
             return best;
         }
+
+        /// <summary>
+        /// Whether an item is the plain tool of its kind rather than something else that
+        /// declares the same kind. The prospecting pick declares itself a Pickaxe at the
+        /// same tier as the copper pickaxe (both 2, read from the 1.22.7 itemtypes), and
+        /// whichever the item list happened to reach first used to win, so a village
+        /// could make prospecting picks for its quarriers. On a tie, the item whose code
+        /// names the kind ("pickaxe-copper" for Pickaxe) is preferred.
+        /// </summary>
+        private static bool NamedFor(Item item, EnumTool kind)
+            => item?.Code?.Path?.StartsWith(kind.ToString().ToLowerInvariant() + "-") == true;
 
         /// <summary>The best tool a village of this tier could make for this trade.</summary>
         public Item ToolFor(EnumTrade trade, int villageTier)

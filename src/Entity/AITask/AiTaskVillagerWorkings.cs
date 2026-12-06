@@ -154,9 +154,33 @@ namespace FoundriesFrontiers
 
         // --- deciding what to do next --------------------------------------------------
 
+        /// <summary>
+        /// **No pickaxe, no workings.** Not even the soft cut at the top of the pit.
+        ///
+        /// The face cannot produce without a tool that wears, so a worker without one
+        /// who started a pit would strip the topsoil by hand, reach the rock and then
+        /// stand in a hole they cannot use, leaving it in the player's landscape. So the
+        /// job does not start at all. The forager takes them instead, picking loose stone
+        /// and loose ore off the ground, which is the small trickle a village earns its
+        /// first pickaxe from. FetchTool sends them to the rack the moment one is made.
+        /// </summary>
+        protected override bool ShouldRun()
+        {
+            if (!HoldsTradeTool()) return false;
+            return base.ShouldRun();
+        }
+
         protected override BlockPos FindWork(Village village, VillagePlot plot)
         {
             if (plot == null || plot.Y <= 1) return null;
+
+            // The tool broke partway through a run. Stop here, and say it is an
+            // unfinished look so the plot is kept for when the next pickaxe comes.
+            if (!HoldsTradeTool())
+            {
+                scanTruncated = true;
+                return null;
+            }
 
             // Patience belongs to a plot. A new one starts with all of it, and with no
             // memory of a tool refusal at somebody else's face.
@@ -359,7 +383,7 @@ namespace FoundriesFrontiers
                 // A refusal here makes the base skip the face for a while, and FindWork
                 // reports a skipped face as an unfinished look, never as an empty plot.
                 // "My pickaxe is too crude" is not "this ground is worked out".
-                if (!ToolIsGoodEnough(source, face) || !HoldsToolThatWears())
+                if (!ToolIsGoodEnough(source, face) || !HoldsTradeTool())
                 {
                     toolRefusedFace = true;
                     NoteBlockedFace(Plot, face, source);
