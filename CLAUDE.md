@@ -6,6 +6,12 @@ it from a conversation that is no longer there.
 
 `docs/BUILD_ORDER.md` is the map and the reasoning. This file is how to work.
 
+**`docs/BUG_SWEEP.md` is the current worklist.** Roughly eighty defects found by
+adversarial review in December 2026, ranked, with file and line and the concrete failure
+for each. It also records work that was lost when a session's environment was replaced
+before it was committed. Read it before changing anything, and keep it updated as items
+are fixed.
+
 ---
 
 ## What this is

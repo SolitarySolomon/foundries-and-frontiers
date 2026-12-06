@@ -1,0 +1,1139 @@
+# Bug sweep, December 2026
+
+Handoff document. Everything in here came out of one long Cowork session and exists
+nowhere else, so read it before touching code.
+
+`CLAUDE.md` in the repo root is still the working agreement and the conventions. This
+file is a worklist, not a replacement for it.
+
+---
+
+## Where the project actually is
+
+- Version **0.14.0**, built, shipped, in `VintagestoryData/Mods/`, committed.
+- Working tree clean. Head is `e85442e`. **There are unpushed commits.**
+- Phases A and B done. Phase C's machinery done. Phase D not started.
+- `worldgen/schematics/` still holds nothing but a README, so **no part of the build
+  pipeline has ever run against a real schematic.** Every build-pipeline finding below is
+  a read-and-decompile finding, not an observed failure.
+
+### What was lost
+
+A previous session had started fixing the items marked **[STARTED, LOST]** below. That
+work was in a cloud container that got replaced and was never committed. It is gone. The
+designs are recorded here; the code is not. Do not assume any of it is in the tree.
+
+---
+
+## How this sweep was done, and how much to trust it
+
+Five reviewers, one per area, each told to hunt rather than to review a diff. Each was
+given the bug-class list from `CLAUDE.md` and told to decompile `refs/*.dll` rather than
+reason from method names. Roughly eighty defects came back.
+
+Three qualities of finding, and the difference matters:
+
+- **Verified.** The reviewer decompiled the engine and quoted it. Most of this list.
+- **Read-only.** True of the mod's own code by inspection, no engine question involved.
+- **Unsettled.** Flagged as such, with the thing that would settle it. Usually needs the
+  game's asset JSON, which is readable on Corey's machine under
+  `Vintagestory/assets/survival` and was not readable from the session.
+
+Nothing here was observed in game. Corey tests; Claude writes. A finding that says a
+player would hit something is a prediction from the code, not a report.
+
+---
+
+## Fix order
+
+Not by severity. By what the house rules in `CLAUDE.md` say matters.
+
+1. **Anything that damages a player's world.** The ground belongs to the player, and five
+   separate places break that rule. B3, B4, C-D7, E2, E5.
+2. **Anything that makes a system not work at all.** B1 (the herder produces nothing),
+   E6 and E7 (a village stops building forever), D1 (a villager sleeps through the night
+   holding the AI slot).
+3. **Free-resource loops.** A8, B4, C-D2, E10.
+4. **Intent reported as outcome.** C-D1, E1, E3, E8, and most of the MED tier.
+5. Everything else.
+
+---
+
+## A. The economy
+
+`VillageLedger.cs`, `ResourceTable.cs`, `BlockPricer.cs`, `BlockEntityStorehouse.cs`,
+`StorehouseInventory.cs`, `config/resources.json`, `config/buildcosts.json`.
+
+The reviewer traced a full item round trip (villager delivers, pool credits, shelf shows,
+player takes it out, player donates it back) for every one of the thirty `forms` entries
+the config ships, and the value is flat in all thirty. That part holds up. Pools cannot go
+negative. The storehouse GUI cannot be duped by taking faster than the pool decrements or
+by closing the dialog mid-transaction, and the reason is that `ItemSlot.Itemstack`'s setter
+is a bare field assignment so `RebuildFromLedger` fires no `SlotModified` at all.
+
+### A1. The nutrition fallback defeats every exclude list, including the poisonous mushrooms. HIGH
+`ResourceTable.cs:186-189`
+
+```
+if (foodFallbackFromNutrition && stack.Collectible.NutritionProps != null)
+    return EnumVillageResource.Food;
+```
+
+This runs after the fragment rules, so it fires on exactly the items the food rule
+refused. `resources.json:33-57` bans twenty named mushrooms plus `excludeExact` `rot` and
+`rotten`, and the whole point of an exclude entry is that the item still looks like food.
+Every one of them carries `NutritionProps`, which is how a death cap poisons you. So
+`Matches` rejects it, the loop falls through all seven pools, and the fallback hands back
+`Food` at the default weight of 1.
+
+A forager brings home a stack of death caps and the village is credited with food income.
+The ledger files it as measured, which then feeds `DailyFlow` and the fast-forward.
+
+The long comment at `ResourceTable.cs:44-51` about `rot` as a fragment refusing carrots
+describes machinery this line walks straight past.
+
+**Unsettled:** whether vanilla `rot` actually has `nutritionProps`. Check
+`assets/survival/itemtypes/.../rot.json`. The mushrooms the reviewer was confident about.
+
+### A2. Every crock in the game classifies as stone, not clay. HIGH
+`ResourceTable.cs:180-184`, `resources.json:164` and `:233`
+
+`Classify` returns the **first** pool that matches, iterating `VillageResources.All` in
+enum order. Longest-match arbitration only exists inside one pool's `Weights`. Stone is
+index 2, clay is 3, and stone's match list contains `"rock-"`.
+
+`"crock-burned".Contains("rock-")` is true. Stone wins before clay is consulted, and the
+value used is stone's `"rock-"` weight, not the clay `"crock"` weight the author wrote.
+Stone's exclude list does not list `crock`.
+
+Two ways out: donate an empty crock and the village is credited building stone for fired
+pottery. Worse, `ContainerOf` is reached for a sealed crock of food, so `CreditContainers`
+deposits into Stone and logs "kept the crock the meal came in (+1 stone)". A village can
+build a wall out of donated pickles.
+
+The reviewer ran the whole shipped table for cross-pool fragment containment. The other
+two overlaps (`muddygravel`/`gravel`, `peatbrick`/`peat`) are correctly handled by exclude
+entries. `crock` is the one that was missed, and it was missed because `"crock"` and
+`"rock-"` do not look related in the config.
+
+### A3. The weights table prices refined goods above their inputs. HIGH
+`resources.json:60-66` and `:319-329`. The rule it breaks is written out at
+`FFConfig.cs:227-234`.
+
+`MealServingValue` was deliberately pinned at 1, with this reasoning in the config:
+
+> Kept at or below what the ingredients were worth on purpose. At two, a single carrot
+> worth one became a one serving meal worth two, and a village with a cook could print
+> food by passing it through the crate.
+
+The same argument applies to the weights table and was not applied there. `grain-` is 1,
+`flour-` is 1.5, `dough-` 1.5, `bread-` 2. A quern turns one grain into one flour.
+`ingot-iron` is 8 and `ingot-steel` is 12, and blister steel is one iron ingot plus carbon.
+
+Tier 0, no tech: the crate hands out grain at 1 apiece, grind it at a quern, donate the
+flour back at 1.5. **Plus 0.5 food per grain, unbounded**, and it lands in the ledger as a
+measured deposit: `inToday`, `lifetimeIn`, and the history row fast-forward simulates from.
+At tier 5 the same loop runs at +4 metal per iron ingot.
+
+Flagged as a defect rather than a balance note because the codebase already decided this
+exact thing was a defect once, in `FFConfig.cs`, and the decision was not carried across
+to the file that sets the numbers.
+
+### A4. An orphaned storehouse hands out its shelves for free and lies about the village. HIGH
+`BlockEntityStorehouse.cs:112-115` and `:226-229`; `VillageRegistry.cs:200-213, 238`
+
+`Abandon` only calls `crate.AbandonWith(...)` when the block entity is loaded, then
+unconditionally does `byId.Remove(id)`. On a cold chunk the crate on disk keeps its
+`VillageId` and `Abandoned == false`.
+
+When that chunk next loads: `RebuildFromLedger` returns early because `Village` is null,
+so the shelves keep whatever the last save wrote. `OnSlotModified` returns for the same
+reason, so **nothing is recorded when the player empties the crate.** `GetBlockInfo` still
+prints the saved totals, so the hover text reads as a live village with full stores. The
+break refusal bails because `Get(crate.VillageId)` is null, so the crate is breakable, and
+`OnBlockBroken` runs `Inventory?.Clear()` before discovering there is no village, so
+breaking it deletes the contents instead of dropping them.
+
+`Remove` has the same hole. See also C-D2, which is the same bug from the registry side.
+
+### A5. A cooking pot of stew loses the pot. MED
+`ResourceTable.cs:256`
+
+```
+var empty = new ItemStack(block);
+```
+
+`block` is the filled container, so this is a stack of the cooked variant, not of the empty
+one. The game already answers this: `BlockCookedContainer` carries
+`Attributes["emptiedBlockCode"]` and uses it itself. This guesses from the filled block's
+own code instead of reading the one the game provides, which is the numbers-come-from-the-game
+rule applied to a code rather than a number.
+
+Harmless for `bowl-meal` by luck. For the clay pot, no fragment in the clay rule matches a
+`claypot-*` code, so `ClassifyByCode` returns null, `ContainerOf` returns false, and the
+rebuild nulls the slot the pot is in. The pot is deleted with no clay credit and no message,
+which is the exact outcome `CreditContainers`' docstring says it exists to stop.
+
+**Unsettled:** the cooked pot's block code. Check `assets/survival/blocktypes/clay/`. The
+`emptiedBlockCode` point stands either way.
+
+### A6. `Withdraw` and `CanAfford` report success for a zero or negative amount. MED
+`VillageLedger.cs:191` and `:156`
+
+`if (amount <= 0) return true;` moves nothing and answers yes. `Registry.Spend` passes it
+through, and `AiTaskVillagerFarmer.cs:202` and `AiTaskVillagerHerder.cs:121` both gate work
+on it. `RelayCost` and `FeedCost` are JSON floats: set either to zero and the job runs free
+while the code reads as though it paid. `TryPayFor` guards this in one caller
+(`VillageRegistry.Building.cs:225`), which shows the author knew; the guard belongs in the
+method.
+
+Also worth knowing: `Withdraw`'s `stock[i] < amount` and `CanAfford` are the only float
+comparisons in this area with **no epsilon**, while three other places use one, at three
+different values (0.01, 0.001, 0.0001). Pools are accumulated float sums, so a crate row
+emptied in one action can take the `WithdrawUpTo` branch and log "was short on wood" when
+nothing is wrong. The loss is bounded by float error, so this is a spurious alarm rather
+than lost value, but it is an alarm whose whole job is to say something is genuinely wrong.
+
+### A7. `BlockPricer`'s report counts calls, not blocks, and its four numbers are in different units. MED
+`BlockPricer.cs:93`, `:98`, `:136`, `:263-268`
+
+`CostOf` runs once per block **position** in a schematic. The table pass runs before the
+cache checks and never writes to them, so `FromTable++` fires on every instance. `Unpriced++`
+fires per instance too, and twice on the first failure. But `FromRecipe`, `FromCode` and
+`FromMaterial` increment only on a cache miss, once per distinct block.
+
+So the report reads "priced 4,300 from the storehouse table, 3 from crafting recipes, 0
+from the fallback list, 1 from material, 240 not at all". Those are not comparable
+quantities, and the docstring invites exactly that comparison. `buildcosts.json:10-13` then
+tells the next maintainer to act on it. This is the one place in this area that prints
+figures for a human to act on.
+
+### A8. A table price of zero silently skips the whole fallback chain. MED
+`BlockPricer.cs:89-95`. `FromTable++` has already fired, `Unpriced` has not, `false` is
+returned, so the caller books `plan.Unpriced++` while the pricer says it priced the block.
+The block never reaches the recipe, byCode or material rungs and is not cached, so the
+dance repeats per instance. Not reachable with the JSON as shipped. One edited weight away,
+and the failure is a building quietly becoming free.
+
+### A9. Abandonment reports loot it did not place. MED
+`BlockEntityStorehouse.cs:392-402`; `VillageRegistry.cs:205-213`
+
+`AbandonWith` floors `wanted = left / perItem` and fills at most `Columns` (8) slots,
+dropping the remainder with no word. `Abandon` builds its report from
+`v.Ledger.Get(pool) * fraction`, the number it asked for. A tier-4 town with 10,000 stone
+prints "Left in the storehouse: 4000 stone" and the crate holds 512.
+
+Same method: `SampleStack` resolves the tier through `Village?.Tier ?? 0`, and by the time
+`AbandonWith` runs the village is on its way out of the registry. Today the ordering
+happens to work. It should not rest on that.
+
+### A10 to A14. Lower
+- `shownValue` is written and then abandoned by an epsilon early-return that also skips the
+  rebuild, so a sub-0.001 stack sits uncredited and is destroyed by the next rebuild.
+  `BlockEntityStorehouse.cs:245-248`. Narrow, needs a meal container with a fractional
+  serving count.
+- `forms` entries are null-checked in `VerifyForms` and nowhere else.
+  `ResourceTable.cs:325, 340, 400`. Also `rules[r.Value] = kv.Value` at `:122` stores a
+  JSON null, and `Matches(null, code)` then throws inside `Classify`, which has no
+  try/catch, taking out every deposit and every block price.
+- `Snow`, `Ice`, `Water`, `Lava` are given `"value": 0` on purpose in `buildcosts.json` and
+  then counted as "not priced at all", which is the number the file tells the maintainer to
+  treat as a signal. `byMaterial` also has no entry for `Air`, `Mantle`, `Fire` or `Meta`,
+  and reads as a complete enumeration.
+- Explosions bypass the break refusal: it hangs off `api.Event.BreakBlock`, and
+  `Block.OnBlockExploded` touches neither that nor the player path. An ore bomb next to a
+  storehouse clears the contents and logs a warning saying a break got past the refusal.
+  No dupe. **Unsettled:** whether the enqueued `RestoreStorehouse` or the bulk accessor's
+  `Commit()` wins. Settle by detonating one and seeing whether the crate comes back.
+- `resources.json:116` matches wood on `"log-"` and `"plank-"`, singular with a hyphen,
+  which are the **item** codes. A placed `planks-oak-ud` matches nothing and falls through
+  to `byMaterial["Wood"] = 1`, which happens to equal the plank weight, so the number is
+  right by luck. Also `UnitValue` starts at `bestLen = -1`, so an empty-string weight key
+  would override `DefaultWeight` for the whole pool. Settle with `/ff village table`.
+
+---
+
+## B. The producing jobs
+
+`AiTaskVillagerLumberjack/Forager/Herder/Digger/Miner/Quarrier/Workings/Builder/FetchTool/Loiter.cs`
+
+Clean and worth not re-checking: all 27 `EnumTrade` values are in `villager.json`'s trade
+variant group, so no task is dead for want of a spawnable trade. The quarry pit cannot grow
+past its bounds (proved against `CutDepthAt`'s clamp, including the asymmetric-plot case).
+Two workers cannot double a plot's yield (`WorkerCap = 1`). Culling cannot duplicate loot.
+The digger cannot dig below the plot floor or outside the plot. FetchTool's central promise
+holds: the only paths to a tool in hand are the walk, the dev command, and the config-gated
+spawn grant. The builder pays once and cannot strand materials. Loiter releases its slot and
+cannot outrank a job.
+
+### B1. The herder's cull destroys the herd and produces nothing. CRITICAL
+`AiTaskVillagerHerder.cs:260-277`, consumed at `:241`, kill at `:247`
+
+```
+BlockDropItemStack[] drops = animal.Properties?.Drops;
+if (drops == null) return;
+```
+
+Vintage Story keeps an animal's meat, hide and fat in the **`harvestable` behaviour**, not
+in `EntityProperties.Drops`. Decompiled: `EntityBehaviorHarvestable.Initialize` reads
+`jsonDrops = typeAttributes["drops"]`, the behaviour's own attribute block, and does not
+override `GetDrops`. `EntityProperties.Drops` is the separate top-level entity drops list,
+which is why killing a vanilla cow drops nothing until you harvest the carcass.
+
+So for cow, sheep, pig, chicken, goat and bighorn, `Properties.Drops` is null or near
+empty, `CarryDropsOf` returns immediately, and then `animal.Die(EnumDespawnReason.Removed)`
+runs. `Entity.Die` only spawns drops for `EnumDespawnReason.Death`. The comment at `:243-246`
+is correct that `Removed` does not duplicate loot. There is no first copy either. The animal
+is deleted outright.
+
+Then it logs "culled N from a herd of M" and calls `NotePlotWorked`, crediting the pasture
+with lifetime yield and clearing its quiet stamp.
+
+Net effect: the herder is a food sink. The village spends `FeedCost = 3` per trough fill
+growing animals it then deletes for nothing, and the log reports a successful cull.
+
+`CarryDropsOf` also never calls `Entity.GetDrops`, which does consult behaviours, so even a
+modded animal that supplies drops through a behaviour is missed.
+
+**Settle it:** log `animal.Properties?.Drops?.Length` immediately before `:262` on a vanilla
+`cow-highland-*`. The reviewer expects null.
+
+**The fix needs an API decision that was not settled before the session ended.** The
+candidate is `EntityBehaviorHarvestable`: call its harvest path to populate its inventory,
+take the stacks, then remove the carcass without a second copy. Decompile
+`EntityBehaviorHarvestable` (VSSurvivalMod) for the public surface before writing it, and
+get the exact signature of whatever populates the inventory and whether it tolerates a null
+`IPlayer` server-side. Do not write this one from memory.
+
+### B2. The herder culls with no ownership check of any kind. CRITICAL
+`AiTaskVillagerHerder.cs:279-290`, used as the filter at `:227`
+
+The entire test is "not a player, not an FFVillager, and the code starts with chicken,
+sheep, pig, goat, cow, bighorn, hare or rabbit". It does not look at
+`WatchedAttributes.GetTreeAttribute("ownedby")`, which is the game's own ownership marker
+read by `EntityBehaviorOwnable.verifyOwnership`. It does not look at
+`EntityBehaviorRopeTieable` for a leashed animal. It does not look at a name tag or a
+domestication count.
+
+`plot.Contains(e.Pos.AsBlockPos)` is the only bound, and a pasture plot is auto-sited by the
+village on ground the player never consented to. VS animals wander, so a pasture next to a
+player's pen collects strays, and a player who fences animals on ground a village later
+claims loses them.
+
+The deletion is silent in the worst way: `Die(Removed)` skips
+`Api.Event.TriggerEntityDeath`, so no death event, no corpse, no drops. The player's cow
+stops existing and only an `[F&F]` line in the server log records it.
+
+Secondary: `hare` and `rabbit` are wild animals, counted toward the cap and deleted.
+
+Fix needs the exact ownership accessors. Decompile `EntityBehaviorOwnable` and friends
+first. Until then the conservative version is to refuse any animal carrying an `ownedby`
+tree at all.
+
+### B3. The lumberjack fells outside its own plot and pockets the player's dropped items. HIGH
+`AiTaskVillagerLumberjack.cs:108` and `:190-196`
+
+Felling goes through `ItemAxe.OnBlockBrokenWith`. Decompiled `ItemAxe.FindTree`: the flood
+fill walks the 26-neighbourhood with the only spatial test being a cone that widens with
+height (`num - 1f >= num3 * num2`, horizontal reach under `2*dy + 1`), capped at 2500 blocks,
+spreading through any block sharing the same `treeFellingGroupCode`. Nothing in `FindTree`,
+in `OnBlockBrokenWith` or in the task bounds it to the plot.
+
+`IsTarget` only checks that the base of the trunk is a grown log, and the base scan only
+guarantees that base is inside the plot. So a trunk on the boundary of a 17x17 woodlot takes
+its canopy, and any adjacent same-species tree inside the cone, down with it. Ten or more
+blocks outside the plot for a mature oak.
+
+Then `Gather` sweeps a **7 block radius in all axes** around the stump with the filter
+`e is EntityItem` and nothing else. No origin check, no pickup delay, no ownership. It picks
+up anything a player dropped within 7 blocks of a stump, and any out-of-plot timber the fell
+produced.
+
+**[STARTED, LOST]** The designed fix, which needs redoing:
+- `IsTarget` refuses a trunk within 3 blocks of the plot edge, so the engine's spread stays
+  inside. The margin is a judgement, not a measurement, and the comment should say so.
+- `Gather` skips any `EntityItem` outside `Plot`.
+
+### B4. The quarry and the mine gate the tool on one block and take the material from another. HIGH
+`AiTaskVillagerWorkings.cs:258`, with `FaceMaterial` at `:394-411`
+
+The only tier gate on the produce path is `ToolIsGoodEnough(FaceMaterial(face), face)`.
+`FaceMaterial` returns **the block below the worker's feet** if it is anything non-air and
+non-liquid, and only falls through to the walls if the floor is air.
+
+The yield does not come from that block. The quarrier uses `FaceRock(face)`, which prefers
+rock: floor first if it is rock, then the four horizontal walls, then gravel. The miner uses
+`plot.SeamOre`, an ore block whose own `RequiredMiningTier` is **never asked anywhere in the
+mod**.
+
+The free-stone hole, which is exactly the one `AiTaskVillagerWorkings.cs:82-88` claims to
+have closed:
+
+1. A quarry plot with 3 or more blocks of soil over rock.
+2. A **bare-handed** quarrier can legally cut the whole pit, because soil, sand and gravel
+   are tier 0.
+3. `FaceIsOpen` passes, it is a genuine hole.
+4. The gate reads `FaceMaterial`, gets the gravel floor, `GetRequiredMiningTier` 0, passes.
+5. `FaceRock` finds granite in a side wall at face height and returns it.
+6. `SampleDropOf(granite)` yields `stone-granite` times `QuarryStonePerTurn`.
+7. `WearTool()` is a no-op, because `AiTaskVillagerWork.cs:799-800` returns immediately when
+   the hand is empty.
+
+Stone, forever, with no pickaxe, no block broken and nothing worn.
+
+The mine is worse because it is a tier gap rather than a nothing gap: a miner with a stone
+pickaxe standing on a granite floor passes the gate and produces whatever `plot.SeamOre` is,
+including ores the game gates at tier 3 or 4.
+
+Fix: gate on the block the yield actually comes from, and make `WearTool` a real cost. See
+B5 for the second half.
+
+### B5. The digger and the forager produce material and never wear a tool. MED-HIGH
+`AiTaskVillagerDigger.cs:79`, `AiTaskVillagerForager.cs:104`
+
+Both produce through `BreakAndCarry` (`AiTaskVillagerWork.cs:985-1026`), which calls neither
+`ToolIsGoodEnough` nor `WearTool`. Grep the mod: `WearTool` is called from exactly two
+places, both in `AiTaskVillagerWorkings.cs`.
+
+The digger runs on the Builder trade and feeds the earth pool, which is what cob houses are
+made of. The forager feeds stone from loose stones and metal from loose ores. Both are
+material production and both are covered by the house rule.
+
+The tier half does not bite today only because every block on both lists is tier 0. That is
+luck. `BreakAndCarry` has no gate at all, so the first person to add a rock or ore prefix to
+either `IsTarget` opens a free-material hole with no warning. The wear half bites now: a
+village's shovels and knives are immortal, so the tool economy is decoration for the two
+jobs that run all day.
+
+### B6 to B9. The lumberjack's bookkeeping. MED
+- **`gathering` and `lastStump` survive a task restart.** `:61-62`, nothing resets them, and
+  a lumberjack is interrupted constantly (react 1.95, sleep 1.8, fetchtool 1.78 all outrank
+  1.7). On the next run the villager walks to a **new** tree, spends four ticks gathering
+  round the **old** stump, is credited for each, and then has the new tree blacklisted for
+  45 seconds because the last tick found nothing. The tree was never felled and nobody comes
+  back. **[STARTED, LOST]**: reset both in `OnStart`.
+- **Replanting is gated on whether the last gather tick found loot.** `:88` and `:128-131`.
+  `AfterWork` only runs when `Work` returned true and refuses while `gathering > 0`, so the
+  sapling is planted on exactly one call, and that call's return value is purely whether
+  there were still items on the ground. The common case for a big tree is that the hands
+  filled up earlier, so `Gather` returns 0 and no sapling is planted, with no log line. The
+  only other path is `OnNothingToDo`, which fires after the woodlot is already felled out.
+  Also `SaplingsPerTree = 2` but `AfterWork` plants at most one and discards the second, so
+  the configured number is half fiction. **Suggested fix:** plant on the stump immediately
+  after the fell, in `Work`, and stop hanging it off `AfterWork`.
+- **Gather ticks credit work that did not happen.** `:88`, `|| gathering > 0`. One tree is
+  booked as five units of yield, so `plot.LifetimeYield` runs about 5x high, and each call
+  clears `QuietUntilTotalDays`, so a woodlot can never be rested while a lumberjack stands
+  in it doing nothing. **[STARTED, LOST]**: drop the `|| gathering > 0`. Note this interacts
+  with the replant fix above, because a false return skips `AfterWork`; do them together.
+
+### B10. "My pickaxe is too crude" is recorded as "this ground is worked out". MED
+`AiTaskVillagerWorkings.cs:131-140` returns null from `FindWork` when nothing is cuttable
+and the face will not open. The base treats that as an honest empty scan, strikes, and after
+4 strikes calls `NotePlotEmpty` and `ReleasePlot`. `Regrows(kind)` does not include Quarry
+or MineHead, so the plot is set `Exhausted` **permanently** and logged as "worked out".
+
+A village whose smith has only reached stone pickaxes sites a quarry, digs the topsoil off,
+cannot cut the rock, retires the plot, sites another somewhere else, and repeats. Each cycle
+leaves a permanent hole in the player's landscape for no stone, and the honest reason is in
+a notification throttled to once per 120 seconds that says something different.
+
+### B11 to B13. Lower
+- The forager's berry pick returns true after taking the berries even when the empty variant
+  does not resolve, leaving the bush ripe. `AiTaskVillagerForager.cs:128-137`. Vanilla is
+  safe; a modded bush with a different variant scheme is an unbounded free-berry tap at one
+  block with no log line.
+- The digger digs up to 8 blocks above its own reach and `continue`s past air gaps instead of
+  stopping, so a floating diggable block becomes `top` and the column comes down out of
+  order, which is what the top-down rule exists to prevent. `:76` and `:93-108`.
+- `IsCuttable` accepts `EnumBlockMaterial.Plant` and `Soil` as "ground the workings are
+  shaping", and `Plant` is crops while `Soil` is cob. `AiTaskVillagerWorkings.cs:366-373`.
+  **Unsettled:** reachable only if plot siting lets a quarry land on player-placed blocks,
+  which it did; see C-D7.
+- Minor, not counted: `Block.BlockEntityBehaviors` is never null so the first half of the
+  digger's guard at `:60` is always true; `AiTaskVillagerForager.cs:124` deletes the
+  remainder of a partial drop where `BreakAndCarry` spawns it; the forager's `tallgrass`
+  branch is dead because `ToRandomItemstackForPlayer` returns null for a knife-gated drop
+  with a null player; the lumberjack returns true unconditionally after the axe swing even
+  when `ItemAxe` refused the block.
+
+---
+
+## C. The village lifecycle
+
+`VillageRegistry.cs`, `.Facilities.cs`, `.Plots.cs`, `Village.cs`, `VillagePlot.cs`,
+`VillageSchedule.cs`, `CultureConfig.cs`, `FFConfig.cs`.
+
+Engine facts the reviewer decompiled, worth keeping: **`SetBlock` into an unloaded chunk is
+a silent no-op** and `GetBlockId` answers air, which is the root of C1 and C2.
+`WalkBlocks` skips missing chunks and never loads them. `BlockBed.OnBlockRemoved` removes
+the other half with a raw `SetBlock(0, headPos)`, firing no break event, which is C4.
+
+Clean: every tier-indexed array in this area is guarded against null, empty and
+out-of-range, and no `Math.Clamp(0, 0, -1)` is reachable. `SetTier` reports the tier it
+reached, not the one it was asked for. Beds in unloaded chunks are kept, correctly and for
+the documented reason, and are not double-counted on a rescan. Plot siting stays inside the
+claim and has no divide-by-zero. Culture loading is the best-handled area in the sweep
+(missing field, explicit null, empty array, unparseable file, duplicate code and zero
+cultures are all handled), except C17. All four chunk-coordinate conversions use `>> 5` and
+`& 31`. `TryMakeTool` is all-three-or-none and correct. `VillageLedger.Refund` cannot double
+against one spend from this area's callers.
+
+### C-D1. A village that repairs its cairn or storehouse in an unloaded chunk is charged, reports success, and gets nothing. CRITICAL
+`VillageRegistry.cs:664-707` (`RepairMarkers`), `:1072-1106` (`PlaceMarker`),
+`:1192-1251` (`PlaceStorehouse`)
+
+`RepairMarkers` runs once per simulated day for **every** village, loaded or not. Against an
+unloaded chunk, `PlaceMarker`:
+
+- `:1087` the "climb until free" loop sees air, runs zero times.
+- `:1091` the "descend while free" loop sees air all the way, runs the full 8, landing the
+  marker at `CentreY - 8`.
+- `:1093` `SetBlock` is a no-op.
+- `:1095` `GetBlockEntity` is null, so the cairn's `VillageId` is never written.
+- `:1101-1105` `MarkerX/Y/Z` are set to the bogus position, `HasMarker = true`, and a
+  non-null `pos` is returned.
+
+`RepairMarkers` sees non-null, keeps the 8 stone it spent, and logs "put its stones back up
+for 8 stone". No cairn exists, and `HasMarker` is now true forever so the repair never
+retries. `PlaceStorehouse` is the same shape and worse: the block entity never gets a
+`VillageId`, so the break refusal fails open on that crate and the restore-on-break net
+never fires, and `StorehousePos` sends every hauler to a point 8 blocks underground.
+
+Break a village's cairn (it has no protection at all, see C19), walk away until the chunk
+unloads, wait a day.
+
+`VillageRegistry.Irrigation.cs:88-119` is the correct treatment of this problem and is the
+model to copy. `EnsureFoundingSeed` and `EnsureMaterials` also get it right.
+
+### C-D2. `Remove` and `Abandon` on an unloaded village report success and leave everything behind. CRITICAL
+`VillageRegistry.cs:191-243`, `:252-272`, `:1285-1297`, `:1316-1327`
+
+Every cleanup step is guarded by `GetBlockEntity(pos) is X`, which is null for a cold chunk.
+So `ClearStorehouse` skips the clear and the `SetBlock(0, pos)` and then sets
+`HasStorehouse = false` on a record about to be deleted, and `Remove` deletes the record and
+logs "Removed village".
+
+`/ff village remove <id>` on a village you are not standing in leaves a real cairn and a
+real, full storehouse crate in the world, both carrying the dead village's id. `Get(id)` is
+now null, so the break refusal fails open and the crate is freely lootable with no debit
+anywhere. See A4 for the same bug from the storehouse side.
+
+`Abandon` additionally lies: `left` is only built inside the loaded branch, so it prints
+"Its storehouse is empty" while the ledger is full and the untouched crate holds what it
+last synced at 100%, not the intended `RuinLootFraction` of 0.4. The cairn never gets its
+`RuinedName`, so the grave marker the feature exists for does not appear.
+
+Neither method has any way to say "I could not see the ground, so I did not do half of this."
+
+### C-D3. `DaysAtCurrentTier` counts unwatched days; the ledger deliberately does not. CRITICAL
+`VillageRegistry.cs:596-597`
+
+```
+v.Ledger.RollDay(measurable && caughtUp == 0);
+v.DaysAtCurrentTier++;
+```
+
+The `RollDay` argument is the careful part, and the comment above it explains why inventing
+unobserved days is wrong. The next line increments `DaysAtCurrentTier` on every one of those
+invented days. `Village.cs:96-99` says that field exists so tier gates require a condition to
+hold for a stretch rather than one lucky morning.
+
+A village unloaded for a season is caught up in one tick and gains about 100 days at tier.
+When the tier gates land in Phase D, a village nobody has visited will satisfy the
+time-at-tier condition faster than one being played next to. Same invented-rate failure the
+ledger goes to great lengths to prevent, in a different variable. `ForceDay:722` does it too.
+
+### C-D4. Breaking a bed from the foot end leaves a permanently owned phantom bed. HIGH
+`VillageRegistry.Facilities.cs:87-104` and `:255-291`
+
+`Recognise` deliberately returns false for the non-head half. `BlockBed.OnBlockRemoved`
+removes the other half with a raw `SetBlock`, which fires no `DidBreakBlock`. So breaking the
+feet half: `NoticeBlockChanged(feetPos)` finds no facility there and `Recognise(air)` is
+false, so neither branch runs, and the head's `VillageFacility` and POI survive with
+`OwnerEntityId` intact. `AssignBeds` never frees it because the owner is still on
+`MemberIds`. It keeps counting in `CountOf` and in whatever gates population growth, and the
+sleep task walks to an empty square. Cleaned up only by a full `ScanFacilities`, which
+happens on founding, on a tier change, and on `/ff village scan`.
+
+Same shape for any destruction that does not go through a player break: explosions, another
+mod's `SetBlock`, WorldEdit.
+
+### C-D5. The facility scan band and the claim band disagree, so some beds are created by one path and deleted by the other. HIGH
+`VillageRegistry.Facilities.cs:174-175` vs `Village.cs:240-249`
+
+Scan box is `CentreY - 10` to `CentreY + 20`. `Village.Contains`, which `NoticeBlockChanged`
+uses, spans `CentreY - 24` to `CentreY + 40`. A bed at CentreY+25, meaning any second storey
+on ground above the cairn, is registered incrementally and then dropped by the next
+`ScanFacilities` because its chunk is loaded but its Y is out of the walk. It disappears from
+the village on the next tier bump and its owner is unhoused with no log line. Same for
+cellars at CentreY-24 to -11, which is what `FacilityScanDown`'s own comment says it exists
+for.
+
+### C-D6. Two villages can hold overlapping claims with the shipped defaults, and the config comment says they cannot. HIGH
+`VillageRegistry.cs:144-154`, `FFConfig.cs:194` and `:202-206`
+
+`Create` refuses a site closer than `MinBlocksBetweenCentres` (220) measured as **Euclidean**
+distance. The claim is a **square** of up to 96. Two centres on a diagonal at exactly 220
+apart are 155.56 apart per axis.
+
+| pair | combined radius | overlap per axis |
+|---|---|---|
+| T5 + T5 | 192 | **36.4 blocks** |
+| T4 + T5 | 170 | **14.4 blocks** |
+| T4 + T4 | 148 | clear |
+
+`FFConfig.cs:202-205` states "Big enough that even a pair of tier 6 claims cannot overlap."
+That is an unmeasured assertion and it is false.
+
+In the shared region: both villages can site plots on the same ground, because `Overlapping`
+only scans one village's own plots. Both `ScanFacilities` walks cover it, so **the same bed
+becomes a facility in two villages' lists with two different owners**, registered as two
+POIs at one position. And `NoticeBlockChanged` uses `VillageAt`, which returns only the
+nearer centre, so a bed broken there is dropped from one list and left as a phantom in the
+other.
+
+`MinBlocksBetweenCentres` and `ClaimRadiusByTier` are both player-editable with no
+cross-validation.
+
+### C-D7. Plot siting has no guard against anything a player built. HIGH
+`VillageRegistry.Plots.cs:430-470` and `:478-528`
+
+`FindSite` rejects the town square, this village's own plots, its own cairn and storehouse,
+and its own build sites. That is the whole list. `ScoreSite` only asks whether the ground is
+flat, dry and real.
+
+A player's cobbled courtyard, stone road or plank floor passes `Ground.IsStandable`, scores
+`usable = true` with a perfect flatness term, and therefore **beats** lumpy natural ground.
+Nothing checks for block entities, for ownership, or for blocks that are not worldgen
+terrain. `Ground.IsTerrain` exists and does exactly that test, and siting does not use it.
+
+Build a flat 20x20 paved yard 30 blocks from a cairn and a terrace or field gets sited on it.
+From then on the village believes it may reshape it.
+
+**[STARTED, LOST]** The designed fix: an `IsUntouched(ba, x, y, z)` helper called per sampled
+column in `ScoreSite`, refusing the whole candidate (not merely scoring it down) when the
+surface is not `Ground.IsTerrain`, when anything in the two blocks above is not air, liquid,
+growth or a grown trunk, or when any of the three carries a block entity.
+
+### C-D8. `MemberIds` is never reconciled, so a dead-but-rostered villager locks a bed and a plot slot forever. HIGH
+`VillageRegistry.cs:372-395`, `Facilities.cs:367-371`, `Plots.cs:411-419`
+
+`MemberIds` only shrinks in `OnEntityDespawn`, and only for reasons other than
+Unload/OutOfRange/Disconnect. Anything else that removes a villager (a crash before save, an
+admin removal, an entity lost with its chunk, a kill while the server was down) leaves the id
+on the roster permanently. There is no load-time or periodic reconciliation.
+
+Two places treat "on the roster" as "alive". `AssignBeds` frees a bed only when the owner is
+**not** in `MemberIds`, so a ghost keeps its bed forever and `FreeCountOf` reports a village
+as fully housed when it is not. `AgePlots` explicitly keeps a worker id when `MemberIds`
+contains it, commented "just unloaded", so a ghost occupies a plot's worker slot forever;
+with caps of 1 to 3, two or three ghosts make a plot permanently full, `ClaimPlot` sites a
+replacement, and the village burns its plot budget on plots staffed by nobody.
+
+`Population(villageId)` prints this roster as the village's population.
+
+Also `OnEntityDespawn:384` does `reason?.Reason ?? EnumDespawnReason.Death`, so a null reason
+is filed as a death and bumps `VillagersDied`. A null reason is "we do not know".
+
+### C-D9 to C-D15. Medium
+- The catch-up cap warning computes its number after the loop already moved the counter, so
+  a village 1000 days behind reports "was 600 days behind", and one exactly 400 behind
+  reports "was 0 days behind and only 400 were caught up". `:615-621`. Capture the deficit
+  before the loop.
+- **The day clock stops silently for any village whose `LastSimulatedDay` is ahead of the
+  calendar.** `:569, 587`. Two ways in: `/time` backwards, and `ForceDay:723` which does
+  `+= 1` with no bound, so `/ff village day` five times pushes the village five days into
+  the future and the real clock does nothing for five days. Meanwhile `AgePlots` and
+  `IsQuiet` read the live calendar, so every quiet stamp from the old future stays quiet and
+  `now - LastWorkedTotalDays` goes negative so nothing ever exhausts. This is the debug path
+  Corey will use most. `ForceDay` also omits `AssignBeds` and does the day's work before
+  `RollDay` where `OnDayCheck` does it after, so test results will not match live behaviour.
+- Load-time reconciliation normalises `MemberIds`, `Ledger`, `Standing` and `Facilities` and
+  skips `Plots`, `BuildSites`, `SeedStock`, `ToolRack`, `ViableSeeds` and
+  `VillagePlot.WorkerIds`. `:1390-1401`. The unguarded ones are dereferenced without a null
+  check in three places, so an explicit null in a save takes out world load rather than
+  degrading. `CultureConfig.cs:209-214` writes out exactly this reasoning for culture files
+  and it was not applied here. Either normalise all of them or none.
+- `ScanFacilities` keeps facilities outside the claim: the `kept` test is only "is the chunk
+  loaded". A tier demotion shrinks the claim from 96 to 58 in one step and strands
+  facilities in the surrendered ring, which stay registered as POIs forever because the only
+  cleanup is a scan whose box no longer reaches them. `Facilities.cs:162-170`.
+- `ScanFacilities` is a synchronous **1,154,719**-position walk at tier 5, with one string
+  allocation per block (`block?.Code?.Path?.ToLowerInvariant()`) plus a walk of a 28-entry
+  dictionary with a `Contains` each, on the main thread inside `SetTier`. The file's comment
+  accounts for the block count and not the per-block cost.
+- Raw `GetTerrainMapheightAt` in two places. `Plots.cs:604-623` `GroundAt` is a **second,
+  independent implementation** of `Ground.InColumn` with three behavioural differences: it
+  never climbs, so on filled or built-up ground it returns the buried hint; its downward walk
+  is unbounded to y=1 and `ScoreSite` calls it about 25 times per candidate across 60
+  candidates; and **it falls back to the hint when it finds nothing** where `InColumn`
+  returns -1 meaning do not guess. That last one defeats the guard at `PlacePlot:111-118`
+  whose comment says a floor of zero means the chunk is not loaded and must be refused. This
+  is also the root of E4. `VillageRegistry.cs:546-548` is the cosmetic second case.
+- `stubbornWells` is keyed by plot id, which is unique per village and not globally, so two
+  villages' plot #1 share a counter and the warning names the wrong village. Never removed
+  on `RemovePlot` or village removal. `Irrigation.cs:35, 107-116`. Same shape, slower:
+  `surveyRetryDay` and `surveyRetryAttempt` are never cleaned on removal.
+
+### C-D16 to C-D22. Low
+- A village named by the fallback gets the wrong number, because object initialiser members
+  run in source order so `Id = nextId++` has already incremented when `PickName` reads
+  `nextId`. Village #5 is called "Settlement 6". `:156-160`, `:291`.
+- `Create` falls back to `CultureSystem.DefaultCulture` without checking it exists, and
+  `CultureConfig.cs:200` lets a file override its own code with **no log line at all**. If
+  `norman.json` declares `"code": "normans"`, every village founded from then on carries a
+  culture code that resolves to null everywhere, with no refusal and no warning.
+- A null section in the player's config file takes out world load: `Load` catches
+  deserialisation errors, but `"Village": null` deserialises fine and the first access NREs
+  outside the try. `FFConfig.cs:548-573`. The array-level guards are all careful; the sections
+  are not.
+- The break refusal fails open if the block entity is not a storehouse, if `VillageId == 0`,
+  or if `Get(VillageId)` is null, which are exactly the states C-D1 produces. The cairn has
+  no refusal at all.
+- `NoticeBlockChanged` does nothing when one facility is replaced by a different one in a
+  single placement, because both branches require `existing` and `isFacility` to disagree.
+- `OnNewDay` has no subscribers anywhere, and its comment says the ledger is the only
+  listener. The village-list copy guards against a handler founding or removing a village,
+  but if a handler removes the village currently being caught up, the loop carries on rolling
+  days on a deleted record and `RepairMarkers` will place a cairn for it.
+- `Remove` and `Abandon` release members with `VillageId = 0` but never `ClearPlot()`, where
+  `RemovePlot` does bother to, so the two paths disagree.
+
+### Unsettled in this area
+- **`Recognise`'s bed-half test depends on the vanilla bed's variant group being named
+  `"part"`.** `Facilities.cs:96`. If it is named anything else, `TryGetValue` fails, the `if`
+  does not return false, and **every bed counts twice**, which is the exact bug the comment
+  above it says was fixed. Settle it: grep
+  `Vintagestory/assets/survival/blocktypes/wood/bed.json` for `variantgroups` and confirm one
+  group has `"code": "part"`.
+- **Whether `config/facilities.json`'s fragments are meant to claim player property.**
+  `"bed": 1` matches any block whose path contains `bed`, so a player's own bed inside a
+  claim becomes a village facility and is handed to a villager. Likewise `barrel`, `firepit`,
+  `quern`, `claypot` and `shelf` (which also matches `bookshelf`). Nothing in the design notes
+  says either way. If it is not intended, the fix belongs in `Recognise`, not the JSON.
+
+---
+
+## D. The villager and how it moves
+
+`FFVillager.cs`, `FFTaskBase.cs`, the Goto/Sleep/Wander/ReturnHome/React tasks,
+`BehaviorVillagerChatter.cs`, `VillagerPersonality.cs`, `PathfindingSystem.cs`, `Ground.cs`,
+`src/ThirdParty/Pathfinding/*`, `villager.json`.
+
+Clean, and worth not re-checking: **there is no teleport, no `Pos` write and no recovery hop
+anywhere in this area.** The upstream project's hop is genuinely gone, not merely disabled;
+`DevStats.RecoveryTeleports` is declared and never bumped. The only involuntary motion is the
+engine's bed-unmount teleport, bounded to one adjacent block (see D2). **No item can reach a
+hand without the journey**: every write goes through `SetHand`, and every caller is gated on
+standing at the source. The hand slots are created before use, so that bug class is fixed.
+`TryCarry` reports outcome, not intent. Personality is rolled once and stamped, and a broken
+config stays fixable rather than being baked in. Chatter cannot deadlock or run away and its
+clock is correctly derived from real time. Every exit in Goto, Wander, React and ReturnHome
+stands down properly. `villager.json`'s wiring is complete in both directions: all 16 task
+codes resolve and every registered task appears.
+
+### D1. Sleep: reaching a bed it cannot use holds the AI slot until dawn, doing nothing, at about 30 Hz. HIGH
+`AiTaskVillagerSleep.cs:104-108`, with `TryGetIntoBed` at `:139-169`
+
+```
+if (distSq <= arrival * arrival)
+{
+    TryGetIntoBed();
+    return true;          // unconditional
+}
+double now = ...;
+if (now > gaveUpChasingAt) { ... return false; }   // only reachable in the ELSE branch
+```
+
+The 120 second timeout is only consulted when the villager is **further** than
+`BedArrivalBlocks` (1.8) from the bed. Once standing at it there is no timeout and no exit.
+`TryGetIntoBed` returns silently on every failure (`bed == null`, `AnyMounted()`,
+`CanMount`/`TryMount` false) and `OnTick` returns true regardless. `ShouldRun` stays true
+until the phase flips, so the task holds slot 0 from arrival until 06:00.
+
+`ffsleep` is 1.8 in slot 0, so this also blocks the tether (1.6), every job (1.7), the
+builder (1.75) and fetchtool (1.78) all night. Only `ffreact` (1.95) can break in.
+
+A player breaks a bed at 21:30 while its owner walks to it. Same outcome if another villager
+got there first, or if the bed's chunk is not loaded. Secondary cost: `TryGetIntoBed` runs
+every tick in that state, up to 5 block-entity lookups, so twenty stuck villagers is about
+3,000 lookups per second all night.
+
+The walled-in case is handled correctly, because that one never gets within 1.8 blocks.
+
+### D2. Sleep: a temporal storm produces a 5 Hz mount/unmount/teleport loop. HIGH
+`AiTaskVillagerSleep.cs:87` and `:104-108`
+
+`VillageSchedule.PhaseFor` returns `Shelter` during a storm, so `ShouldRun` is true. The
+villager mounts. `BlockEntityBed.RestPlayer` runs on a 200 ms listener and calls
+`TryUnmount()` when storm sleeping is off and `StormStrength > 0`. `DidUnmount` then calls
+`TeleportTo` onto a free adjacent block and marks the block entity dirty.
+
+Line 87 notices the unmount but nothing remembers it, so the next tick re-mounts. Cycle
+repeats at 200 ms per villager for the whole storm: a visible one-block jump plus a
+block-entity sync packet five times a second. Twenty villagers is about 100 teleports and
+100 syncs per second.
+
+The comment at `:82-86` claims this is handled. It is detected. Handling it means not
+re-mounting.
+
+### D3. The pathfinder's crowd policy is entirely dead code. HIGH
+`PathfindingSystem.cs:24` to `VillagerPathfind.cs:22-23` to `VillagerAStarNew.cs:74, 158`
+
+`owner` is never assigned anywhere in the mod. So `RefreshOccupiedCells` returns on its
+second line every time, `occupiedCells` is always null, and the check at `:303` never fires.
+Everything built on it is unreachable: the whole `IPathCrowdPolicy` file,
+`FFVillager.IgnoreCrowding`, `IgnoreCrowdOnce`, and the `e is EntityPlayer || e is FFVillager`
+filter that the adaptation comment specifically calls out as the change from upstream.
+
+Villagers path through each other and through the player. `repulseagents` pushes them apart
+physically, so what you see is shoving through doorways rather than overlapping.
+
+The design problem behind it: the pathfinder is a **single shared instance** for the server,
+and `owner`/`occupiedCells` are per-instance. The adaptation ported per-entity state onto a
+shared object, so there is no correct value to assign. Fixing this properly means passing the
+owner per call, not setting a field.
+
+### D4. Unreachable goals cost a full 12,000-expansion synchronous A* on the tick thread, and the retry loops drive it repeatedly. HIGH
+`VillagerAStarNew.cs:91-150`, `VillagerPathfind.cs:33-34`, plus the retry loops in
+ReturnHome, Sleep and Goto
+
+The A* is bounded only by `searchDepth` (12,000 expansions). **No spatial bound at all**: no
+box around start and goal, no cap on `hCost`, no bail when the frontier stops improving.
+`Cardinal.ALL` is 8-way, so 12,000 expansions generate up to 96,000 node and `BlockPos`
+allocations, each running `traversable()` with up to 4 collision probes and several
+`GetBlock` reads. Order of 10^5 to 10^6 block reads per **failed** path, synchronously from
+`AiTaskVillagerGoto.OnStart` inside `StartNewTasks`. Raising the cap from 5,000 to 12,000
+more than doubled the worst case, and the worst case is the failure case; a success returns
+early.
+
+The unreachable case is a loop, not a rarity. Villager 300 blocks out over water: water
+deeper than 2 is impassable and unloaded chunks read as air and are impassable the same way,
+so `FindPath` exhausts all 12,000 and returns null. `ReturnHome` then re-orders every 4
+seconds for 90, which is about **23 full searches per cycle**, each with a log notification.
+The 120 second stand-down does hold, and then it starts over, forever, as long as a player
+is near enough to keep the entity active.
+
+Two things make the stand-down leakier than it looks:
+- `ffwander` punches through it. `PickSomewhereToGo` anchors to the village centre regardless
+  of how far away the villager is, so during the stand-down it issues a stroll order 300
+  blocks across the map every 6 to 22 seconds. Only bites in multiplayer, because single
+  player needs the village chunks loaded.
+- **The staged recovery does nothing in the case it was written for.** `PartWayHome` takes
+  the midpoint and calls `Ground.StandableIn`, which over open water returns -1, so it falls
+  back to `village.Centre`: the same unreachable target.
+
+### D5. The attack swing animation never plays. MED
+`AiTaskVillagerReact.cs:103` calls `StartAnimation("hit")`. `villager.json:303` declares
+`{ code: "hurt", animation: "hit", ... }`. Decompiled `AnimationManager.StartAnimation(string)`
+looks the string up in `AnimationsByMetaCode`, which is keyed by **`code`**, and returns
+false on a miss. So the string should be `"hurt"`.
+
+A bold villager fighting back stands perfectly still and deals damage out of thin air every
+1.5 seconds. The same call appears at `AiTaskVillagerBuilder.cs:164` and
+`AiTaskVillagerWork.cs:1091`, so it is the same one-line miss in three places.
+
+### D6. `villager.json`'s task list is not in priority order, so `ffwander` runs its side-effectful `OnStart` and is cancelled in the same tick. MED
+`villager.json:333-452`; `AiTaskVillagerWander.cs:47-61, 77-81`
+
+`StartNewTasks` iterates in JSON order and re-reads the slot each iteration. **The winner is
+always correct**, which the reviewer verified: a task started earlier is either the maximum
+or gets beaten by a later one, and the six jobs at equal 1.7 cannot preempt each other
+because the comparison is strict. But the losers listed first still run their `OnStart`, and
+`ffwander` is the one whose `OnStart` mutates shared state: it calls
+`Villager.OrderGoto(target, Stroll)` and its `OnStop` deliberately does not cancel it. So a
+stroll order survives the preemption and `ffgoto`, alone in slot 1 at 2.0, picks it up.
+
+At 21:00 a villager with no bed: wander ordered a stroll at 20:59, sleep preempts, `FindBed`
+returns null so sleep stands down, and the bedless villager walks off across the village at
+lights-out instead of standing down where it is.
+
+Sharper: `ffwander` is evaluated **before** `ffhome`, and `ffhome.ShouldRun` declines on
+`GotoTarget != null`. So a wander order issued earlier in the same tick suppresses the
+tether for that think cycle, and `FFTaskBase.ShouldExecute` has already consumed `ffhome`'s
+3 second clock. Limited in impact because wander's target is inside the claim, but the
+mechanism is load-bearing for the tether.
+
+### D7. Sleep can mount a different villager's bed. MED
+`AiTaskVillagerSleep.cs:147-157`. When `GetBlockEntity(bedPos)` is null it scans all four
+horizontal neighbours for any `BlockEntityBed` and mounts the first one found. The intent is
+to find the other half of the same bed; nothing checks that it is the same bed, let alone the
+assigned one. A barracks with beds side by side: A mounts B's bed, then B arrives and hits D1.
+
+### D8 to D15. Lower
+- `ReturnHome`'s `failures` is never reset on give-up and wraps (`if (failures > 6)
+  failures = 3`), so the warning prints "after 4 tries" forever while the real count is about
+  23 per cycle. The comment's claim that the cap stops every later trip skipping to a staged
+  journey is false: after the first cycle `failures` is already 3, so the first retry goes
+  straight to `PartWayHome`.
+- Writing one hand silently replaces the **other** hand's `ItemStack` object from the
+  attribute tree, because `MarkPathDirty` invokes listeners synchronously on both sides, so
+  every `SetHand` re-enters `ReadHandsFromAttributes` and rebuilds both slots. **Not
+  currently a visible failure**: both places that damage a tool call `RefreshHands()` on the
+  next line. Latent hazard, and the failure mode is the one the class comment says was
+  already paid for once.
+- The personality listener is registered on `"ffPersonality"` and `MarkPathDirty` matches by
+  prefix, so `ffPersonalityGen` fires it too. Harmless today.
+- `DevStats.TasksStarted` counts a bid, not a start, and the counter is named
+  `ai.tasks_started`. `DevStats.PathsFailed` conflates task give-ups with pathfinder failures.
+- Dead surface in the vendored pathfinder: `waypointAStar` constructed and unused;
+  `WaypointAStar.canStep` and `steppableCodes` dead; `climbableCodes` assigned and never read,
+  and with no vertical move generator **a villager cannot climb a ladder**; neither
+  `SetEntityCollisionBox` overload is ever called, so the A* probes with a hardcoded box
+  rather than the entity's declared `hitboxSize`.
+- The caching block accessor's `Begin()` and `Dispose()` are never called. **The staleness
+  worry does not apply the way it sounds**: it caches chunk references, not block values, so
+  a wall the village just built is visible immediately. What is unhandled is that a
+  process-lifetime singleton holds strong references to up to two chunks and can serve an
+  unloaded one under the old index. **Unsettled:** whether the server recycles `WorldChunk`
+  instances on unload. A one-line `Begin()` at the top of `FindPath` removes the question.
+- `Ground.IsStandable` excludes `EnumBlockMaterial.Snow`, which also excludes full snow
+  blocks, so `InColumn` falls through a snowpack to the soil. **Unsettled:** whether vanilla
+  `snowblock` has `replaceable >= 6000`, in which case line 39 already covers it and the
+  `Snow` case is redundant.
+- The idle-mutter rate is frame-rate dependent, because `EntityTalkUtil` rolls once per tick
+  with no `dt` scaling. Inherited from the engine, not the mod's bug, but it means the mutter
+  rate varies with the viewer's hardware while the conversation clock is correctly derived.
+
+---
+
+## E. The build pipeline
+
+`BuildingCatalogue.cs`, `VillageBuildSite.cs`, `VillageRegistry.Building.cs`,
+`MaterialRemap.cs`, `config/buildings.json`.
+
+Clean, and verified rather than assumed: rotation never touches slot 0 and always works on a
+`ClonePacked`, so the file on disk cannot be corrupted, and it correctly does **not**
+re-normalise offsets after `TransformWhilePacked`. Sizes and layout agree at every angle. The
+door really does end up in the right wall and the block variant turns with it. Rotation
+failure is honest: both failure paths leave the slot null so `CanFace` answers false.
+**Payment is atomic and cannot double-charge**, and the mid-loop rollback is correct. The
+material remap does not create a cost mismatch, because `resources.json` prices by fragment
+and `buildcosts.json` by material, neither species- nor rock-specific. The remap cache is
+world-safe because `Reset()` is called from `StartServerSide`. Beds still register even when
+the fittings fail, because the bed blocks are in `Layout`. Duplicate file names are caught. A
+malformed schematic is reported. Truncated files are priced for exactly the part that gets
+built. Two builders cannot share a site.
+
+### E1. Abandoning a site whose schematic is gone refunds nothing. The village eats the whole cost. CRITICAL
+`VillageRegistry.Building.cs:512-528`
+
+```
+if (site.Paid)
+{
+    BuildingPlan plan = Buildings?.Get(site.PlanCode);
+    if (plan != null) { ...refund... }
+    site.Paid = false;          // runs even when plan == null
+}
+```
+
+The only caller that reaches `Abandon` with a missing plan is `PlaceSlice:272-277`, whose
+reason string is literally "its plan no longer exists". So the one case the refund exists for
+is the one case it skips, and `site.Paid` is then cleared so the debt is unrecoverable.
+
+The docstring directly above it says: "A village that pays sixty wood for a house and then
+abandons the site because its schematic vanished has lost sixty wood to a bug." The code is
+that bug.
+
+Export `cottage.json`, let a village pay 66 wood and start it, rename the file, restart.
+
+### E2. Siting never looks at what is already standing there, and placement overwrites it with no check. CRITICAL
+`VillageRegistry.Building.cs:546-637` and `:327-347`
+
+`FindBuildSite` checks plots, other build sites, the cairn, the storehouse, ground height and
+water. **It never reads a single block of the footprint.** The five corner samples only ask
+`GroundAt` and `IsLiquid`. Then `PlaceSlice:345` does `ba.SetBlock(...)` unconditionally, and
+`SetSolidBlockInternal` calls `OnBlockRemoved` on whatever was there, which for a chest
+removes the block entity with no drops. `GetDrops` is never consulted and nothing is refused.
+
+A player puts a cairn next to the cabin they live in. Three days later a builder sites a
+cottage across it, and the walls, the chests and everything in them are silently overwritten
+while the log says the village finished a cottage.
+
+Worse than E5, because the clearing pass at least tries to be narrow. This one does not try.
+
+**[STARTED, LOST]** The designed fix: a `FootprintIsFree(x, y, z, w, d, h)` helper called per
+candidate after the flatness gate, walking the build volume and refusing the site on anything
+that is neither air, nor `IsGrowth`, nor `Ground.IsTerrain`. Terrain has to pass, because the
+origin is the lowest corner and on any slope the high side of the footprint has hillside in
+it; refusing that refuses every site that is not perfectly flat. That leaves E11 open, which
+is correct, because levelling is the digger's job and that job is not written.
+
+### E3. A building is reported finished on a counter, not on anything that landed. CRITICAL
+`VillageRegistry.Building.cs:327-352`, `:459-502`
+
+`site.Placed++` advances for every layout entry regardless of outcome: the two `continue`s,
+and a `SetBlock` that did nothing. Decompiled `BlockAccessorRelaxed.SetBlock`: null chunk,
+silent return. `placed++` counts the **call**. Nothing ever reads the position back. When the
+counter reaches `layout.Count`, `Finish` runs and logs "finished a {plan} at {pos}".
+
+`Finish` compounds it: `State = Done` and `Holdup` cleared **before** the fittings go in, and
+the fittings are in a try/catch that logs a warning and falls through to the "finished"
+notification. Inside the engine, `PlaceEntitiesAndBlockEntities` also continues past every
+per-entity failure without throwing.
+
+A chunk on the far side of the house is not resident. The village logs a finished cottage, the
+site reads Done with no holdup, and the cottage has a wall missing that nothing will come back
+for.
+
+**Unsettled:** whether a footprint corner can be non-resident while the builder ticks. Settle
+it by logging `ba.GetChunkAtBlockPos(at) == null` at `:345` for an in-game week and counting
+hits. The missing read-back is unconditional either way.
+
+### E4. `GroundAt` falls back to the worldgen height map in an unloaded chunk, and siting cannot tell the difference. HIGH
+`VillageRegistry.Plots.cs:604-628` used from `Building.cs:602`. Same root cause as C-D14.
+
+`GroundAt` returns the height-map hint when the walk finds nothing, which is exactly what an
+unloaded column produces. Siting then reads two air blocks, so `usable` stays true and both
+liquid tests pass, and five air columns are perfectly flat.
+
+A village sites a house in the middle of a lake, because over water the height map reports the
+lakebed and the water above it is invisible to an unloaded read. `ClearFootprint` then cuts
+nothing, `PlaceSlice` no-ops, and E3 reports it finished. The comment at `:608-611` is
+explicit that the water-in-a-pond case was fixed once. It is fixed only for loaded chunks.
+
+### E5. The clearing pass destroys player-placed logs, and the codebase already knows better. HIGH
+`VillageRegistry.Building.cs:430-457`
+
+```
+case EnumBlockMaterial.Wood:
+    return path.StartsWith("log", ...) || path.StartsWith("bamboo", ...);
+```
+
+`log-placed-{wood}-{rot}` is the player-placed log block and it starts with `"log"`. The
+docstring five lines up says "Only trunks qualify, and they are named as trunks." They are
+not. The mod's own lumberjack gets it right at `AiTaskVillagerLumberjack.cs:260-261`.
+
+A player's log cabin inside a claim: logs carry no block entity so the guard does not save
+them, the walls vanish, the drops are deliberately suppressed, and the doorframe and chests
+survive as a hollow shell.
+
+Two more in the same method. `EnumBlockMaterial.Plant` is crops, and a `BlockCrop` has no
+block entity, so a player's wheat in the footprint is destroyed with no drop. Berry bushes
+survive only because `BlockEntityBerryBush` exists. And `EnumBlockMaterial.Leaves` destroys
+player-placed decorative leaves.
+
+**[STARTED, LOST]** The designed fix: Plant returns false for `crop-`, Leaves returns false
+for anything containing `-placed`, and Wood accepts only `log-grown`, `logsection` and
+`bamboo-grown`.
+
+**Unsettled:** whether a player-placeable bamboo block starts with `bamboo`, and which blocks
+in 1.22.7 carry `Replaceable >= 6000` beyond snow layers and tall cover, since that fallback
+at `:456` is an open door for modded blocks. Both need the game's asset JSON.
+
+### E6. A schematic with no manifest entry is fully choosable, and the comment says the opposite. HIGH
+`BuildingCatalogue.cs:460-466`
+
+```
+complaints.Add(code + " has no entry in config/buildings.json, so no village will build it.");
+manifest = new BuildingManifest { Code = code, Name = code };
+```
+
+That default has `Cultures = Array.Empty` (so `BuiltBy` is true for every culture),
+`Need = Housing` (the top-priority need), `Tier = 0` and `MaxPerVillage = 0`. `RankFor`
+rejects none of those, so the plan ranks near the top.
+
+Combine with the loader accepting any `.json`: `LoadFromString` is a bare
+`JsonConvert.DeserializeObject<BlockSchematic>`, so **a JSON file that is not a schematic at
+all deserialises into an empty one without throwing.** `Cost` walks zero blocks, so
+`LedgerCost` is all zeros and `CanAfford` is trivially true.
+
+Drop any stray `.json` in `worldgen/schematics/`. Every village picks it, sites it, pays
+nothing, `PlaceSlice` hits `layout.Count == 0` and abandons, and because `CountBuilt` excludes
+abandoned sites the ranking is identical tomorrow. The village burns its one
+`MaxSitesAtOnce` slot on the same phantom house every day, forever, and builds nothing real.
+
+### E7. A dead or lost builder locks a site permanently, and it survives a restart. HIGH
+`VillageBuildSite.cs:94`, `VillageRegistry.Building.cs:179-191`
+
+`BuilderEntityId` is `[JsonProperty]` so it persists, and nothing in the registry or in
+village loading clears it. `OpenSiteFor` hands a site to another builder only when it is 0.
+
+Server killed while a builder holds a site. On reload the site carries a stale id, and if
+that villager is gone no builder will ever take it. It stays `IsOpen`, so
+`OpenSites >= MaxSitesAtOnce` (default 1) blocks `ConsiderBuilding`, and **the village never
+builds anything again**, with no log line anywhere.
+
+### E8 to E11. Medium
+- **`Cleared` is set before the clearing happens.** `:380`, the first statement of
+  `ClearFootprint`. If part of the footprint is in a non-resident chunk, those reads answer
+  air, nothing is cut, and the site is marked cleared for good. The house then goes up through
+  the grass, which is the defect 0.12.1 was written to fix, surviving at chunk boundaries.
+  **[STARTED, LOST]**: move the flag to the end of the method.
+- **Siting to a rotated footprint, then building unrotated.** `:78-98`. The overlap and
+  fixture checks run against the rotated size; **afterwards** `CanFace` is asked and on
+  failure `rotation = 0`. So a 5x11 plan sited at 90 degrees passes the overlap check as 11
+  wide by 5 deep and is then built 5 by 11, running six blocks into the wheat plot.
+  `ClearFootprint` uses the corrected rotation, so the clear box and the overlap box disagree.
+- A full refund for a site that is 99% built, with the blocks left standing. `:516-528`, and
+  acknowledged at `:678-681` where `OverlapsASite`'s comment calls the result "a ruin, and the
+  village has already been refunded for it". Material in the ledger and in the ground.
+  Reachable through `/ff village build cancel` (admin only) and through the plan-vanished path
+  once E1 is fixed. Related: the refund uses the plan's **current** `LedgerCost`, not what was
+  paid, and nothing stores what was paid.
+- Houses are sited to the lowest corner and the interior is never cleared of ground, so on
+  ground sloping by two the high side has terrain up to two blocks above the floor course and
+  nothing removes it. A tree inside the footprint is cut only up to `origin.Y + SizeY`,
+  leaving the upper trunk and canopy floating over the roof. A ridge crossing between the five
+  flatness samples is not measured at all.
+
+### E12 to E16. Low
+- Load complaints are swallowed when the folder is empty, which is the shipping state, because
+  the early return skips the warning loop. So a missing or unparsable `buildcosts.json` or
+  `buildings.json` produces nothing in the log today.
+- Manifest loading is silent about a null entry, a blank code, and a duplicate code (last
+  wins), and **nothing ever checks for a manifest entry with no matching file.** Also a bad
+  enum spelling makes Newtonsoft throw for the whole array, so one typo in one entry disables
+  every building in the game with a single warning line.
+- A build site whose plan has vanished collapses to 1x1 in `OverlapsASite`, so a standing ruin
+  stops reserving its ground and the next house is sited straight through it.
+- `SurveyWood` counts player-placed logs (`MaterialRemap.cs:178` matches `log-placed-*`), so a
+  village founded beside a player's birch cabin decides its whole architecture is birch. Same
+  root cause as E5, and the lumberjack's test is again the correct one.
+- Nothing tests `minY` against `ClaimDepthBelow`/`ClaimHeightAbove` when siting, so a house on
+  a steep hillside can sit outside the claim box vertically while every other system thinks it
+  is inside.
+
+---
+
+## Design decisions already made, not yet built
+
+From the conversation this sweep came out of. These are settled; they just need writing.
+
+- **Races stay humanoid.** The seraph is the only rig and the mod dresses villagers from
+  vanilla clothing, so anything that keeps a human silhouette costs a texture and maybe one
+  attached shape, and anything that changes the proportions costs a model, a walk cycle, an
+  idle and a wardrobe. Horns and antlers are cheap and fine. Cactus Emberkin is dropped. Put
+  the Emberkin identity in the architecture, not the body.
+- **Tier 0 is the ruin camp** and every other building description moved up one. Six tiers,
+  0 to 5, no seventh, because every tier number is baked into config arrays. The field manual
+  artifact is already updated for this; `buildings.json` entries will need `"tier": 1` where
+  they would have said 0.
+- **Field irrigation**, designed and partly built in 0.14.0: four wells at plus and minus 3
+  from the field centre. Still open is the **channel upgrade at higher tier** (two full-length
+  channels at plus and minus 3, better moisture, costs 15% of the field) hanging off the plot's
+  existing `Tier`.
+- **The founding seed kit is climate-aware** as of 0.14.0. What is not built is **crop choice
+  checking the climate on the re-sow path for a crop that died**, which 0.14.0 added, and
+  nothing else.
+
+## Corey's own outstanding jobs
+
+- `git push`. There are unpushed commits.
+- Export the tier 0 blueprints with `/we export`. They land in
+  `VintagestoryData/WorldEdit/` and get picked up from there; nothing needs sending.
+  Everything is authored in **oak and granite** and the mod swaps the species at placement.
+- Run the test list in the field manual artifact ("Schematic Bench"), which holds 63 checks
+  including nine for fixes nobody has ever watched happen.
+
+## A note on the review rule
+
+`CLAUDE.md` says to run an adversarial review before shipping anything non-trivial. Over the
+last few versions that rule found 22 defects in 0.14.0 across three rounds, **six of them in
+the fixes for the earlier ones**. Two of those six were mine and would have shipped: a guard
+written to protect chests from being replaced by a well also refused every field that had
+ever been tilled, because farmland is a block entity; and a fix for a flat search anchor
+introduced a climb that walked up tree trunks and called the canopy the ground.
+
+The rule earns its keep. Keep using it, and review the fixes, not just the original code.
