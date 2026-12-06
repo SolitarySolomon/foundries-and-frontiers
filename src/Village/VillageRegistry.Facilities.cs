@@ -324,8 +324,9 @@ namespace FoundriesFrontiers
             {
                 // A dead village's crate that has not been settled yet still holds a copy
                 // of a ledger, not anybody's goods. Hold it until it has been turned into
-                // what its village left instructions for.
-                if (HasRemainsFor(crate.VillageId))
+                // what its village left instructions for, or for the whole session when
+                // the village data did not load in full and its village may be alive.
+                if (MustHoldCrateOf(crate.VillageId))
                 {
                     handling = EnumHandling.PreventDefault;
                     byPlayer?.SendIngameError("ffstorehouse", "This storehouse is still being settled. Try again in a moment.");
@@ -346,17 +347,21 @@ namespace FoundriesFrontiers
 
             ReconcileFacilityAt(pos, true);
 
-            // **And the four neighbours, removal only.**
+            // **And the four neighbours.**
             //
-            // A bed is two blocks, and only the head is a facility. Breaking the feet
-            // fires a break event for the feet, and the engine then takes the head out
-            // with a raw SetBlock inside BlockBed.OnBlockRemoved, which fires nothing. So
-            // the head's facility and its owner survived with no bed under them: counted
-            // as housing, never freed, and slept in by nobody. Looking next door after
-            // every change is how the event that did fire catches the one that did not.
+            // A bed is two blocks, and only the head is a facility, and the event always
+            // names the other half. Breaking the feet fires a break event for the feet,
+            // and the engine then takes the head out with a raw SetBlock inside
+            // BlockBed.OnBlockRemoved, which fires nothing. So the head's facility and its
+            // owner survived with no bed under them: counted as housing, never freed, and
+            // slept in by nobody. Placing is the mirror image: BlockBed.TryPlaceBlock puts
+            // the feet at the clicked position, which is the one DidPlaceBlock reports,
+            // and the head one block along, so a placed bed was never filed until the
+            // next full scan. Looking next door after every change, both ways, is how the
+            // event that did fire catches the half it did not name.
             foreach (BlockFacing face in BlockFacing.HORIZONTALS)
             {
-                ReconcileFacilityAt(pos.AddCopy(face), false);
+                ReconcileFacilityAt(pos.AddCopy(face), true);
             }
         }
 

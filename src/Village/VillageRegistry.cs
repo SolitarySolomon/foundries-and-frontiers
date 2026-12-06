@@ -349,6 +349,7 @@ namespace FoundriesFrontiers
             byId.Remove(v.Id);
             loadedMembers.Remove(v.Id);
             seenToday.Remove(v.Id);
+            claimWatchedToday.Remove(v.Id);
 
             // Rate limits keyed by village id. Ids are never reused so these could not
             // misfire, but they were never removed either and simply accumulated.
@@ -438,10 +439,20 @@ namespace FoundriesFrontiers
             if (r != null && r.Pending) remainsPending.Add(r);
         }
 
-        /// <summary>Whether a dead village still has parts waiting to be dealt with.</summary>
-        public bool HasRemainsFor(long villageId)
+        /// <summary>
+        /// Whether a crate carrying this village id, with no living village behind it,
+        /// must be held as it is rather than treated as an ordinary box: its village left
+        /// instructions for the storehouse that have not run yet, or the village data did
+        /// not load in full and the village may well be alive in the part that was lost.
+        /// </summary>
+        public bool MustHoldCrateOf(long villageId)
         {
-            foreach (VillageRemains r in remainsPending) if (r.VillageId == villageId) return true;
+            if (villageId == 0) return false;
+            if (!villagesTrusted) return true;
+            foreach (VillageRemains r in remainsPending)
+            {
+                if (r.VillageId == villageId && r.HasStorehouse) return true;
+            }
             return false;
         }
 
@@ -475,6 +486,11 @@ namespace FoundriesFrontiers
         {
             IBlockAccessor ba = sapi.World.BlockAccessor;
             var pos = new BlockPos(r.StorehouseX, r.StorehouseY, r.StorehouseZ, 0);
+
+            // Asked here as well as by the sweep, because SettleOrphan runs from a queued
+            // task and the column may have unloaded since. A null block entity from an
+            // unloaded chunk is not "the crate is gone", and the instructions are kept.
+            if (!IsChunkLoaded(pos.X, pos.Y, pos.Z)) return;
 
             // Only the crate that was this village's. Anything else standing there now is
             // somebody else's business and is left alone.
@@ -528,13 +544,17 @@ namespace FoundriesFrontiers
         /// that nothing protects.
         ///
         /// A crate with no instructions is a leftover from a build that deleted the record
-        /// without them. It becomes an ordinary box holding what it holds: its village's
-        /// ledger is gone, so nothing it contains exists anywhere else, and the one thing
-        /// it must not do is go on looking like a living village's stores.
+        /// without them, and nobody can now say whether it was removed or abandoned. It is
+        /// treated as abandoned: it keeps RuinLootFraction of what its shelves showed, the
+        /// share any ruin keeps, rather than the whole ledger copy, and becomes an ordinary
+        /// box. It must not go on looking like a living village's stores.
+        ///
+        /// Never done when the village data did not load in full. Then the village may be
+        /// alive in the part that was lost, and ruining its crate would be permanent.
         /// </summary>
         public void SettleOrphan(BlockEntityStorehouse crate)
         {
-            if (crate == null || !saveLoaded || crate.Abandoned || crate.VillageId == 0) return;
+            if (crate == null || !villagesTrusted || crate.Abandoned || crate.VillageId == 0) return;
             if (Get(crate.VillageId) != null) return;
 
             foreach (VillageRemains r in remainsPending)
@@ -547,14 +567,21 @@ namespace FoundriesFrontiers
                 return;
             }
 
+            float fraction = GameMath.Clamp(FFConfig.Current.Village.RuinLootFraction, 0f, 1f);
             sapi.Logger.Warning(
-                "[F&F] The storehouse at {0} belonged to village #{1}, which no longer exists. It is an ordinary box now.",
-                crate.Pos, crate.VillageId);
-            crate.BecomeRuinAsItStands();
+                "[F&F] The storehouse at {0} belonged to village #{1}, which no longer exists and left no instructions. "
+                + "It is a ruin now, keeping {2:0.##} of what it held.",
+                crate.Pos, crate.VillageId, fraction);
+            crate.BecomeRuinAsItStands(fraction);
         }
 
-        /// <summary>Set once the world's villages have been read, so nothing calls a crate an orphan before then.</summary>
-        private bool saveLoaded;
+        /// <summary>
+        /// True once the world's villages have been read in full. False before the save is
+        /// read, and false for the whole session if any of it could not be read: a crate
+        /// pointing at a missing village may then belong to a living village that was in
+        /// the lost part, so no crate is called an orphan and all of them are held.
+        /// </summary>
+        private bool villagesTrusted;
 
         /// <summary>The biggest claim radius any tier can reach under the current config.</summary>
         private static int LargestClaimRadius()
@@ -707,6 +734,14 @@ namespace FoundriesFrontiers
         /// </summary>
         private readonly Dictionary<long, HashSet<long>> seenToday = new Dictionary<long, HashSet<long>>();
 
+        /// <summary>
+        /// Villages whose whole claim, plus the distance a villager may stray past it, was in
+        /// memory at some moment since the last observed day closed. Only on such a day
+        /// does "not seen" mean anything: with only the centre loaded, a villager on the far
+        /// side of a tier 5 claim is unloaded and perfectly alive.
+        /// </summary>
+        private readonly HashSet<long> claimWatchedToday = new HashSet<long>();
+
         private void NoteMembersSeen(Village v)
         {
             if (!seenToday.TryGetValue(v.Id, out HashSet<long> seen))
@@ -715,6 +750,24 @@ namespace FoundriesFrontiers
                 seenToday[v.Id] = seen;
             }
             foreach (FFVillager villager in LoadedMembers(v.Id)) seen.Add(villager.EntityId);
+
+            if (!claimWatchedToday.Contains(v.Id))
+            {
+                var cfg = FFConfig.Current.Village;
+                int reach = v.ClaimRadius + Math.Max(0, cfg.TetherSlackBlocks);
+                if (AreaLoaded(v.CentreX - reach, v.CentreY - cfg.ClaimDepthBelow, v.CentreZ - reach,
+                               v.CentreX + reach, v.CentreY + cfg.ClaimHeightAbove, v.CentreZ + reach))
+                {
+                    claimWatchedToday.Add(v.Id);
+                }
+            }
+        }
+
+        /// <summary>Forgets who was seen and whether the claim was watched, for a new day.</summary>
+        private void ForgetSeen(Village v)
+        {
+            if (seenToday.TryGetValue(v.Id, out HashSet<long> seen)) seen.Clear();
+            claimWatchedToday.Remove(v.Id);
         }
 
         /// <summary>
@@ -740,6 +793,11 @@ namespace FoundriesFrontiers
             NoteMembersSeen(v);
             seenToday.TryGetValue(v.Id, out HashSet<long> seen);
 
+            // A day on which only part of the claim was ever in memory proves nothing about
+            // anybody who was not seen, so it gives no strikes. It does still clear them
+            // for anyone who was seen.
+            bool wholeClaimWatched = claimWatchedToday.Contains(v.Id);
+
             var lost = new List<long>();
             foreach (long id in v.MemberIds)
             {
@@ -748,6 +806,8 @@ namespace FoundriesFrontiers
                     v.MemberMissedDays.Remove(id);
                     continue;
                 }
+
+                if (!wholeClaimWatched) continue;
 
                 v.MemberMissedDays.TryGetValue(id, out int missed);
                 missed++;
@@ -772,7 +832,7 @@ namespace FoundriesFrontiers
                 foreach (long id in stale) v.MemberMissedDays.Remove(id);
             }
 
-            seen?.Clear();
+            ForgetSeen(v);
         }
 
         // --- tier --------------------------------------------------------------------
@@ -1010,7 +1070,7 @@ namespace FoundriesFrontiers
                     // Who was seen is a question about the day that just closed, so it is
                     // forgotten after the first turn whether or not it was asked.
                     bool reconcile = dayObserved;
-                    if (!dayObserved && caughtUp == 0 && seenToday.TryGetValue(v.Id, out HashSet<long> seen)) seen.Clear();
+                    if (!dayObserved && caughtUp == 0) ForgetSeen(v);
 
                     v.LastSimulatedDay += 1;
                     caughtUp++;
@@ -1960,9 +2020,11 @@ namespace FoundriesFrontiers
             remainsPending.Clear();
             nextId = 1;
 
-            // Set whatever happens below. A save that failed to read leaves no villages,
-            // and a crate pointing at one is then genuinely an orphan.
-            saveLoaded = true;
+            // Only set when everything below was read. Setting it regardless, as this did,
+            // meant a save that half failed turned every crate of every lost village into
+            // a ruin the moment its chunk loaded: permanent, and free loot of a whole
+            // ledger copy, for villages that were alive and only missing from memory.
+            villagesTrusted = false;
 
             byte[] raw = null;
             try
@@ -1971,6 +2033,7 @@ namespace FoundriesFrontiers
                 if (raw == null || raw.Length == 0)
                 {
                     sapi.Logger.Notification("[F&F] No villages in this world yet.");
+                    villagesTrusted = true;
                     return;
                 }
 
@@ -2029,6 +2092,17 @@ namespace FoundriesFrontiers
                 foreach (VillageRemains r in remainsPending) if (r.VillageId >= nextId) nextId = r.VillageId + 1;
 
                 sapi.Logger.Notification("[F&F] Loaded {0} village(s).", byId.Count);
+
+                if (lostAny)
+                {
+                    sapi.Logger.Warning(
+                        "[F&F] Some villages could not be read, so no storehouse will be treated as an orphan this session. "
+                        + "Crates pointing at a missing village are held as they are until the data is fixed.");
+                }
+                else
+                {
+                    villagesTrusted = true;
+                }
             }
             catch (Exception e)
             {

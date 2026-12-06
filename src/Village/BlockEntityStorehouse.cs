@@ -459,14 +459,39 @@ namespace FoundriesFrontiers
         }
 
         /// <summary>
-        /// Cuts the link to a village that no longer exists and leaves the contents as
-        /// they are. For a crate found pointing at a dead village with no instructions
-        /// about what it should become. Its ledger is gone, so nothing here is held
-        /// anywhere else, and an ordinary box that spills when broken is the honest state.
+        /// Cuts the link to a village that no longer exists and keeps only the share a ruin
+        /// keeps of what was on the shelves. For a crate found pointing at a dead village
+        /// with no instructions about what it should become.
+        ///
+        /// Not the whole of it. The shelves were a copy of the ledger, up to a row of full
+        /// stacks per pool, and handing all of that over is the free stores A4 was about,
+        /// with the deletion swapped for a spill. Every stack is cut to the fraction,
+        /// rounded down, which never gives more than an abandonment would have.
         /// </summary>
-        public void BecomeRuinAsItStands()
+        public void BecomeRuinAsItStands(float survivingFraction)
         {
             if (Api?.Side != EnumAppSide.Server) return;
+
+            float keep = GameMath.Clamp(survivingFraction, 0f, 1f);
+
+            rebuilding = true;
+            try
+            {
+                for (int i = 0; i < Inventory.Count; i++)
+                {
+                    ItemStack stack = Inventory[i].Itemstack;
+                    if (stack == null) continue;
+
+                    int left = (int)Math.Floor(stack.StackSize * keep);
+                    if (left <= 0) Inventory[i].Itemstack = null;
+                    else stack.StackSize = left;
+                    Inventory[i].MarkDirty();
+                }
+            }
+            finally
+            {
+                rebuilding = false;
+            }
 
             RuinedName = string.IsNullOrEmpty(VillageName) ? "" : VillageName;
             Abandoned = true;
@@ -576,7 +601,7 @@ namespace FoundriesFrontiers
 
             // A dead village's crate still waiting to be settled holds a copy of a ledger
             // that no longer exists. Spilling it would be goods from nowhere.
-            if (VillageId != 0 && registry != null && registry.HasRemainsFor(VillageId))
+            if (VillageId != 0 && registry != null && registry.MustHoldCrateOf(VillageId))
             {
                 Inventory?.Clear();
                 return;
