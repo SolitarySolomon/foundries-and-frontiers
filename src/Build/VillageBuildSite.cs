@@ -76,6 +76,18 @@ namespace FoundriesFrontiers
         /// </summary>
         [JsonProperty] public int Rotation;
 
+        /// <summary>
+        /// The footprint as sited, already turned: width along X and depth along Z. Zero
+        /// on a site made before this was recorded.
+        ///
+        /// Kept on the site because the plan can vanish, and a site whose plan has gone
+        /// used to collapse to a single block when anything asked how much ground it
+        /// covered. A ruin then stopped reserving its ground and the next house was sited
+        /// straight through it.
+        /// </summary>
+        [JsonProperty] public int SizeX;
+        [JsonProperty] public int SizeZ;
+
         /// <summary>Whether the materials have been taken out of the ledger yet.</summary>
         [JsonProperty] public bool Paid;
 

@@ -106,6 +106,8 @@ namespace FoundriesFrontiers
                 Y = where.Y,
                 Z = where.Z,
                 Rotation = rotation,
+                SizeX = Math.Max(1, plan.SizeXFor(sapi.World, rotation)),
+                SizeZ = Math.Max(1, plan.SizeZFor(sapi.World, rotation)),
                 Total = Math.Max(1, layout.Count),
                 LayoutCount = layout.Count,
                 StartedTotalDays = sapi.World.Calendar.TotalDays,
@@ -1065,9 +1067,12 @@ namespace FoundriesFrontiers
                 // cost the player a salvage they were entitled to.
                 if (s.State == EnumBuildState.Abandoned && s.Placed <= 0) continue;
 
-                BuildingPlan other = Buildings?.Get(s.PlanCode);
-                int ow = Math.Max(1, other == null ? 1 : other.SizeXFor(sapi.World, s.Rotation));
-                int od = Math.Max(1, other == null ? 1 : other.SizeZFor(sapi.World, s.Rotation));
+                // The size recorded when it was sited, because the plan may have gone.
+                // A site from before that was recorded asks the plan, and with no plan
+                // either there is nothing left that knows, and it counts as one block.
+                BuildingPlan other = s.SizeX > 0 && s.SizeZ > 0 ? null : Buildings?.Get(s.PlanCode);
+                int ow = s.SizeX > 0 ? s.SizeX : Math.Max(1, other == null ? 1 : other.SizeXFor(sapi.World, s.Rotation));
+                int od = s.SizeZ > 0 ? s.SizeZ : Math.Max(1, other == null ? 1 : other.SizeZFor(sapi.World, s.Rotation));
 
                 int margin = FFConfig.Current.Build.SeparationBlocks;
                 bool clear = x + w - 1 + margin < s.X
