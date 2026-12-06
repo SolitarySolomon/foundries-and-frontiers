@@ -243,22 +243,91 @@ namespace FoundriesFrontiers
             // matching on the code would call it pottery, so ask the game whether there
             // is a meal in it first. An empty bowl has no servings and falls through to
             // the fragment rules, where it correctly reads as clay.
-            if (ServingsIn(stack) > 0) return EnumVillageResource.Food;
+            //
+            // A meal with a poisonous ingredient in it is refused outright rather than
+            // falling through, because the rules below would read the pot as clay and
+            // the village would take a pot of death cap stew as pottery.
+            if (ServingsIn(stack) > 0)
+            {
+                return MealIsPoisonous(stack) ? null : EnumVillageResource.Food;
+            }
 
             string code = stack.Collectible.Code.ToShortString().ToLowerInvariant();
+            bool poisonous = IsPoisonous(stack);
 
             foreach (EnumVillageResource r in VillageResources.All)
             {
                 if (!rules.TryGetValue(r, out ResourceRule rule)) continue;
+                if (r == EnumVillageResource.Food && poisonous) continue;
                 if (Matches(rule, code)) return r;
             }
 
-            if (foodFallbackFromNutrition && stack.Collectible.NutritionProps != null)
+            // The fallback is for food the table has never heard of. It must not overrule
+            // the table on food it has heard of and refused: every exclude entry is there
+            // because the thing still looks like food, so it always carries nutrition, and
+            // a fallback that only asks "is it edible" fired on exactly the items the food
+            // rule had just turned away. Death caps came home as food income that way.
+            if (foodFallbackFromNutrition
+                && !poisonous
+                && stack.Collectible.NutritionProps != null
+                && !(rules.TryGetValue(EnumVillageResource.Food, out ResourceRule food) && IsExcluded(food, code)))
             {
                 return EnumVillageResource.Food;
             }
 
             return null;
+        }
+
+        /// <summary>
+        /// Whether the game says eating this hurts.
+        ///
+        /// The exclude list names the poisonous mushrooms the config author knew about.
+        /// The game already knows all of them: a death cap carries a health of -50 in its
+        /// own nutrition properties, and so does every poisonous thing another mod adds.
+        /// Reading it catches the ones nobody listed, bitter bolete among them.
+        /// </summary>
+        private bool IsPoisonous(ItemStack stack)
+        {
+            FoodNutritionProperties props;
+            try
+            {
+                props = stack.Collectible.GetNutritionProperties(api?.World, stack, null);
+            }
+            catch
+            {
+                props = stack.Collectible.NutritionProps;
+            }
+            return props != null && props.Health < 0;
+        }
+
+        /// <summary>
+        /// Whether any ingredient in a meal would hurt the eater.
+        ///
+        /// Asked through the game's own per-ingredient lookup, which is what it uses when
+        /// someone eats the meal, so an ingredient poisonous only once cooked (or only
+        /// raw) is judged the way the game judges it.
+        /// </summary>
+        private bool MealIsPoisonous(ItemStack stack)
+        {
+            if (stack.Collectible is not IBlockMealContainer meal) return false;
+            try
+            {
+                ItemStack[] contents = meal.GetNonEmptyContents(api?.World, stack);
+                if (contents == null) return false;
+                foreach (ItemStack ingredient in contents)
+                {
+                    FoodNutritionProperties props =
+                        BlockMeal.GetIngredientStackNutritionProperties(api?.World, ingredient, null);
+                    if (props != null && props.Health < 0) return true;
+                }
+            }
+            catch
+            {
+                // Could not see inside. Say so by refusing rather than by guessing that it
+                // is safe: a refused meal stays in the player's hands, an accepted one is gone.
+                return true;
+            }
+            return false;
         }
 
         /// <summary>
@@ -423,28 +492,33 @@ namespace FoundriesFrontiers
             return false;
         }
 
+        /// <summary>
+        /// Whether this pool's rules turn the code away, whatever its match list says.
+        /// Separate from Matches because the nutrition fallback needs the refusal on its
+        /// own: an excluded code is a decision, not an absence of one.
+        /// </summary>
+        private static bool IsExcluded(ResourceRule rule, string code)
+        {
+            foreach (string exact in rule.ExcludeExact)
+            {
+                if (string.Equals(exact, code, StringComparison.OrdinalIgnoreCase)) return true;
+            }
+
+            foreach (string bad in rule.Exclude)
+            {
+                if (code.Contains(bad)) return true;
+            }
+            return false;
+        }
+
+        /// <summary>Rules are normalised at load, so every array here is non-null and lowercased.</summary>
         private static bool Matches(ResourceRule rule, string code)
         {
-            if (rule.ExcludeExact != null)
-            {
-                foreach (string exact in rule.ExcludeExact)
-                {
-                    if (string.Equals(exact, code, StringComparison.OrdinalIgnoreCase)) return false;
-                }
-            }
+            if (IsExcluded(rule, code)) return false;
 
-            if (rule.Exclude != null)
-            {
-                foreach (string bad in rule.Exclude)
-                {
-                    if (!string.IsNullOrEmpty(bad) && code.Contains(bad.ToLowerInvariant())) return false;
-                }
-            }
-
-            if (rule.Match == null) return false;
             foreach (string frag in rule.Match)
             {
-                if (!string.IsNullOrEmpty(frag) && code.Contains(frag.ToLowerInvariant())) return true;
+                if (code.Contains(frag)) return true;
             }
             return false;
         }
