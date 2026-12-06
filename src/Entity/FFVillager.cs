@@ -676,6 +676,12 @@ namespace FoundriesFrontiers
                 // and a watched attribute changing does not re-run a line that read it
                 // once. Without this listener a re-rolled villager keeps talking at their
                 // old personality's rate until the chunk is reloaded.
+                //
+                // Listeners match by prefix (SyncedTreeAttribute.MarkPathDirty uses
+                // StartsWithOrdinal, decompiled), so this also fires for "ffPersonalityGen".
+                // That is fine only because ApplyTalkRate is idempotent. Anything added to
+                // this listener must stay that way; renaming the saved key to dodge the
+                // prefix would need a migration of every existing villager for no gain.
                 WatchedAttributes.RegisterModifiedListener(AttrPersonality, ApplyTalkRate);
 
                 // Villagers should sit under the ambience, not on top of it.
@@ -734,7 +740,7 @@ namespace FoundriesFrontiers
         /// <summary>
         /// Scaled by personality, so a quiet villager really is quieter and a warm one
         /// really is chattier, without anybody becoming exhausting. Client side only:
-        /// talkUtil does not exist on the server.
+        /// talkUtil does not exist on the server. Must stay idempotent: see the listener.
         /// </summary>
         private void ApplyTalkRate()
         {
