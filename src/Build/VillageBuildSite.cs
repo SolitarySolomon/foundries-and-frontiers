@@ -76,8 +76,31 @@ namespace FoundriesFrontiers
         /// </summary>
         [JsonProperty] public int Rotation;
 
+        /// <summary>
+        /// The footprint as sited, already turned: width along X and depth along Z. Zero
+        /// on a site made before this was recorded.
+        ///
+        /// Kept on the site because the plan can vanish, and a site whose plan has gone
+        /// used to collapse to a single block when anything asked how much ground it
+        /// covered. A ruin then stopped reserving its ground and the next house was sited
+        /// straight through it.
+        /// </summary>
+        [JsonProperty] public int SizeX;
+        [JsonProperty] public int SizeZ;
+
         /// <summary>Whether the materials have been taken out of the ledger yet.</summary>
         [JsonProperty] public bool Paid;
+
+        /// <summary>
+        /// What was actually taken out of the ledger, per resource, when the site was paid
+        /// for. Null on a site paid before this was recorded.
+        ///
+        /// A refund has to come from here and not from the plan. The one time a site is
+        /// abandoned for want of a plan is when its schematic has gone, and then there is
+        /// no plan to read a cost from; and a re-exported schematic has a different cost
+        /// from the one the village paid.
+        /// </summary>
+        [JsonProperty] public float[] PaidCost;
 
         /// <summary>
         /// Whether the standing growth inside the footprint has been cut back yet.
@@ -89,6 +112,26 @@ namespace FoundriesFrontiers
         [JsonProperty] public bool Cleared;
 
         [JsonProperty] public double StartedTotalDays;
+
+        /// <summary>
+        /// When the next block's position was first found taken by something that is not
+        /// the village's, or -1 when nothing is in the way. Persisted so that a restart
+        /// does not reset the clock on a site that can never finish.
+        /// </summary>
+        [JsonProperty] public double BlockedSinceTotalDays = -1;
+
+        /// <summary>
+        /// How far the first attempt had got, when this site was started again from block
+        /// zero because its layout changed, or 0 if it never was. While the cursor is short
+        /// of this, placement may write over blocks of its own plan, since those are its own
+        /// walls; past it, a matching block is a player's made of the same planks. A refund
+        /// counts the larger of this and the cursor, so it never pays for standing walls.
+        /// Replaced a flag that, once set, never cleared.
+        /// </summary>
+        [JsonProperty] public int PlacedBeforeRestart;
+
+        /// <summary>Still inside the stretch the first attempt had already built.</summary>
+        [JsonIgnore] public bool Restarted => Placed < PlacedBeforeRestart;
 
         /// <summary>Who is working on it, or 0 for nobody.</summary>
         [JsonProperty] public long BuilderEntityId;

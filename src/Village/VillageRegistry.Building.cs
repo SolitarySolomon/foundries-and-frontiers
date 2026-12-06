@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using Vintagestory.API.Common;
 using Vintagestory.API.MathTools;
+using Vintagestory.GameContent;
 
 namespace FoundriesFrontiers
 {
@@ -106,6 +107,8 @@ namespace FoundriesFrontiers
                 Y = where.Y,
                 Z = where.Z,
                 Rotation = rotation,
+                SizeX = Math.Max(1, plan.SizeXFor(sapi.World, rotation)),
+                SizeZ = Math.Max(1, plan.SizeZFor(sapi.World, rotation)),
                 Total = Math.Max(1, layout.Count),
                 LayoutCount = layout.Count,
                 StartedTotalDays = sapi.World.Calendar.TotalDays,
@@ -185,9 +188,30 @@ namespace FoundriesFrontiers
             {
                 if (!s.IsOpen) continue;
                 if (s.BuilderEntityId == builderId) return s;
-                if (free == null && s.BuilderEntityId == 0) free = s;
+                if (free == null && !HeldByAWorkingBuilder(village, s)) free = s;
             }
             return free;
+        }
+
+        /// <summary>
+        /// Whether the builder a site names is really there to work it.
+        ///
+        /// The holder's id is persisted, and nothing clears it if the server stops while a
+        /// builder holds a site or if that builder dies or leaves. A site held by somebody
+        /// who will never come back stayed open, so the village's one build slot was full,
+        /// and it never built anything again with no line in any log. A holder that is not
+        /// a loaded, living builder of this village is treated as nobody. One that is
+        /// merely unloaded is not working the site either, and whoever is here may take it.
+        /// </summary>
+        private bool HeldByAWorkingBuilder(Village village, VillageBuildSite s)
+        {
+            if (s.BuilderEntityId == 0) return false;
+
+            FFVillager holder = sapi.World.GetEntityById(s.BuilderEntityId) as FFVillager;
+            return holder != null
+                && holder.Alive
+                && holder.Trade == EnumTrade.Builder
+                && holder.VillageId == village.Id;
         }
 
         // --- paying --------------------------------------------------------------------
@@ -239,6 +263,7 @@ namespace FoundriesFrontiers
                 }
             }
 
+            site.PaidCost = (float[])plan.LedgerCost.Clone();
             site.Paid = true;
             site.State = EnumBuildState.Building;
             site.Holdup = "";
@@ -264,6 +289,10 @@ namespace FoundriesFrontiers
         /// what happens here. Blocks are placed individually from the packed data in the
         /// schematic's own order, so a half built house is genuinely half built and
         /// breaking it does what breaking it should.
+        ///
+        /// Returns how many layout positions this call confirmed: written and read back,
+        /// or found already standing. Zero means nothing moved and the site's holdup says
+        /// why. The site's own cursor only ever advances past a block that is there.
         /// </summary>
         public int PlaceSlice(Village village, VillageBuildSite site, int blocks)
         {
@@ -299,6 +328,16 @@ namespace FoundriesFrontiers
                     + "Starting it again from the beginning.",
                     plan.Name, site.Origin, site.LayoutCount, layout.Count);
 
+                // Its own walls from the first attempt are standing. Remember how far it got,
+                // so placement may write over its own blocks until it is past that point and
+                // a refund does not pay for walls that are still there; and mark it cleared
+                // before the cursor drops to zero, or the clearing pass would treat it as a
+                // fresh site.
+                if (site.Placed > 0)
+                {
+                    site.Cleared = true;
+                    site.PlacedBeforeRestart = Math.Max(site.PlacedBeforeRestart, site.Placed);
+                }
                 site.Placed = 0;
                 site.LayoutCount = layout.Count;
                 site.Total = Math.Max(1, layout.Count);
@@ -321,13 +360,21 @@ namespace FoundriesFrontiers
             if (!site.Cleared)
             {
                 if (site.Placed > 0) site.Cleared = true;
-                else ClearFootprint(plan, site);
+                else if (!ClearFootprint(plan, site))
+                {
+                    // Building now would put the house up through whatever is standing in
+                    // the part that could not be seen. Wait until it can.
+                    site.Holdup = "part of the site is not loaded, so it cannot be cleared yet";
+                    return 0;
+                }
             }
+
+            HashSet<int> ownBlocks = null;
 
             while (site.Placed < layout.Count && placed < blocks)
             {
-                (BlockPos offset, Block authored) = layout[site.Placed++];
-                if (authored == null || authored.Id == 0) continue;
+                (BlockPos offset, Block authored) = layout[site.Placed];
+                if (authored == null || authored.Id == 0) { site.Placed++; continue; }
 
                 // Every blueprint is hand-built in oak and granite. This is where those
                 // become the wood and the rock this village actually stands in, so one
@@ -337,14 +384,62 @@ namespace FoundriesFrontiers
                 Block block = MaterialRemap.Localise(sapi.World, authored, village.WoodType, village.RockType);
 
                 var at = new BlockPos(origin.X + offset.X, origin.Y + offset.Y, origin.Z + offset.Z, 0);
-                if (!ba.IsValidPos(at)) continue;
 
                 // Water and lava live on their own layer. Writing a fluid into the solid
                 // layer erases the block placed underneath it a moment earlier, which is
                 // how a well ends up as a hole.
-                ba.SetBlock(block.BlockId, at, block.ForFluidsLayer ? 2 : 1);
+                int layer = block.ForFluidsLayer ? BlockLayersAccess.Fluid : BlockLayersAccess.Solid;
+
+                // Siting checked the footprint, but days can pass between siting and this
+                // block, and a player can build in that time. Look before writing:
+                // SetBlock over a chest removes its block entity and everything in it with
+                // no drops, and nothing would ever say so.
+                bool valid = ba.IsValidPos(at);
+
+                // A read in a chunk that is not resident answers air, and a write there is
+                // a silent no-op (decompiled: BlockAccessorRelaxed.SetBlock returns on a
+                // null chunk). Counting that as placed is how a house came to be logged
+                // finished with a wall missing. Wait for it instead. Not a reason to give
+                // up: it loads when somebody comes near, and the builder is standing here.
+                if (valid && ba.GetChunkAtBlockPos(at) == null)
+                {
+                    if (placed > 0) site.BlockedSinceTotalDays = -1;
+                    site.Holdup = "part of the site, at " + at + ", is not loaded";
+                    return placed;
+                }
+
+                Block there = valid ? ba.GetBlock(at, layer) : null;
+                if (there != null && there.Id == block.BlockId)
+                {
+                    // Already standing, from before a restart. Nothing to do.
+                    site.Placed++;
+                    placed++;
+                    continue;
+                }
+
+                if (there == null || !MayPlaceOver(at, there, layer, site, plan, village, ref ownBlocks))
+                {
+                    if (placed > 0) site.BlockedSinceTotalDays = -1;
+                    Obstructed(village, site, at, there);
+                    return placed;
+                }
+
+                ba.SetBlock(block.BlockId, at, layer);
+
+                // The cursor is a count of blocks that are standing, not of calls made.
+                // Read it back, and do not move on from a block that did not take.
+                if (ba.GetBlock(at, layer)?.Id != block.BlockId)
+                {
+                    if (placed > 0) site.BlockedSinceTotalDays = -1;
+                    Stuck(village, site, "the " + block.Code?.ToShortString() + " at " + at + " would not stay placed");
+                    return placed;
+                }
+
+                site.Placed++;
                 placed++;
             }
+
+            if (placed > 0) { site.BlockedSinceTotalDays = -1; site.Holdup = ""; }
 
             if (site.Placed >= layout.Count)
             {
@@ -352,6 +447,78 @@ namespace FoundriesFrontiers
             }
 
             return placed;
+        }
+
+        /// <summary>
+        /// How many in-game days a site may sit behind something that is not the village's
+        /// before the village gives it up. Long enough for a player who dropped a torch in
+        /// the way to notice the holdup and move it; short enough that one stray block does
+        /// not hold the village's only build slot for good.
+        /// </summary>
+        private const double ObstructedGiveUpDays = 2.0;
+
+        /// <summary>
+        /// Whether the block found at a layout position may be written over: air, growth,
+        /// terrain, or a block of this same building left over from an earlier attempt
+        /// that was restarted, as long as it holds nothing.
+        /// </summary>
+        private bool MayPlaceOver(
+            BlockPos at, Block there, int layer, VillageBuildSite site, BuildingPlan plan, Village village,
+            ref HashSet<int> own)
+        {
+            if (there.Id == 0) return true;
+
+            if (layer == BlockLayersAccess.Fluid) return there.IsLiquid();
+
+            if (MayBuildOver(at, there)) return true;
+            if (sapi.World.BlockAccessor.GetBlockEntity(at) != null) return false;
+
+            // A site whose layout changed under it starts again from block zero, and its
+            // own walls are then the thing standing in the way. Those are the village's.
+            // Only then: a player's plank wall is made of the same planks as the plan.
+            if (!site.Restarted) return false;
+            if (own == null)
+            {
+                own = new HashSet<int>();
+                foreach ((BlockPos _, Block b) in plan.LayoutFor(sapi.World, site.Rotation))
+                {
+                    if (b == null) continue;
+                    own.Add(MaterialRemap.Localise(sapi.World, b, village.WoodType, village.RockType).BlockId);
+                }
+            }
+            return own.Contains(there.BlockId);
+        }
+
+        /// <summary>
+        /// Something that is not the village's is standing where the next block goes.
+        /// The site stops and says so, and after a couple of days of that it is given up,
+        /// because an open site holds the village's build slot and a site that can never
+        /// finish would hold it forever.
+        /// </summary>
+        private void Obstructed(Village village, VillageBuildSite site, BlockPos at, Block there)
+        {
+            string what = there?.Code?.ToShortString();
+            Stuck(village, site, what == null
+                ? "the next block at " + at + " is outside the world"
+                : "a " + what + " that is not the village's is in the way at " + at);
+        }
+
+        /// <summary>
+        /// The site cannot place its next block, for a reason that will not go away by
+        /// itself. It says why, and after a couple of in-game days of that it is given up.
+        /// </summary>
+        private void Stuck(Village village, VillageBuildSite site, string why)
+        {
+            double now = sapi.World.Calendar.TotalDays;
+            if (site.BlockedSinceTotalDays < 0) site.BlockedSinceTotalDays = now;
+
+            if (now - site.BlockedSinceTotalDays >= ObstructedGiveUpDays)
+            {
+                Abandon(village, site, why + ", for " + ObstructedGiveUpDays.ToString("0") + " days");
+                return;
+            }
+
+            site.Holdup = why;
         }
 
         /// <summary>
@@ -375,9 +542,13 @@ namespace FoundriesFrontiers
         /// a site would have found the cheapest forestry in the game, and felling trees is
         /// the lumberjack's work and is paid for in axe wear.
         /// </summary>
-        private void ClearFootprint(BuildingPlan plan, VillageBuildSite site)
+        private bool ClearFootprint(BuildingPlan plan, VillageBuildSite site)
         {
-            site.Cleared = true;
+            // The flag is set at the end, and only if every column could be seen. It used
+            // to be the first statement here, so a footprint partly in an unloaded chunk
+            // read air there, cut nothing, and was marked cleared for good: the house then
+            // went up through the grass at chunk boundaries.
+            bool unseen = false;
 
             IBlockAccessor ba = sapi.World.BlockAccessor;
             BlockPos origin = site.Origin;
@@ -397,6 +568,7 @@ namespace FoundriesFrontiers
                     {
                         pos.Set(origin.X + dx, origin.Y + dy, origin.Z + dz);
                         if (!ba.IsValidPos(pos)) continue;
+                        if (ba.GetChunkAtBlockPos(pos) == null) { unseen = true; continue; }
 
                         Block b = ba.GetBlock(pos);
                         if (!IsGrowth(pos, b)) continue;
@@ -413,6 +585,11 @@ namespace FoundriesFrontiers
                     "[F&F] Cleared {0} block(s) of growth from the {1} site at {2}.",
                     cut, plan.Name, origin);
             }
+
+            if (unseen) return false;
+
+            site.Cleared = true;
+            return true;
         }
 
         /// <summary>
@@ -426,75 +603,99 @@ namespace FoundriesFrontiers
         /// happened to be queued over a player's cabin swept the cabin, which is the
         /// opposite of the rule this whole mod is built round. Only trunks qualify, and
         /// they are named as trunks.
+        ///
+        /// **And "named as a trunk" means grown, not placed.** `log-placed-*` is the block a
+        /// player builds a cabin from, and it starts with "log" exactly as a trunk does, so
+        /// a prefix test on "log" swept log cabins. Every trunk block in 1.22.7 carries a
+        /// `type` variant of grown or placed, and only the grown one is taken. The same
+        /// goes for leaves (`leaves-placed-*` is decoration) and for Plant, which is crops
+        /// and hay bales as well as grass: Plant is an allow list of wild things by first
+        /// code part, because a crop has no block entity and a player's wheat would
+        /// otherwise vanish with no drop.
         /// </summary>
         private bool IsGrowth(BlockPos pos, Block b)
         {
             if (b == null || b.Id == 0) return false;
             if (b.IsLiquid()) return false;
 
+            string path = b.Code?.Path;
+            if (path == null) return false;
+
+            // The one exception to the rule below. A resin-bearing trunk in a standing pine
+            // or acacia carries a block entity for its resin, which is the tree's own state
+            // and nobody's property, and refusing it refused every site with such a pine
+            // in it. Only the grown resin logs; nothing a player places has this code.
+            if (path.StartsWith("log-resin", StringComparison.OrdinalIgnoreCase)) return true;
+
             // Anything with a block entity is holding state somebody cares about: stored
             // items, a village's ledger crate, a bed somebody sleeps in. Never.
             if (sapi.World.BlockAccessor.GetBlockEntity(pos) != null) return false;
 
-            string path = b.Code?.Path;
-
             switch (b.BlockMaterial)
             {
                 case EnumBlockMaterial.Plant:
+                    // Wild things only. Not on this list, and so left alone: crop, deadcrop,
+                    // hay, pumpkin, cropprop, pineapple, and anything a mod adds.
+                    return WildPlants.Contains(b.FirstCodePart());
+
                 case EnumBlockMaterial.Leaves:
-                    return true;
+                    // leaves-placed, leavesbranchy-placed, leavesnarrow-placed,
+                    // bambooleaves-placed: all somebody's decoration.
+                    return path.IndexOf("-placed", StringComparison.OrdinalIgnoreCase) < 0;
 
                 case EnumBlockMaterial.Wood:
-                    // A trunk, and nothing else made of wood.
-                    return path != null
-                        && (path.StartsWith("log", StringComparison.OrdinalIgnoreCase)
-                         || path.StartsWith("bamboo", StringComparison.OrdinalIgnoreCase));
+                    // A grown trunk, and nothing else made of wood.
+                    return MaterialRemap.IsGrownTrunk(b);
             }
 
-            // Snow layers and the loose cover the engine already calls replaceable. Soil,
-            // sand, gravel and stone all sit well below this line and are never touched.
+            // Snow layers and the loose cover the engine itself places straight through:
+            // Block.IsReplacableBy answers true for anything at 6000 or above being
+            // replaced by a block with a lower number, which is every solid block. So a
+            // player placing a block here would erase this too, with no drop. Soil, sand,
+            // gravel and stone all sit well below this line and are never touched.
             return b.Replaceable >= 6000;
         }
 
+        /// <summary>
+        /// First code parts of the Plant-material blocks worldgen scatters and nobody
+        /// plants on purpose, read off the 1.22.7 survival assets. A sapling is on it
+        /// although a player can plant one, because there is no telling the two apart
+        /// and a sapling costs a player one seed.
+        /// </summary>
+        private static readonly HashSet<string> WildPlants = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        {
+            "tallgrass", "flower", "fern", "tallfern", "herb", "lichen", "hanginglichen",
+            "mushroom", "sapling", "tallplant", "wildvine", "wildvinestatic",
+            "barrelcactus", "saguarocactus", "attachingplant", "mosslayertinted"
+        };
+
         private void Finish(Village village, VillageBuildSite site, BuildingPlan plan)
         {
-            site.State = EnumBuildState.Done;
-            site.Holdup = "";
-            site.BuilderEntityId = 0;
-
             // Block entities and decor come last, in one go. They are not blocks in the
             // packed grid and there is no sensible way to reveal a chest one plank at a
             // time, so a finished building gets its furniture when it is finished.
-            try
+            //
+            // **Done is set after this, never before.** It used to be the first thing this
+            // did, and the fittings sat in a try/catch that logged and fell through to
+            // "finished", so a house whose chests and beds never went in read as Done with
+            // no holdup and nothing came back for them.
+            string trouble = PlaceFittings(village, site, plan);
+
+            site.State = EnumBuildState.Done;
+            site.BuilderEntityId = 0;
+            site.BlockedSinceTotalDays = -1;
+            site.Holdup = trouble ?? "";
+
+            if (trouble == null)
             {
-                BlockSchematic turned = plan.SchematicFor(sapi.World, site.Rotation);
-
-                // The fittings go through the schematic's own block code table, so the
-                // trim and the furniture only follow the walls into the local materials
-                // if that table is localised too. On a clone, because the turned
-                // schematic is cached on the plan and shared by every village.
-                if (!MaterialRemap.IsAuthored(village.WoodType, village.RockType))
-                {
-                    BlockSchematic local = turned.ClonePacked();
-                    local.BlockCodes = MaterialRemap.LocaliseCodes(
-                        sapi.World, turned.BlockCodes, village.WoodType, village.RockType);
-                    turned = local;
-                }
-
-                turned.PlaceDecors(sapi.World.BlockAccessor, site.Origin);
-                turned.PlaceEntitiesAndBlockEntities(
-                    sapi.World.BlockAccessor, sapi.World, site.Origin,
-                    turned.BlockCodes, turned.ItemCodes,
-                    false, null, 0, null, true);
+                sapi.Logger.Notification("[F&F] {0} finished a {1} at {2}.", village.Name, plan.Name, site.Origin);
             }
-            catch (Exception e)
+            else
             {
                 sapi.Logger.Warning(
-                    "[F&F] Finishing {0} at {1} threw while placing its fittings: {2}",
-                    plan.Name, site.Origin, e.Message);
+                    "[F&F] {0} finished the walls of a {1} at {2}, but {3}.",
+                    village.Name, plan.Name, site.Origin, trouble);
             }
-
-            sapi.Logger.Notification("[F&F] {0} finished a {1} at {2}.", village.Name, plan.Name, site.Origin);
 
             // A new building almost certainly contains beds or a workstation, and the
             // facility scan is the only thing that knows about them.
@@ -502,7 +703,117 @@ namespace FoundriesFrontiers
         }
 
         /// <summary>
-        /// Gives up on a site, and gives the materials back if they were ever taken.
+        /// Puts in a finished building's decor and block entities, then checks every
+        /// fitting has a block entity to sit in. Returns null when all of them do, or what
+        /// went wrong, in words, for the site's holdup and the log.
+        ///
+        /// **What that check cannot see**, decompiled rather than assumed: on this accessor
+        /// the block entity already exists before the engine imports anything into it,
+        /// because placing the block spawned it, and when the import is refused (a class
+        /// or block-type mismatch) the engine logs "Could not import block entity data"
+        /// and moves on. So a chest that went in empty of its configured data still counts
+        /// as present here. The engine's own warning in the server log is the only record
+        /// of that, and it is worth searching for when a finished house looks wrong.
+        ///
+        /// Things a blueprint can carry that are deliberately not handed out. **Entities**
+        /// are dropped from the copy before placing: a schematic exported with a dropped
+        /// item, an armour stand or an animal in the selection would otherwise mint a fresh
+        /// one with every house. **Inventories** are emptied after placing, for containers
+        /// and tool racks (the rack keeps its own inventory outside the container
+        /// interface). **Item piles** are removed outright, since a pile is nothing but its
+        /// items. A block entity that stores items some other way is not covered, and a
+        /// blueprint should still be exported with its furniture empty.
+        /// </summary>
+        private string PlaceFittings(Village village, VillageBuildSite site, BuildingPlan plan)
+        {
+            IBlockAccessor ba = sapi.World.BlockAccessor;
+            BlockSchematic turned;
+
+            try
+            {
+                // Always a clone: the turned schematic is cached on the plan and shared by
+                // every village, and this changes its code table and its entity list.
+                BlockSchematic source = plan.SchematicFor(sapi.World, site.Rotation);
+                turned = source.ClonePacked();
+                turned.Entities = new List<string>();
+
+                // The fittings go through the schematic's own block code table, so the
+                // trim and the furniture only follow the walls into the local materials
+                // if that table is localised too.
+                if (!MaterialRemap.IsAuthored(village.WoodType, village.RockType))
+                {
+                    turned.BlockCodes = MaterialRemap.LocaliseCodes(
+                        sapi.World, source.BlockCodes, village.WoodType, village.RockType);
+                }
+
+                turned.PlaceDecors(ba, site.Origin);
+                turned.PlaceEntitiesAndBlockEntities(
+                    ba, sapi.World, site.Origin,
+                    turned.BlockCodes, turned.ItemCodes,
+                    false, null, 0, null, true);
+            }
+            catch (Exception e)
+            {
+                return "placing its fittings threw: " + e.Message;
+            }
+
+            int expected = 0, missing = 0, piles = 0;
+            var pos = new BlockPos(0, 0, 0, 0);
+            BlockPos origin = site.Origin;
+
+            foreach (uint key in turned.BlockEntities.Keys)
+            {
+                // The same unpacking the engine uses for these keys.
+                int x = (int)(key & 0x3FF);
+                int y = (int)((key >> 20) & 0x3FF);
+                int z = (int)((key >> 10) & 0x3FF);
+                pos.Set(origin.X + x, origin.Y + y, origin.Z + z);
+                if (!ba.IsValidPos(pos)) continue;
+
+                expected++;
+                BlockEntity be = ba.GetBlockEntity(pos);
+                if (be == null) { missing++; continue; }
+
+                // A pile of items is nothing but the items, so there is no emptying it:
+                // the pile goes. Otherwise a blueprint with a firewood stack or an ingot
+                // pile in it hands out that stack with every house, unpriced. Ground storage
+                // is the same thing, and emptied it would linger as an empty pile.
+                if (be is BlockEntityItemPile || be is BlockEntityGroundStorage)
+                {
+                    ba.SetBlock(0, pos);
+                    piles++;
+                    continue;
+                }
+
+                IInventory inv = (be as IBlockEntityContainer)?.Inventory
+                              ?? (be as BlockEntityToolrack)?.inventory;
+                if (inv == null) continue;
+
+                bool changed = false;
+                foreach (ItemSlot slot in inv)
+                {
+                    if (slot?.Itemstack == null) continue;
+                    slot.Itemstack = null;
+                    slot.MarkDirty();
+                    changed = true;
+                }
+                if (changed) be.MarkDirty(true);
+            }
+
+            if (piles > 0)
+            {
+                sapi.Logger.Warning(
+                    "[F&F] The {0} blueprint has {1} item pile(s) in it. They were removed from the copy at {2}; "
+                    + "re-export it without them.", plan.Code, piles, origin);
+            }
+
+            return missing == 0
+                ? null
+                : missing + " of its " + expected + " fittings have no block to sit in";
+        }
+
+        /// <summary>
+        /// Gives up on a site, and gives back what it paid for the part that was never built.
         ///
         /// The refund is the part that matters. A village that pays sixty wood for a
         /// house and then abandons the site because its schematic vanished has lost sixty
@@ -513,18 +824,54 @@ namespace FoundriesFrontiers
         {
             if (village == null || site == null) return;
 
+            // Only an open site can be given up. A finished house turned Abandoned dropped
+            // out of CountBuilt, so the village ranked it as never built and wanted another.
+            if (!site.IsOpen)
+            {
+                sapi.Logger.Notification(
+                    "[F&F] {0} was asked to give up on {1}, which is already {2}. Nothing changed.",
+                    village.Name, site.PlanCode, site.State.ToString().ToLowerInvariant());
+                return;
+            }
+
             if (site.Paid)
             {
-                BuildingPlan plan = Buildings?.Get(site.PlanCode);
-                if (plan != null)
+                // What was paid, as recorded at the time. A site paid before that was
+                // recorded falls back to the plan's cost, and if the plan has gone too
+                // there is nothing left to say what was paid: that is logged as a loss
+                // rather than quietly cleared.
+                float[] paid = site.PaidCost ?? Buildings?.Get(site.PlanCode)?.LedgerCost;
+
+                // Only for what was never built. Whatever is standing stays standing, as a
+                // ruin a player can salvage, so refunding all of it paid the village twice:
+                // once in the ledger and once in the ground. The share is by block count,
+                // which is an approximation (a stone course and a thatch course cost
+                // different amounts), but it is the measure the site actually keeps, and
+                // since the cursor now only moves past blocks that are standing it is a
+                // count of what is really there.
+                float unbuilt = site.Total <= 0
+                    ? 1f
+                    : 1f - GameMath.Clamp(Math.Max(site.Placed, site.PlacedBeforeRestart) / (float)site.Total, 0f, 1f);
+
+                if (paid != null)
                 {
                     foreach (EnumVillageResource r in VillageResources.All)
                     {
-                        village.Ledger.Refund(r, plan.LedgerCost[(int)r]);
+                        int i = (int)r;
+                        if (i >= paid.Length || paid[i] <= 0) continue;
+                        village.Ledger.Refund(r, paid[i] * unbuilt);
                     }
                     RefreshStorehouse(village);
                 }
+                else
+                {
+                    sapi.Logger.Warning(
+                        "[F&F] {0} gave up on {1} and cannot be refunded: the site has no record of what it "
+                        + "paid and the plan no longer exists.", village.Name, site.PlanCode);
+                }
+
                 site.Paid = false;
+                site.PaidCost = null;
             }
 
             site.State = EnumBuildState.Abandoned;
@@ -574,11 +921,16 @@ namespace FoundriesFrontiers
                 // first pass gets a footprint to find the middle with, the second gets
                 // the facing that middle deserves. Anchoring on the corner instead put
                 // the door a quarter turn wrong for anything sited near a centre line.
-                int turn = FacingFrom(village, x, z);
+                //
+                // And settled to an angle the schematic can actually take. A turn that fails
+                // is placed facing north, and asking CanFace only after siting meant a 5x11
+                // plan passed the overlap test as 11 by 5 and was then built 5 by 11, six
+                // blocks into whatever was next to it.
+                int turn = BuildableTurn(plan, FacingFrom(village, x, z));
                 int w = Math.Max(1, plan.SizeXFor(sapi.World, turn));
                 int d = Math.Max(1, plan.SizeZFor(sapi.World, turn));
 
-                turn = FacingFrom(village, x + w / 2, z + d / 2);
+                turn = BuildableTurn(plan, FacingFrom(village, x + w / 2, z + d / 2));
                 w = Math.Max(1, plan.SizeXFor(sapi.World, turn));
                 d = Math.Max(1, plan.SizeZFor(sapi.World, turn));
 
@@ -619,13 +971,27 @@ namespace FoundriesFrontiers
                 if (!usable) continue;
                 if (maxY - minY > cfg.FlatnessTolerance) continue;
 
+                // Inside the claim vertically as well. The search only ever bounded x and
+                // z, so a house on a steep hillside could stand above or below the claim
+                // box while every other system, the facility scan among them, believed it
+                // was inside.
+                int height = Math.Max(1, plan.SizeY);
+                if (!village.Contains(new BlockPos(x, minY, z, 0))) continue;
+                if (!village.Contains(new BlockPos(x + w - 1, minY + height - 1, z + d - 1, 0))) continue;
+
                 // Near the centre and flat. A village grows outward from its square, so
                 // wanting to be close to it is most of what makes a settlement read as one
                 // place rather than scattered huts.
                 double dx = x - village.CentreX, dz = z - village.CentreZ;
                 float score = -(float)Math.Sqrt(dx * dx + dz * dz) - (maxY - minY) * 2f;
 
-                if (score > bestScore)
+                // Only a candidate that would win is worth reading block by block. The
+                // walk is the expensive part of this, and doing it after the cheap tests
+                // and the score keeps it to a handful of footprints a day.
+                if (score <= bestScore) continue;
+
+                if (!FootprintIsFree(x, minY, z, w, d, height, cfg.FlatnessTolerance)) continue;
+
                 {
                     bestScore = score;
                     best = new BlockPos(x, minY, z, 0);
@@ -661,6 +1027,10 @@ namespace FoundriesFrontiers
             return dx > 0 ? 90 : 270;
         }
 
+        /// <summary>The angle a building will really be placed at if this one is asked for.</summary>
+        private int BuildableTurn(BuildingPlan plan, int wanted)
+            => plan.CanFace(sapi.World, wanted) ? wanted : 0;
+
         private static IEnumerable<(int, int)> Corners(int x, int z, int w, int d)
         {
             yield return (x, z);
@@ -670,19 +1040,127 @@ namespace FoundriesFrontiers
             yield return (x + w / 2, z + d / 2);
         }
 
+        /// <summary>
+        /// Whether every block in a building's volume is something the village may build
+        /// over, read block by block.
+        ///
+        /// Siting used to sample five columns for height and water and never look at what
+        /// was standing there, and placement then wrote every block unconditionally. Writing
+        /// over a chest removes its block entity with no drops, so a cottage sited across a
+        /// player's cabin took the cabin and everything in it, and the log said the village
+        /// had finished a cottage.
+        ///
+        /// What may be built over: air, growth the clearing pass would cut, and terrain.
+        /// **Terrain has to pass**, because the origin is the lowest corner, so on any slope
+        /// the high side of the footprint has hillside in it, and refusing that would
+        /// refuse every site that is not perfectly flat. But only up to the flatness
+        /// tolerance: terrain higher than that inside the footprint is a ridge the five
+        /// samples missed, and it is refused rather than built through.
+        ///
+        /// Also refused: liquid anywhere in the volume, a position outside the world, and
+        /// any part of the volume in a chunk that is not loaded, because a read there
+        /// answers air and air passes everything. And a grown trunk in the course just above
+        /// the roof, because the clearing pass cuts only inside the volume and would leave
+        /// the rest of the tree floating over the house.
+        /// </summary>
+        private bool FootprintIsFree(int x, int y, int z, int w, int d, int h, int tolerance)
+        {
+            IBlockAccessor ba = sapi.World.BlockAccessor;
+            var pos = new BlockPos(0, 0, 0, 0);
+            tolerance = Math.Max(0, tolerance);
+
+            for (int dx = 0; dx < w; dx++)
+            {
+                for (int dz = 0; dz < d; dz++)
+                {
+                    for (int dy = 0; dy <= h; dy++)
+                    {
+                        pos.Set(x + dx, y + dy, z + dz);
+                        if (!ba.IsValidPos(pos)) return false;
+                        if (ba.GetChunkAtBlockPos(pos) == null) return false;
+
+                        Block b = ba.GetBlock(pos, BlockLayersAccess.Solid);
+
+                        if (dy == h)
+                        {
+                            if (MaterialRemap.IsGrownTrunk(b)) return false;
+                            continue;
+                        }
+
+                        Block fluid = ba.GetBlock(pos, BlockLayersAccess.Fluid);
+                        if (fluid != null && fluid.Id != 0 && fluid.IsLiquid()) return false;
+
+                        if (b == null || b.Id == 0) continue;
+
+                        if (!MayBuildOver(pos, b)) return false;
+                        if (dy >= tolerance && IsNaturalGround(b)) return false;
+                    }
+                }
+            }
+
+            return true;
+        }
+
+        /// <summary>
+        /// Whether a block standing where a building's block is about to go may be
+        /// replaced by it: air, growth, or terrain with nothing stored in it. Anything else,
+        /// and in particular anything with a block entity, is somebody's and is refused.
+        /// </summary>
+        private bool MayBuildOver(BlockPos pos, Block b)
+        {
+            if (b == null || b.Id == 0) return true;
+            if (b.IsLiquid()) return false;
+            if (IsGrowth(pos, b)) return true;
+            if (sapi.World.BlockAccessor.GetBlockEntity(pos) != null) return false;
+            return IsNaturalGround(b);
+        }
+
+        /// <summary>
+        /// Ground worldgen laid down, by name. **Not `Ground.IsTerrain`**, which decides by
+        /// material and so also answers yes for cobblestone, stone bricks, polished stone,
+        /// plaster, stone paths, mud brick, cob, packed dirt, drystone fences and coal piles,
+        /// all of which are Stone, Soil, Gravel or Sand in the 1.22.7 assets. Writing over
+        /// "terrain" meant writing over a player's path or wall with no drop. These first
+        /// code parts are read off the survival blocktypes; anything not on the list is
+        /// treated as somebody's.
+        /// </summary>
+        private static bool IsNaturalGround(Block b)
+        {
+            // Snow blocks are the surface layer in the coldest climates. Snow is not terrain
+            // to Ground, and below the replaceable line, so without this a cold village
+            // could site nothing at all.
+            if (b != null && string.Equals(b.FirstCodePart(), "snowblock", StringComparison.OrdinalIgnoreCase)) return true;
+            if (!Ground.IsTerrain(b)) return false;
+            return NaturalGround.Contains(b.FirstCodePart());
+        }
+
+        private static readonly HashSet<string> NaturalGround = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        {
+            "soil", "bonysoil", "forestfloor", "gravel", "dirtygravel", "muddygravel", "sludgygravel",
+            "sand", "sandwavy", "rock", "crackedrock", "ore", "rawclay", "peat", "regolith",
+            "ice", "lakeice", "glacierice", "packedglacierice",
+            // Worldgen scatter with no replaceable value, so the engine defaults it to Stone
+            // and it reads as terrain: seashells on every beach, bones, termite mounds on
+            // the savanna, stalagmites, meteorites. Left off, a beach refused every site.
+            "seashell", "bonyremains", "termitemound", "stalagsection", "meteorite"
+        };
+
         private bool OverlapsASite(Village village, int x, int z, int w, int d)
         {
             foreach (VillageBuildSite s in village.BuildSites)
             {
                 // An abandoned site with nothing placed is just a cancelled idea and the
-                // ground is free. One with blocks on it is a ruin, and the village has
-                // already been refunded for it, so putting a new house through it would
+                // ground is free. One with blocks on it is a ruin the village paid for and
+                // left standing, so putting a new house through it would
                 // cost the player a salvage they were entitled to.
                 if (s.State == EnumBuildState.Abandoned && s.Placed <= 0) continue;
 
-                BuildingPlan other = Buildings?.Get(s.PlanCode);
-                int ow = Math.Max(1, other == null ? 1 : other.SizeXFor(sapi.World, s.Rotation));
-                int od = Math.Max(1, other == null ? 1 : other.SizeZFor(sapi.World, s.Rotation));
+                // The size recorded when it was sited, because the plan may have gone.
+                // A site from before that was recorded asks the plan, and with no plan
+                // either there is nothing left that knows, and it counts as one block.
+                BuildingPlan other = s.SizeX > 0 && s.SizeZ > 0 ? null : Buildings?.Get(s.PlanCode);
+                int ow = s.SizeX > 0 ? s.SizeX : Math.Max(1, other == null ? 1 : other.SizeXFor(sapi.World, s.Rotation));
+                int od = s.SizeZ > 0 ? s.SizeZ : Math.Max(1, other == null ? 1 : other.SizeZFor(sapi.World, s.Rotation));
 
                 int margin = FFConfig.Current.Build.SeparationBlocks;
                 bool clear = x + w - 1 + margin < s.X

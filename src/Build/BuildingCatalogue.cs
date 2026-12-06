@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using Newtonsoft.Json;
+using Newtonsoft.Json.Linq;
 using Vintagestory.API.Common;
 using Vintagestory.API.MathTools;
 using Vintagestory.API.Server;
@@ -93,6 +94,13 @@ namespace FoundriesFrontiers
         public string Code;
         public BuildingManifest Manifest;
         public BlockSchematic Schematic;
+
+        /// <summary>
+        /// Whether config/buildings.json has an entry for this schematic. A plan without one
+        /// has a placeholder manifest so it can be inspected and built by command, and is
+        /// never chosen by a village.
+        /// </summary>
+        public bool Listed;
 
         /// <summary>Block code to how many of it the building needs.</summary>
         public readonly Dictionary<string, int> BillOfBlocks = new Dictionary<string, int>();
@@ -359,7 +367,11 @@ namespace FoundriesFrontiers
             // loadAsset defaults to true and must stay that way. Passing false leaves
             // every asset unhydrated, so ToText returns "" and each schematic fails to
             // parse with no error text at all. That looked exactly like an empty folder.
-            List<IAsset> all = api.Assets.GetMany("worldgen/schematics", FoundriesFrontiersMod.ModId);
+            //
+            // The trailing slash matters: GetMany is an ordinal prefix match with no path
+            // boundary, so without it a folder called worldgen/schematics-old would be
+            // read as schematics too.
+            List<IAsset> all = api.Assets.GetMany("worldgen/schematics/", FoundriesFrontiersMod.ModId);
 
             // GetMany returns everything under the path, not just schematics, and the
             // folder has a README in it telling whoever builds these how to export one.
@@ -379,45 +391,65 @@ namespace FoundriesFrontiers
                 }
             }
 
+            // Every complaint gathered from here on is written out at the end, whichever
+            // way this goes. The empty-folder branch used to return before the warning
+            // loop, and an empty folder is how the mod ships, so a missing or unparsable
+            // buildcosts.json or buildings.json said nothing in the log at all.
+            var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
             if (assets.Count == 0)
             {
                 api.Logger.Notification(
                     "[F&F] No building schematics found. Villages will not build anything until "
                     + "some are exported into assets/foundriesfrontiers/worldgen/schematics/.");
-                return;
             }
-
-            var table = api.ModLoader.GetModSystem<ResourceTable>();
-
-            foreach (IAsset asset in assets)
+            else
             {
-                // Case insensitively, to match the filter above. Stripping ordinally left
-                // a file exported as Cottage.JSON carrying its extension in its code, so it
-                // missed its manifest entry and complained that it had none.
-                string code = asset.Name;
-                if (code.EndsWith(".json", StringComparison.OrdinalIgnoreCase))
+                var table = api.ModLoader.GetModSystem<ResourceTable>();
+
+                foreach (IAsset asset in assets)
                 {
-                    code = code.Substring(0, code.Length - 5);
+                    // Case insensitively, to match the filter above. Stripping ordinally left
+                    // a file exported as Cottage.JSON carrying its extension in its code, so it
+                    // missed its manifest entry and complained that it had none.
+                    string code = asset.Name;
+                    if (code.EndsWith(".json", StringComparison.OrdinalIgnoreCase))
+                    {
+                        code = code.Substring(0, code.Length - 5);
+                    }
+
+                    // asset.Name is the bare file name, so two schematics with the same name in
+                    // different subfolders would silently overwrite one another and a village
+                    // would build whichever won. Checked against every name seen, not every
+                    // plan loaded, so a broken first copy does not let a second one in.
+                    if (!seen.Add(code))
+                    {
+                        complaints.Add("There is more than one schematic called " + code
+                            + ". Only the first is used; rename the others.");
+                        continue;
+                    }
+
+                    BuildingPlan plan = LoadOne(api, asset, code, manifests, table);
+                    if (plan != null) plans[code] = plan;
                 }
 
-                // asset.Name is the bare file name, so two schematics with the same name in
-                // different subfolders would silently overwrite one another and a village
-                // would build whichever won.
-                if (plans.ContainsKey(code))
-                {
-                    complaints.Add("There is more than one schematic called " + code
-                        + ". Only the first is used; rename the others.");
-                    continue;
-                }
+                CheckCultures(api);
 
-                BuildingPlan plan = LoadOne(api, asset, code, manifests, table);
-                if (plan != null) plans[code] = plan;
+                api.Logger.Notification("[F&F] Loaded {0} building schematic(s).", plans.Count);
+                if (plans.Count > 0) api.Logger.Notification("[F&F] Block prices: {0}.", pricer.Report());
             }
 
-            CheckCultures(api);
-
-            api.Logger.Notification("[F&F] Loaded {0} building schematic(s).", plans.Count);
-            if (plans.Count > 0) api.Logger.Notification("[F&F] Block prices: {0}.", pricer.Report());
+            // The other half of "this schematic has no manifest entry": a manifest entry
+            // with no schematic, which is a typo in a code or a file that never got
+            // exported, and was never checked at all.
+            foreach (string code in manifests.Keys)
+            {
+                if (!seen.Contains(code))
+                {
+                    complaints.Add("config/buildings.json lists " + code
+                        + " but there is no schematic of that name in worldgen/schematics/.");
+                }
+            }
 
             foreach (string complaint in complaints) api.Logger.Warning("[F&F] {0}", complaint);
         }
@@ -457,16 +489,31 @@ namespace FoundriesFrontiers
                 return null;
             }
 
-            if (!manifests.TryGetValue(code, out BuildingManifest manifest))
+            bool listed = manifests.TryGetValue(code, out BuildingManifest manifest);
+            if (!listed)
             {
-                // A schematic with no manifest entry still loads and can be inspected,
-                // but no village will choose it, because nothing knows what it is for.
+                // A schematic with no manifest entry still loads and can be inspected, and
+                // the build command can still put one up by name, but no village chooses
+                // it, because nothing knows what it is for. The comment always said so;
+                // the code used to hand it a default manifest that read as an every-culture
+                // tier 0 house with no limit, which ranked it near the top for everyone.
                 complaints.Add(code + " has no entry in config/buildings.json, so no village will build it.");
                 manifest = new BuildingManifest { Code = code, Name = code };
             }
 
-            var plan = new BuildingPlan { Code = code, Manifest = manifest, Schematic = schematic };
+            var plan = new BuildingPlan { Code = code, Manifest = manifest, Schematic = schematic, Listed = listed };
             Cost(api, plan, table);
+
+            // A JSON file that is not a schematic at all deserialises into an empty one
+            // without throwing, and an empty one costs nothing and has nothing to place.
+            // Kept, it is a free house a village sites every day and abandons every day.
+            if (plan.Layout.Count == 0)
+            {
+                complaints.Add(code + " has no blocks in it that this world knows, so it is not loaded. "
+                    + "Is it a schematic?");
+                return null;
+            }
+
             return plan;
         }
 
@@ -606,20 +653,69 @@ namespace FoundriesFrontiers
                 return found;
             }
 
+            // Parsed as a plain array first and then one entry at a time. Deserialising the
+            // whole array in one go meant a single misspelt enum ("Houseing") threw for
+            // all of it, and one typo in one entry disabled every building in the game
+            // behind a single warning line.
+            JArray entries;
             try
             {
-                var loaded = JsonConvert.DeserializeObject<BuildingManifest[]>(asset.ToText());
-                if (loaded == null) return found;
-
-                foreach (BuildingManifest m in loaded)
+                // Comments ignored explicitly: with no settings a comment before the opening
+                // bracket comes back as the root token instead of the array.
+                JToken root = JToken.Parse(asset.ToText(),
+                    new JsonLoadSettings { CommentHandling = CommentHandling.Ignore });
+                entries = root as JArray;
+                if (entries == null)
                 {
-                    if (string.IsNullOrWhiteSpace(m?.Code)) continue;
-                    found[m.Code] = m;
+                    complaints.Add("config/buildings.json should be a list [ ... ] of entries, and is not.");
+                    return found;
                 }
             }
             catch (Exception e)
             {
                 complaints.Add("config/buildings.json would not parse: " + e.Message);
+                return found;
+            }
+
+            for (int i = 0; i < entries.Count; i++)
+            {
+                JToken entry = entries[i];
+                if (entry == null || entry.Type == JTokenType.Null)
+                {
+                    complaints.Add("config/buildings.json entry " + (i + 1) + " is null and was skipped.");
+                    continue;
+                }
+
+                BuildingManifest m;
+                try
+                {
+                    m = entry.ToObject<BuildingManifest>();
+                }
+                catch (Exception e)
+                {
+                    complaints.Add("config/buildings.json entry " + (i + 1) + " would not read and was skipped: "
+                        + e.Message);
+                    continue;
+                }
+
+                if (m == null || string.IsNullOrWhiteSpace(m.Code))
+                {
+                    complaints.Add("config/buildings.json entry " + (i + 1) + " has no code and was skipped.");
+                    continue;
+                }
+
+                // Newtonsoft keeps a field initialiser for a missing key but not for an
+                // explicit null, so "cultures": null would otherwise reach BuiltBy as null.
+                if (m.Cultures == null) m.Cultures = Array.Empty<string>();
+
+                if (found.ContainsKey(m.Code))
+                {
+                    complaints.Add("config/buildings.json lists " + m.Code
+                        + " more than once. The first entry is used; remove the others.");
+                    continue;
+                }
+
+                found[m.Code] = m;
             }
 
             return found;
@@ -672,7 +768,7 @@ namespace FoundriesFrontiers
             var servingNeed = new int[Enum.GetValues(typeof(EnumBuildingNeed)).Length];
             foreach (BuildingPlan plan in plans.Values)
             {
-                if (plan.Manifest == null) continue;
+                if (plan.Manifest == null || !plan.Listed) continue;
                 servingNeed[(int)plan.Manifest.Need] += countBuilt?.Invoke(plan) ?? 0;
             }
 
@@ -680,7 +776,7 @@ namespace FoundriesFrontiers
 
             foreach (BuildingPlan plan in plans.Values)
             {
-                if (plan.Manifest == null) continue;
+                if (plan.Manifest == null || !plan.Listed) continue;
                 if (plan.Manifest.Tier > village.Tier) continue;
                 if (!plan.BuiltBy(village.CultureCode)) continue;
 

@@ -3,11 +3,24 @@
   // bill of blocks and its cost, so none of that belongs here.
   //
   // code     must match the schematic file name without .json
+  // name     shown in game; falls back to the code
   // need     Housing, Workshop, Storage, Amenity, Defence, Civic
   // houses   which trade a workshop is for. Ignored for anything else.
-  // tier     the earliest tier a village will put this up
+  // tier     the earliest tier a village will put this up, 0 to 5
   // quality  1 for a hovel, 5 for something a town would be proud of
   // cultures leave empty for every culture
+  // maxPerVillage  how many one village will ever want; 0 for no limit
+  //
+  // Tiers. Tier 0 is the ruin camp: the half-built shelter a village starts
+  // as, and only buildings meant for that stage say 0. Every other building
+  // description moved up one when that was decided, so a building that would
+  // once have been written as tier 0 (the first proper hovel) is tier 1 now.
+  // There are six tiers and no seventh, because every per-tier array in the
+  // config has six entries.
+  //
+  // A schematic with no entry here still loads and can be built by name with
+  // /ff village build <code>, but no village will choose it. An entry here
+  // with no schematic is reported in the server log.
   //
   // Nothing is listed yet because no schematics have been exported. Add an
   // entry here for each one as it lands in worldgen/schematics/.
