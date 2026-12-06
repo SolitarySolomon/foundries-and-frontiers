@@ -142,15 +142,37 @@ namespace FoundriesFrontiers
             if (!cultures.Has(cultureCode)) cultureCode = CultureSystem.DefaultCulture;
 
             double minGap = FFConfig.Current.Village.MinBlocksBetweenCentres;
+
+            // **Claims are squares, so spacing has to be tested per axis as well.**
+            //
+            // The Euclidean gap alone let two centres on a diagonal sit 220 apart and only
+            // 155 apart along each axis, and two tier 5 claims of 96 then overlapped by 36
+            // blocks a side. In the overlap the same bed was filed by both villages with
+            // two owners, and both could site plots on the same ground. Two boxes are
+            // apart when they are apart along at least one axis, by more than the two
+            // largest claims the config allows put together.
+            int widest = LargestClaimRadius();
+            int axisGap = widest * 2 + 1;
+
             foreach (Village other in byId.Values)
             {
                 double d = other.HorizontalDistanceTo(centre);
+                int along = Math.Max(Math.Abs(other.CentreX - centre.X), Math.Abs(other.CentreZ - centre.Z));
+
                 if (d < minGap)
                 {
                     error = "Too close to " + other.Name + " (" + (int)d + " blocks, minimum is " + (int)minGap + ").";
-                    sapi.Logger.Notification("[F&F] Refused a village at {0}: {1}", centre, error);
-                    return null;
                 }
+                else if (along < axisGap)
+                {
+                    error = "Too close to " + other.Name + ": their claims could overlap once both are grown ("
+                          + along + " blocks apart along the nearer axis, a claim reaches " + widest
+                          + ", so at least " + axisGap + " are needed).";
+                }
+                else continue;
+
+                sapi.Logger.Notification("[F&F] Refused a village at {0}: {1}", centre, error);
+                return null;
             }
 
             var village = new Village
@@ -498,6 +520,17 @@ namespace FoundriesFrontiers
 
         /// <summary>Set once the world's villages have been read, so nothing calls a crate an orphan before then.</summary>
         private bool saveLoaded;
+
+        /// <summary>The biggest claim radius any tier can reach under the current config.</summary>
+        private static int LargestClaimRadius()
+        {
+            int[] byTier = FFConfig.Current.Village.ClaimRadiusByTier;
+            if (byTier == null || byTier.Length == 0) return 32;   // Village.ClaimRadius's own fallback
+
+            int widest = 0;
+            foreach (int r in byTier) if (r > widest) widest = r;
+            return widest;
+        }
 
         private string PickName(string cultureCode)
         {

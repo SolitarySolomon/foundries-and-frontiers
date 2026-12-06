@@ -200,8 +200,13 @@ namespace FoundriesFrontiers
             [JsonProperty] public int ClaimDepthBelow = 24;
 
             /// <summary>
-            /// Two village centres closer than this are refused. Big enough that even a
-            /// pair of tier 6 claims cannot overlap.
+            /// Two village centres closer than this, measured straight across, are refused.
+            ///
+            /// This is spacing, not the guard against overlapping claims. Claims are
+            /// squares, so two centres 220 apart on a diagonal are only 155 apart along
+            /// each axis, which two claims of 96 overlap. Founding separately refuses any
+            /// site whose claim could ever meet another's: along at least one axis the
+            /// centres must be more than twice the largest ClaimRadiusByTier apart.
             /// </summary>
             [JsonProperty] public float MinBlocksBetweenCentres = 220f;
 

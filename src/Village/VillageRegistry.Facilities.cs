@@ -216,6 +216,11 @@ namespace FoundriesFrontiers
             {
                 if (!Recognise(block, out EnumFacilityKind kind, out EnumTrade serves)) return;
 
+                // Where two claims already overlap, from a save made before founding
+                // refused that, the spot belongs to the nearer centre only. Otherwise both
+                // walks file the same bed with two owners and two POIs at one position.
+                if (byId.Count > 1 && VillageAt(new BlockPos(x, y, z, 0)) != v) return;
+
                 var facility = new VillageFacility
                 {
                     X = x, Y = y, Z = z,
