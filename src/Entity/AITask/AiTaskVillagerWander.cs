@@ -41,6 +41,15 @@ namespace FoundriesFrontiers
             EnumDayPhase phase = VillageSchedule.PhaseFor(entity.Api, entity.Pos.AsBlockPos);
             if (phase == EnumDayPhase.Sleep || phase == EnumDayPhase.Shelter) return false;
 
+            // Outside their own claim, getting back is the tether's business, not a
+            // stroll's. Strolls aim inside the claim, so out here one was an order to
+            // walk the whole way home every few seconds, and it walked straight through
+            // the tether's stand-down: the tether gives up on a villager with no route
+            // home precisely so the server stops paying for that search, and this then
+            // asked for the same search on its own schedule.
+            Village village = HomeVillage();
+            if (village != null && !AiTaskVillagerReturnHome.WithinTether(village, entity.Pos.AsBlockPos)) return false;
+
             return entity.World.ElapsedMilliseconds / 1000.0 >= nextWanderAt;
         }
 
@@ -86,10 +95,16 @@ namespace FoundriesFrontiers
         /// A villager with no village strolls around wherever they happen to be, which
         /// is the right behaviour for an orphan: they have nowhere to belong yet.
         /// </summary>
+        private Village HomeVillage()
+        {
+            if (Villager.VillageId == 0) return null;
+            var registry = (entity.Api as ICoreServerAPI)?.ModLoader.GetModSystem<VillageRegistry>();
+            return registry?.Get(Villager.VillageId);
+        }
+
         private BlockPos PickSomewhereToGo()
         {
-            var registry = (entity.Api as ICoreServerAPI)?.ModLoader.GetModSystem<VillageRegistry>();
-            Village village = Villager.VillageId != 0 ? registry?.Get(Villager.VillageId) : null;
+            Village village = HomeVillage();
 
             int cx, cz, radius;
             if (village != null)
