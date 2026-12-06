@@ -80,6 +80,17 @@ namespace FoundriesFrontiers
         [JsonProperty] public bool Paid;
 
         /// <summary>
+        /// What was actually taken out of the ledger, per resource, when the site was paid
+        /// for. Null on a site paid before this was recorded.
+        ///
+        /// A refund has to come from here and not from the plan. The one time a site is
+        /// abandoned for want of a plan is when its schematic has gone, and then there is
+        /// no plan to read a cost from; and a re-exported schematic has a different cost
+        /// from the one the village paid.
+        /// </summary>
+        [JsonProperty] public float[] PaidCost;
+
+        /// <summary>
         /// Whether the standing growth inside the footprint has been cut back yet.
         ///
         /// Persisted rather than recomputed, because "is there anything in the way" stops

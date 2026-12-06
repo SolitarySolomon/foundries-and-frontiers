@@ -260,6 +260,7 @@ namespace FoundriesFrontiers
                 }
             }
 
+            site.PaidCost = (float[])plan.LedgerCost.Clone();
             site.Paid = true;
             site.State = EnumBuildState.Building;
             site.Holdup = "";
@@ -656,16 +657,31 @@ namespace FoundriesFrontiers
 
             if (site.Paid)
             {
-                BuildingPlan plan = Buildings?.Get(site.PlanCode);
-                if (plan != null)
+                // What was paid, as recorded at the time. A site paid before that was
+                // recorded falls back to the plan's cost, and if the plan has gone too
+                // there is nothing left to say what was paid: that is logged as a loss
+                // rather than quietly cleared.
+                float[] paid = site.PaidCost ?? Buildings?.Get(site.PlanCode)?.LedgerCost;
+
+                if (paid != null)
                 {
                     foreach (EnumVillageResource r in VillageResources.All)
                     {
-                        village.Ledger.Refund(r, plan.LedgerCost[(int)r]);
+                        int i = (int)r;
+                        if (i >= paid.Length || paid[i] <= 0) continue;
+                        village.Ledger.Refund(r, paid[i]);
                     }
                     RefreshStorehouse(village);
                 }
+                else
+                {
+                    sapi.Logger.Warning(
+                        "[F&F] {0} gave up on {1} and cannot be refunded: the site has no record of what it "
+                        + "paid and the plan no longer exists.", village.Name, site.PlanCode);
+                }
+
                 site.Paid = false;
+                site.PaidCost = null;
             }
 
             site.State = EnumBuildState.Abandoned;
