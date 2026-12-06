@@ -176,8 +176,9 @@ namespace FoundriesFrontiers
         /// a day's work can actually produce, and capped so that even the best ground does
         /// not turn a mine into a metal tap.
         /// </summary>
-        protected override ItemStack YieldAtFace(Village village, VillagePlot plot)
+        protected override ItemStack YieldAtFace(Village village, VillagePlot plot, out Block source)
         {
+            source = null;
             if (plot == null) return null;
 
             BlockPos face = FacePos(plot);
@@ -191,9 +192,21 @@ namespace FoundriesFrontiers
             bool hit = struckOre
                     || (chance > 0 && entity.World.Rand.NextDouble() < chance);
 
-            if (!hit || plot.SeamOre == null) return Rubble(face);
+            if (!hit || plot.SeamOre == null) return Rubble(face, out source);
 
             Block ore = entity.World.GetBlock(new AssetLocation(plot.SeamOre));
+
+            // The seam's own mining tier, which nothing used to ask. A miner with a stone
+            // pickaxe standing on granite passed the old gate and took whatever the seam
+            // held, including ores the game will not let a player break below tier 3 or
+            // 4. Ore the pickaxe cannot break is left in the seam and the shift gives the
+            // rock around it, which the base then gates in its own right.
+            if (ore != null && !ToolIsGoodEnough(ore, face))
+            {
+                struckOre = false;
+                return Rubble(face, out source);
+            }
+
             ItemStack got = SampleDropOf(ore, face);
 
             // Deliberately no quiet fallback to rubble. A seam that struck ore and could
@@ -218,22 +231,26 @@ namespace FoundriesFrontiers
                 && Villager.CarriedCount < HaulThreshold / 2)
             {
                 struckOre = true;
-                return Rubble(face);
+                return Rubble(face, out source);
             }
 
             struckOre = false;
+            source = ore;
             return got;
         }
 
         /// <summary>What the face gives on an ordinary shift: the rock it is cut into.</summary>
-        private ItemStack Rubble(BlockPos face)
+        private ItemStack Rubble(BlockPos face, out Block source)
         {
+            source = null;
             IBlockAccessor ba = entity.World.BlockAccessor;
 
             Block below = ba.GetBlock(face.DownCopy());
             if (below != null && below.BlockMaterial == EnumBlockMaterial.Stone)
             {
-                return SampleDropOf(below, face);
+                ItemStack got = SampleDropOf(below, face);
+                if (got != null) source = below;
+                return got;
             }
 
             for (int i = 0; i < BlockFacing.HORIZONTALS.Length; i++)
@@ -242,7 +259,9 @@ namespace FoundriesFrontiers
                 Block side = ba.GetBlock(new BlockPos(face.X + n.X, face.Y + n.Y, face.Z + n.Z, 0));
                 if (side != null && side.BlockMaterial == EnumBlockMaterial.Stone)
                 {
-                    return SampleDropOf(side, face);
+                    ItemStack got = SampleDropOf(side, face);
+                    if (got != null) source = side;
+                    return got;
                 }
             }
 

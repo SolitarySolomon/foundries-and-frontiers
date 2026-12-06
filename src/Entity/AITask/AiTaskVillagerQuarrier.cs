@@ -55,8 +55,9 @@ namespace FoundriesFrontiers
         /// chalk one gives chalk, and a rock type from another mod gives whatever that
         /// mod says it gives. The block itself is not broken: the face stays a face.
         /// </summary>
-        protected override ItemStack YieldAtFace(Village village, VillagePlot plot)
+        protected override ItemStack YieldAtFace(Village village, VillagePlot plot, out Block source)
         {
+            source = null;
             BlockPos face = FacePos(plot);
             if (face == null || plot == null) return null;
 
@@ -68,7 +69,7 @@ namespace FoundriesFrontiers
 
             if (wantsEarth)
             {
-                ItemStack soil = SoilInTheWalls(plot, face);
+                ItemStack soil = SoilInTheWalls(plot, face, out source);
                 if (soil != null) return Per(soil, per);
             }
 
@@ -77,7 +78,7 @@ namespace FoundriesFrontiers
             if (rock != null)
             {
                 ItemStack sample = SampleDropOf(rock, face);
-                if (sample != null) return Per(sample, per);
+                if (sample != null) { source = rock; return Per(sample, per); }
             }
 
             // No rock in this pit at all. A quarry cut into a sandbank is still a working:
@@ -86,10 +87,11 @@ namespace FoundriesFrontiers
             // soft ground this survey exists to make useful.
             if (!wantsEarth)
             {
-                ItemStack soil = SoilInTheWalls(plot, face);
+                ItemStack soil = SoilInTheWalls(plot, face, out source);
                 if (soil != null) return Per(soil, per);
             }
 
+            source = null;
             return null;
         }
 
@@ -267,12 +269,15 @@ namespace FoundriesFrontiers
         /// <summary>
         /// The overburden the survey found, sampled for its drop.
         /// </summary>
-        private ItemStack SoilInTheWalls(VillagePlot plot, BlockPos face)
+        private ItemStack SoilInTheWalls(VillagePlot plot, BlockPos face, out Block source)
         {
+            source = null;
             if (plot?.OverburdenBlock == null) return null;
 
             Block soil = entity.World.GetBlock(new AssetLocation(plot.OverburdenBlock));
-            return SampleDropOf(soil, face);
+            ItemStack got = SampleDropOf(soil, face);
+            if (got != null) source = soil;
+            return got;
         }
 
         /// <summary>

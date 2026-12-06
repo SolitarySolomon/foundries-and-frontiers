@@ -63,8 +63,16 @@ namespace FoundriesFrontiers
             }
         }
 
-        /// <summary>What one turn at the face gives the village. Null means nothing this time.</summary>
-        protected abstract ItemStack YieldAtFace(Village village, VillagePlot plot);
+        /// <summary>
+        /// What one turn at the face gives the village. Null means nothing this time.
+        ///
+        /// <paramref name="source"/> is the block the material is taken out of, and it is
+        /// the block the tool gate is asked about. Those two used to be separate answers:
+        /// the gate read the floor under the worker's feet and the yield came from a wall
+        /// or from the seam, so a bare handed quarrier on a gravel floor took granite out
+        /// of the wall forever. Whatever the yield is sampled from has to be named here.
+        /// </summary>
+        protected abstract ItemStack YieldAtFace(Village village, VillagePlot plot, out Block source);
 
         /// <summary>How far above the plot's ground level overburden is still cleared.</summary>
         protected virtual int Overburden => 6;
@@ -88,6 +96,21 @@ namespace FoundriesFrontiers
         /// wearing the tool. The face has to actually be a hole in the ground.
         /// </summary>
         private bool faceReady;
+
+        /// <summary>
+        /// The tool tier this worker held when the face last refused them for it, or -1.
+        ///
+        /// "My pickaxe is too crude" and "this ground is worked out" are different answers.
+        /// Treating the first as the second retired the plot permanently, and the village
+        /// sited another one somewhere else, cut its topsoil off, failed on the rock again
+        /// and left a permanent hole in the landscape each time for no stone. A face the
+        /// tool cannot work is reported as an unfinished look, not an empty plot, until the
+        /// worker turns up with a better tool.
+        /// </summary>
+        private int crudeAtTier = -1;
+
+        /// <summary>Set by the last NextCutBlock when a cut was refused only for the tool.</summary>
+        private bool cutBlockedByTool;
 
         // --- the shape of the workings ------------------------------------------------
 
@@ -126,10 +149,23 @@ namespace FoundriesFrontiers
             if (cut != null) return cut;
 
             BlockPos face = FacePos(plot);
-            if (face == null || IsSkipped(face)) return null;
+            if (face == null) return null;
+
+            bool tooCrude = crudeAtTier >= 0 && crudeAtTier == (Villager?.ToolTier ?? 0);
+            if (!tooCrude) crudeAtTier = -1;
+
+            if (IsSkipped(face))
+            {
+                if (tooCrude) scanTruncated = true;
+                return null;
+            }
 
             if (!FaceIsOpen(plot, face))
             {
+                // Blocked only by the pickaxe is not blocked for good. Say it is an
+                // unfinished look so the base does not strike the plot as empty.
+                if (cutBlockedByTool) scanTruncated = true;
+
                 // Nothing left that this worker may cut, and the face is still in the
                 // ground. Something is in the way that the job will not touch: rock above
                 // the pickaxe it is carrying, water, a seam of ore it is leaving alone, or
@@ -167,12 +203,12 @@ namespace FoundriesFrontiers
 
         private double nextBlockedNoteAt;
 
-        private void NoteBlockedFace(VillagePlot plot, BlockPos face)
+        private void NoteBlockedFace(VillagePlot plot, BlockPos face, Block at = null)
         {
             if (Now < nextBlockedNoteAt) return;
             nextBlockedNoteAt = Now + 120;
 
-            Block at = entity.World.BlockAccessor.GetBlock(face);
+            at ??= entity.World.BlockAccessor.GetBlock(face);
             entity.Api.Logger.Notification(
                 "[F&F] {0} cannot open the face of plot #{1}: {2} is in the way and will not be cut. "
                 + "Usually the rock needs a better pickaxe than tier {3}.",
@@ -197,6 +233,7 @@ namespace FoundriesFrontiers
         {
             IBlockAccessor ba = entity.World.BlockAccessor;
             int looked = 0;
+            cutBlockedByTool = false;
 
             BlockPos best = null;
             double bestDist = double.MaxValue;
@@ -225,7 +262,11 @@ namespace FoundriesFrontiers
                         // as well, and the face sits in the centre column of this very
                         // scan, so asking it here is a straight recursion into a stack
                         // overflow the first time a worker looks at a finished pit.
-                        if (!IsCuttable(block, at)) break;
+                        if (!IsCuttable(block, at))
+                        {
+                            if (IsGroundToCut(block) && !ToolIsGoodEnough(block, at)) cutBlockedByTool = true;
+                            break;
+                        }
                         if (IsSkipped(at)) break;
 
                         double d = entity.Pos.SquareDistanceTo(at.ToVec3d().Add(0.5, 0, 0.5));
@@ -255,10 +296,18 @@ namespace FoundriesFrontiers
                 // legitimately. Without this they stand in a finished pit taking stone out
                 // of the bed with their fingers, which is free stone and makes the tool
                 // rack decoration.
-                if (!ToolIsGoodEnough(FaceMaterial(face), face)) return false;
-
-                ItemStack got = YieldAtFace(village, Plot);
+                ItemStack got = YieldAtFace(village, Plot, out Block source);
                 if (got == null) return false;
+
+                // Asked of the block the material actually comes from, never of whatever
+                // happens to be underfoot.
+                if (!ToolIsGoodEnough(source, face))
+                {
+                    crudeAtTier = Villager?.ToolTier ?? 0;
+                    NoteBlockedFace(Plot, face, source);
+                    return false;
+                }
+                crudeAtTier = -1;
 
                 // Asked before producing, because what a face gives is not decided until
                 // the swing lands and the base cannot check it in advance the way it does
@@ -303,9 +352,8 @@ namespace FoundriesFrontiers
             BreakAndCarry(pos);
             int after = entity.World.BlockAccessor.GetBlock(pos)?.Id ?? 0;
 
-            bool came = after != before;
-            if (came) WearTool();
-            return came;
+            // BreakAndCarry wears the tool itself now, so this only reports the outcome.
+            return after != before;
         }
 
         /// <summary>
@@ -353,6 +401,16 @@ namespace FoundriesFrontiers
         /// <summary>Whether this block is part of the ground the workings are shaping.</summary>
         protected virtual bool IsCuttable(Block block, BlockPos pos)
         {
+            return IsGroundToCut(block) && ToolIsGoodEnough(block, pos);
+        }
+
+        /// <summary>
+        /// Whether a block is the kind of ground the workings shape, before asking about
+        /// the tool. Split out so that a cut refused for the tool alone can be told apart
+        /// from a cut refused because the block is not the workings' business.
+        /// </summary>
+        protected virtual bool IsGroundToCut(Block block)
+        {
             if (block == null || block.Id == 0) return false;
             if (block.IsLiquid()) return false;
 
@@ -383,31 +441,7 @@ namespace FoundriesFrontiers
             if (path.StartsWith("stonebrick") || path.StartsWith("cobblestone")
                 || path.StartsWith("polishedrock") || path.StartsWith("drystone")) return false;
 
-            return ToolIsGoodEnough(block, pos);
-        }
-
-        /// <summary>
-        /// What the face is cut into: the bed under the worker's feet, or failing that
-        /// the wall beside them. This is the block a working is actually taking material
-        /// out of, so it is the block whose mining tier decides whether they may.
-        /// </summary>
-        protected Block FaceMaterial(BlockPos face)
-        {
-            if (face == null) return null;
-
-            IBlockAccessor ba = entity.World.BlockAccessor;
-
-            Block below = ba.GetBlock(face.DownCopy());
-            if (below != null && below.Id != 0 && !below.IsLiquid()) return below;
-
-            for (int i = 0; i < BlockFacing.HORIZONTALS.Length; i++)
-            {
-                Vec3i n = BlockFacing.HORIZONTALS[i].Normali;
-                Block side = ba.GetBlock(new BlockPos(face.X + n.X, face.Y, face.Z + n.Z, 0));
-                if (side != null && side.Id != 0 && !side.IsLiquid()) return side;
-            }
-
-            return null;
+            return true;
         }
 
         /// <summary>

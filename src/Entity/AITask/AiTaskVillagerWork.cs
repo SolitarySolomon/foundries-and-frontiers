@@ -988,6 +988,12 @@ namespace FoundriesFrontiers
             Block block = ba.GetBlock(pos);
             if (block == null || block.Id == 0) return 0;
 
+            // **The tool gate lives here, not in each job.** Every block on the digger's
+            // and the forager's lists is tier 0 today, so leaving the gate to the callers
+            // only held by luck: the first rock or ore prefix added to either IsTarget
+            // would have opened a free-material hole with no warning.
+            if (!ToolIsGoodEnough(block, pos)) return 0;
+
             ItemStack[] drops = block.GetDrops(entity.World, pos, null) ?? Array.Empty<ItemStack>();
 
             // Break it with a drop multiplier of zero, because we have already taken the
@@ -997,6 +1003,13 @@ namespace FoundriesFrontiers
             // BreakBlock already triggers the neighbour update itself, so doing it again
             // here doubles the relight and decay cascade on every block a village breaks.
             entity.World.BlockAccessor.BreakBlock(pos, null, 0f);
+
+            // And the wear, for the same reason, and only once the block is really gone.
+            // A player breaking this block with this tool would wear it; so does a
+            // villager. Before this the digger's shovel and the forager's knife never
+            // wore at all, which made the tool economy decoration for the two jobs that
+            // run all day.
+            if ((ba.GetBlock(pos)?.Id ?? 0) != block.Id) WearTool();
 
             int taken = 0;
             foreach (ItemStack drop in drops)
