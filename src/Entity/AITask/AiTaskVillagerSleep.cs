@@ -59,7 +59,7 @@ namespace FoundriesFrontiers
 
         protected override bool ShouldRun()
         {
-            if (Villager == null || Villager.VillageId == 0) return false;
+            if (Villager == null) return false;
 
             EnumDayPhase phase = Phase;
             bool bedtime = phase == EnumDayPhase.Sleep || phase == EnumDayPhase.Shelter;
@@ -69,10 +69,16 @@ namespace FoundriesFrontiers
             // so a villager saved asleep comes back asleep, and the only unmount in the
             // mod was this task's own OnStop, which only fires for a mount it made. A
             // villager loaded in bed at 05:59 otherwise stayed there all day.
+            //
+            // Before the village check: a villager saved asleep whose village was removed
+            // while they were unloaded comes back mounted with no village, and would
+            // otherwise be pinned in that bed for good.
             if (!bedtime && entity.MountedOn?.MountSupplier is BlockEntityBed)
             {
                 entity.TryUnmount();
             }
+
+            if (Villager.VillageId == 0) return false;
 
             if (entity.World.ElapsedMilliseconds / 1000.0 < standDownUntil) return false;
             return bedtime;
@@ -201,7 +207,13 @@ namespace FoundriesFrontiers
             // before this task has run, so the occupant AnyMounted reports can be them.
             // Reading that as "somebody else is in my bed" stood them down and left them
             // mounted with nothing that would ever take them out.
-            if (bed.MountedBy == entity)
+            //
+            // Either side of the mount counts. EntityAgent.Initialize sets MountedOn before
+            // TryMount on load and leaves it set if TryMount is refused (decompiled), for
+            // instance when the bed still holds a stale copy of this villager from a chunk
+            // that unloaded without unmounting. Then the villager is pinned to the bed
+            // while the bed thinks someone else is in it.
+            if (bed.MountedBy == entity || entity.MountedOn == bed)
             {
                 mounted = true;
                 return true;
