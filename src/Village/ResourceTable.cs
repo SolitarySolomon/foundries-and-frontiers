@@ -441,14 +441,50 @@ namespace FoundriesFrontiers
             if (stack.Collectible is not Block block) return false;
 
             // Ask what an empty one of these would be worth, which is the clay question
-            // the fragment rules already answer correctly.
-            var empty = new ItemStack(block);
+            // the fragment rules already answer correctly. The empty one is the block the
+            // game itself swaps in when the last serving goes, not this block: a cooked
+            // pot is "claypot-blue-cooked", and no clay fragment matches a cooked pot.
+            Block emptyBlock = EmptiedBlockOf(block);
+            if (emptyBlock == null) return false;
+
+            var empty = new ItemStack(emptyBlock);
             EnumVillageResource? asContainer = ClassifyByCode(empty);
             if (asContainer == null) return false;
 
             pool = asContainer.Value;
             value = UnitValue(empty, pool) * stack.StackSize;
             return value > 0;
+        }
+
+        /// <summary>
+        /// The block a meal container becomes once it is empty, as the game names it.
+        ///
+        /// Read in the order the game reads it: a cooking pot and a crock carry
+        /// <c>emptiedBlockCode</c>, a bowl of food carries <c>eatenBlock</c>, and the
+        /// cooked container's own fallback is the same block with type "fired". Only
+        /// when none of those resolves is the block itself used, which is right for a
+        /// crock: its contents live in attributes and the block never changes.
+        /// </summary>
+        private Block EmptiedBlockOf(Block block)
+        {
+            if (api?.World == null) return block;
+
+            foreach (string key in new[] { "emptiedBlockCode", "eatenBlock" })
+            {
+                string named = block.Attributes?[key]?.AsString();
+                if (string.IsNullOrEmpty(named)) continue;
+
+                Block found = api.World.GetBlock(AssetLocation.Create(named, block.Code.Domain));
+                if (found != null && found.Id != 0) return found;
+            }
+
+            if (block.Variant != null && block.Variant.ContainsKey("type"))
+            {
+                Block fired = api.World.GetBlock(block.CodeWithVariant("type", "fired"));
+                if (fired != null && fired.Id != 0) return fired;
+            }
+
+            return block;
         }
 
         /// <summary>

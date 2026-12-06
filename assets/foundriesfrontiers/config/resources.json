@@ -232,6 +232,7 @@
       "daub",
       "bowl-",
       "crock",
+      "claypot",
       "vessel",
       "planter",
       "flowerpot",
@@ -257,6 +258,7 @@
       "ceramic": 1,
       "bowl-": 0.5,
       "crock": 1,
+      "claypot": 1,
       "vessel": 1,
       "planter": 0.5,
       "flowerpot": 0.5
