@@ -13,6 +13,15 @@ file and line and the concrete failure for each. It also records work that was l
 session's environment was replaced before it was committed. Read it before changing
 anything, and keep it updated as items are fixed.
 
+**`docs/vs-engine/` is the engine reference.** One file per game system (lifecycle, blocks,
+entities and AI, chunks, climate, farming, animals, trees and mining, cooking, inventories,
+schematics, threading), each read from the decompiled 1.22.7 assemblies and the asset JSON,
+with sources cited and a note on what it means for this mod. Before writing code that leans
+on an engine behaviour, read the file for that system; it is cheaper than decompiling and
+it has already caught several engine notes below that were wrong or incomplete (listed in
+its `README.md`). If the code disagrees with it, the code wins: fix the doc in the same
+commit.
+
 ---
 
 ## What this is
