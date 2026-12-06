@@ -129,7 +129,13 @@ namespace FoundriesFrontiers
                 }
                 api.Logger.Notification("[F&F] Resource table loaded for {0} pool(s).", rules.Count);
                 VerifyForms(api);
-                if (api.Side == EnumAppSide.Server) ReportOverlaps(api);
+                if (api.Side == EnumAppSide.Server)
+                {
+                    // Diagnostic only. If it throws, the table is already loaded and must
+                    // not be reported as having failed to parse.
+                    try { ReportOverlaps(api); }
+                    catch (Exception e) { api.Logger.Warning("[F&F] Pool overlap check failed: {0}", e.Message); }
+                }
             }
             catch (Exception e)
             {
@@ -167,10 +173,25 @@ namespace FoundriesFrontiers
                         api.Logger.Warning("[F&F] resources.json pool '{0}' has an empty weight key, ignoring it.", poolName);
                         continue;
                     }
+                    if (!IsWeight(kv.Value))
+                    {
+                        api.Logger.Warning("[F&F] resources.json pool '{0}' weight '{1}' is {2}, which is not a value. Ignoring it.",
+                            poolName, kv.Key, kv.Value);
+                        continue;
+                    }
                     weights[kv.Key.ToLowerInvariant()] = kv.Value;
                 }
             }
             rule.Weights = weights;
+
+            // A negative or NaN weight gives a negative or NaN value, which the ledger then
+            // refuses to deposit, and the villager carrying it has already handed it over.
+            if (!IsWeight(rule.DefaultWeight))
+            {
+                api.Logger.Warning("[F&F] resources.json pool '{0}' has defaultWeight {1}, which is not a value. Using 1.",
+                    poolName, rule.DefaultWeight);
+                rule.DefaultWeight = 1f;
+            }
 
             var forms = new List<ResourceForm>();
             if (rule.Forms != null)
@@ -188,6 +209,9 @@ namespace FoundriesFrontiers
             rule.Forms = forms.ToArray();
             return rule;
         }
+
+        /// <summary>Zero or more and finite. Zero is allowed: it is a decision that a thing is worthless.</summary>
+        private static bool IsWeight(float w) => w >= 0 && float.IsFinite(w);
 
         /// <summary>Drops null and empty entries and lowercases the rest.</summary>
         private static string[] Clean(string[] values)
@@ -395,7 +419,9 @@ namespace FoundriesFrontiers
 
             try
             {
-                return Math.Max(0, meal.GetQuantityServings(api?.World, stack));
+                float servings = meal.GetQuantityServings(api?.World, stack);
+                // Math.Max(0, NaN) is NaN, and NaN servings would value the stack at NaN.
+                return float.IsFinite(servings) ? Math.Max(0, servings) : 0;
             }
             catch
             {
@@ -474,7 +500,11 @@ namespace FoundriesFrontiers
                 string named = block.Attributes?[key]?.AsString();
                 if (string.IsNullOrEmpty(named)) continue;
 
-                Block found = api.World.GetBlock(AssetLocation.Create(named, block.Code.Domain));
+                // No domain argument on purpose: BlockCookedContainer resolves this same
+                // attribute with new AssetLocation(code), so an unprefixed code means the
+                // game domain, and asking any other way would disagree with the block the
+                // game actually swaps in.
+                Block found = api.World.GetBlock(new AssetLocation(named));
                 if (found != null && found.Id != 0) return found;
             }
 

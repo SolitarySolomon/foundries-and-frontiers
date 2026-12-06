@@ -160,10 +160,16 @@ namespace FoundriesFrontiers
         /// one action can sit a few ulps under what was put in. Without a tolerance that
         /// residue made an exact withdrawal fail and fall into the "was short" warning,
         /// whose whole job is to say something is genuinely out of step. Scaled with the
-        /// stock because float error is: a town holding ten thousand stone carries about
-        /// a thousandth of error per operation.
+        /// stock because float error is: a single float's spacing at ten thousand is
+        /// about a thousandth.
+        ///
+        /// The floor is 0.01 because that is where BuildingCatalogue.Shortfall stops
+        /// listing a pool as short. Anything tighter leaves a band where the payment is
+        /// refused and the holdup explaining why reads "short nothing". Callers that
+        /// check affordability should ask CanAfford rather than compare Get themselves,
+        /// so the two can never disagree.
         /// </summary>
-        public const float Epsilon = 0.001f;
+        public const float Epsilon = 0.01f;
 
         private static float ToleranceAt(float stock) => Math.Max(Epsilon, Math.Abs(stock) * 1e-6f);
 
