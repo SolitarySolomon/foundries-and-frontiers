@@ -243,7 +243,18 @@ namespace FoundriesFrontiers
             if (crate.Abandoned || crate.VillageId == 0) return;
 
             Village owner = Get(crate.VillageId);
-            if (owner == null) return;
+            if (owner == null)
+            {
+                // A dead village's crate that has not been settled yet still holds a copy
+                // of a ledger, not anybody's goods. Hold it until it has been turned into
+                // what its village left instructions for.
+                if (HasRemainsFor(crate.VillageId))
+                {
+                    handling = EnumHandling.PreventDefault;
+                    byPlayer?.SendIngameError("ffstorehouse", "This storehouse is still being settled. Try again in a moment.");
+                }
+                return;
+            }
 
             // PreventDefault, not PreventSubsequent. Subsequent only stops other handlers
             // from running; Default is the one that stops the block coming apart.
