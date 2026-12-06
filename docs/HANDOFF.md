@@ -1,29 +1,183 @@
-# Bug sweep, December 2026
+# Foundries & Frontiers: handoff
 
-Handoff document. Everything in here came out of one long Cowork session and exists
-nowhere else, so read it before touching code.
+Everything a new session needs to take over. Where the code is, how to build it, what the
+rules are, what state it is in, and the full list of what is currently wrong with it.
 
-`CLAUDE.md` in the repo root is still the working agreement and the conventions. This
-file is a worklist, not a replacement for it.
+`CLAUDE.md` in the repo root is the working agreement and the conventions, and it is read
+automatically. `docs/BUILD_ORDER.md` is the plan and the reasoning. This file is the
+orientation and the worklist. If the three ever disagree, `CLAUDE.md` wins on how to work
+and this file wins on what is broken.
 
 ---
 
-## Where the project actually is
+## What the mod is
 
-- Version **0.14.0**, built, shipped, in `VintagestoryData/Mods/`, committed.
-- Working tree clean. Head is `e85442e`. **There are unpushed commits.**
+A Vintage Story **1.22.7** mod, modid `foundriesfrontiers`, targeting **net10.0**, that adds
+autonomous NPC villages which grow without the player doing anything, in the spirit of
+Millénaire. Villages forage, farm, quarry, mine, herd and build their way up a six tier
+ladder, whether or not anyone is watching.
+
+Version **0.14.0**. Pre-alpha. Phases A and B are done, Phase C's machinery is done, Phase D
+has not started.
+
+Villager pathfinding is adapted from **VS Village** by G3rste and contributors (MIT), under
+`src/ThirdParty/Pathfinding/`. It is credited in the README and by `/ff credits` in game, and
+it must stay credited.
+
+## Where everything lives
+
+| What | Where |
+|---|---|
+| Repo | `C:\Users\piazz\OneDrive\Desktop\Vintage Story Foundries & Frontiers` |
+| GitHub | `https://github.com/SolitarySolomon/foundries-and-frontiers` (owner `SolitarySolomon`) |
+| Branch | `main`, currently **1 commit ahead of origin** |
+| Game install | `D:\Vintagestory` |
+| Game data | `C:\Users\piazz\AppData\Roaming\VintagestoryData` |
+| Installed mod | `…\VintagestoryData\Mods\foundriesfrontiers_0.14.0.zip` |
+| Blueprint exports | `…\VintagestoryData\WorldEdit\` (**currently empty**) |
+| Logs | `…\VintagestoryData\Logs\` |
+
+All three of those folders are usually attached to the session, so they are reachable
+directly.
+
+## How to build it
+
+**`refs/` is not in the repo and never will be.** It is gitignored, because the game
+assemblies are not redistributable. A fresh clone will not compile until you copy ten DLLs
+into `refs/` by hand:
+
+| From | Files |
+|---|---|
+| `D:\Vintagestory\` | `VintagestoryAPI.dll`, `VintagestoryLib.dll` |
+| `D:\Vintagestory\Mods\` | `VSSurvivalMod.dll`, `VSEssentials.dll`, `VSCreativeMod.dll` |
+| `D:\Vintagestory\Lib\` | `Newtonsoft.Json.dll`, `protobuf-net.dll`, `0Harmony.dll`, `cairo-sharp.dll`, `SkiaSharp.dll` |
+
+Then `./build.sh`, which builds Release, stages the DLL plus `modinfo.json` plus `assets/`,
+and zips it to `dist/foundriesfrontiers_<version>.zip`. Drop that zip in
+`VintagestoryData\Mods\` to install.
+
+Two things to know about `build.sh`: it hardcodes `export PATH="/home/claude/.dotnet:$PATH"`,
+which was a cloud container path and is wrong for a session running on the desktop, and it
+needs `zip`. On Corey's machine dotnet is at `C:\Users\piazz\.dotnet`. Fix the PATH line for
+wherever you are rather than assuming it works.
+
+**Those DLLs are also how questions get answered.** Decompile them. Do not reason from method
+names, and do not guess at an engine behaviour that can be read.
+
+## git, and the one piece of grit
+
+The repo folder is mounted in a way that **forbids `unlink()`**, so git can create lock files
+but never remove them, and a plain `git` call wedges the next one with "File exists".
+
+**Use `bash ~/ffgit.sh <args>` for every git call.** It sweeps `.git/*.lock` before and after.
+It still prints an `unable to unlink` warning and still leaves `HEAD.lock` behind on a commit;
+the commit succeeds anyway. Clearing the leftover needs file deletion enabled for that folder,
+which lapses when the session reconnects. This only applies to a session reaching the folder
+through the device bridge. A Claude Code session running natively on the desktop uses plain
+`git`.
+
+## How it gets tested
+
+**Claude writes all the code. Corey tests it in game.** That is the whole arrangement and it
+shapes everything: nothing can be verified by running it here. Verification is by reading, by
+grepping the built artefact, and by adversarial review. A thing that "should work" is a thing
+nobody has checked.
+
+In-game testing goes through `/ff`, in `src/Core/DevCommands.cs`. The ones that matter:
+`/ff village create|info|list|remove|abandon|scan|day|build|ledger|plot|beds`,
+`/ff give`, `/ff make`, `/ff adopt`, `/ff goto`, `/ff debug`, `/ff config reload`,
+`/ff credits`. Read that file for the real surface rather than trusting this list.
+
+Be careful with `/ff village day`. It is the debug path Corey reaches for most and it is
+broken in two ways that make test results disagree with live behaviour. See **C-D10**.
+
+## Where the code is
+
+61 files under `src/`. The shape:
+
+- **`src/Core/`**: `FoundriesFrontiersMod.cs` (the ModSystem and lifecycle), `FFConfig.cs`,
+  `DevCommands.cs`, `DevStats.cs`, `PathfindingSystem.cs`, and **`Ground.cs`**, which is the
+  single answer to "where is the ground": `IsStandable`, `IsTerrain`, `InColumn`, `StandableIn`.
+  Anything that needs ground height should go through it. Two places still do not; see C-D14.
+- **`src/Village/`**: the village record and everything it owns. `VillageRegistry.cs` plus
+  five partials: `.Building`, `.Facilities`, `.Plots`, `.Irrigation`, `.Seeds`. Also the
+  ledger, the resource table, the storehouse block and GUI, the cairn, `VillagePlot`,
+  `VillageSchedule`, `WorldCatalogue`.
+- **`src/Entity/`**: `FFVillager.cs`, carry and personality, and 17 AI tasks under
+  `AITask/`. `FFTaskBase.cs` and `AiTaskVillagerWork.cs` are the base classes almost every
+  job sits on, so a change there touches everything.
+- **`src/Build/`**: `BuildingCatalogue.cs`, `VillageBuildSite.cs`, `BlockPricer.cs`,
+  `MaterialRemap.cs`.
+- **`src/Culture/`**: `CultureConfig.cs`.
+- **`src/ThirdParty/Pathfinding/`**: the vendored VS Village A*. Adaptations are commented
+  as such. One of them is dead; see D3.
+
+Assets are under `assets/foundriesfrontiers/`: the two block types, the villager entity, the
+four cultures (`norman`, `norse`, `emberkin`, `woodfolk`), the shapes, `lang/en.json`, and
+**seven config files** under `config/` that hold every threshold in the mod. Nothing is a
+magic number compiled in, by design.
+
+**`assets/foundriesfrontiers/worldgen/schematics/` holds nothing but a README.** No part of
+the build pipeline has ever run against a real schematic. Every build-pipeline finding in
+section E is a read-and-decompile finding, not an observed failure.
+
+## The rules that are not style preferences
+
+Each of these came out of shipping the wrong thing first. `CLAUDE.md` has them in full with
+the arguments attached. The ones that decide a design question:
+
+- **The ground belongs to the player.** A village may shape its own plot and nothing beyond
+  it. Inside a plot, abstraction is fine. Outside one, a village must not consume what a
+  player might want. Five separate defects in this list break this rule and they sort first.
+- **Magic in a ledger is cheap. Magic that moves a villager is not.** A number appearing in a
+  store is acceptable. A villager teleporting is not. There is no teleport anywhere in the
+  mod and it should stay that way.
+- **Numbers come from the game, not from us. Never quote a number you did not measure.**
+- **Tool gates are load-bearing.** A village that produces material without the tool tier is
+  a broken village.
+- **A flag that says a job is done is set after the job, never before.** Three defects in this
+  list are that exact mistake.
+- **Blueprints are authored in oak and granite**, and the mod swaps the species and the rock
+  at placement time using vanilla's own `rocktypeRemapGroups` table. Do not author in anything
+  else.
+
+And on writing: **deliverables read like a person wrote them, no em dashes, do not sugarcoat.**
+If an idea is bad, say it is bad and say why.
+
+## The docs
+
+- **`CLAUDE.md`**: how to work. Read automatically. Authoritative on conventions.
+- **`docs/BUILD_ORDER.md`**: the plan, phases A through H, with status markers, audit notes,
+  known unknowns, and the bug hunts from 0.7.0 and 0.12.1. Read it for *what next*.
+- **`docs/HANDOFF.md`**: this file.
+- **`README.md`**: public facing, and **its Status section is stale.** It still says Phase B
+  is under way and nobody is producing anything. That was true around 0.4. Worth fixing.
+- **`docs/_skinparts_reference.txt`**: dump of the vanilla seraph skin parts.
+- The **"Schematic Bench"** artifact holds the blueprint specs and a 63 item test list,
+  including nine checks for fixes nobody has ever watched happen.
+
+---
+
+## State of play
+
+- Version **0.14.0**, built, shipped, installed, committed.
+- Working tree clean. Head is `d793b75`. **`main` is 1 commit ahead of `origin/main`.**
 - Phases A and B done. Phase C's machinery done. Phase D not started.
-- `worldgen/schematics/` still holds nothing but a README, so **no part of the build
-  pipeline has ever run against a real schematic.** Every build-pipeline finding below is
-  a read-and-decompile finding, not an observed failure.
+- No schematics exist yet, so the build pipeline is untested end to end.
 
 ### What was lost
 
-A previous session had started fixing the items marked **[STARTED, LOST]** below. That
-work was in a cloud container that got replaced and was never committed. It is gone. The
-designs are recorded here; the code is not. Do not assume any of it is in the tree.
+A previous session had started fixing the items marked **[STARTED, LOST]** below. That work
+was in a cloud container that got replaced and was never committed. It is gone. The designs
+are recorded here; the code is not. **Do not assume any of it is in the tree.** The files
+affected were `VillageRegistry.Building.cs`, `VillageRegistry.Plots.cs` and
+`AiTaskVillagerLumberjack.cs`.
+
+The lesson, worth writing down: commit working fixes before starting the next one.
 
 ---
+
+# The bug ledger
 
 ## How this sweep was done, and how much to trust it
 
@@ -1120,12 +1274,16 @@ From the conversation this sweep came out of. These are settled; they just need 
 
 ## Corey's own outstanding jobs
 
-- `git push`. There are unpushed commits.
-- Export the tier 0 blueprints with `/we export`. They land in
-  `VintagestoryData/WorldEdit/` and get picked up from there; nothing needs sending.
-  Everything is authored in **oak and granite** and the mod swaps the species at placement.
-- Run the test list in the field manual artifact ("Schematic Bench"), which holds 63 checks
-  including nine for fixes nobody has ever watched happen.
+- **`git push`.** `main` is 1 commit ahead of `origin/main`.
+- **Export the tier 0 blueprints with `/we export`.** They land in
+  `VintagestoryData\WorldEdit\`, which is **confirmed empty right now**, and get picked up
+  from there; nothing needs sending anywhere. Everything is authored in **oak and granite**
+  and the mod swaps the species and the rock at placement. Until these exist, nothing in
+  section E can be tested at all.
+- **Run the test list in the Schematic Bench artifact**, 63 checks, nine of them for fixes
+  nobody has ever watched happen.
+- **The README's Status section is stale** and says Phase B is under way. Low priority, but
+  it is the public face of the repo.
 
 ## A note on the review rule
 
