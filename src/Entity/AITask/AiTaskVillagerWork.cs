@@ -793,17 +793,6 @@ namespace FoundriesFrontiers
         protected bool DeferForFullHands;
 
         /// <summary>
-        /// Puts a swing's worth of wear on whatever the villager is holding.
-        ///
-        /// Jobs that break blocks through the block accessor rather than through the
-        /// game's own tool code have to do this by hand, or the tool never wears out and
-        /// the whole tool economy is decoration: the rack fills up, nobody ever needs
-        /// anything off it, and a village that cannot afford pickaxes never finds out.
-        ///
-        /// The lumberjack does not call this. Its swing goes through the axe itself,
-        /// which damages the slot on the way past.
-        /// </summary>
-        /// <summary>
         /// Whether the villager holds a tool that breaking blocks wears down, which is
         /// exactly the condition under which WearTool costs anything.
         /// </summary>
@@ -814,6 +803,18 @@ namespace FoundriesFrontiers
             if (slot.Itemstack.Collectible.GetDamagedBy(slot) is not EnumItemDamageSource[] by) return false;
             return Array.IndexOf(by, EnumItemDamageSource.BlockBreaking) >= 0;
         }
+
+        /// <summary>
+        /// Puts a swing's worth of wear on whatever the villager is holding.
+        ///
+        /// Jobs that break blocks through the block accessor rather than through the
+        /// game's own tool code have to do this by hand, or the tool never wears out and
+        /// the whole tool economy is decoration: the rack fills up, nobody ever needs
+        /// anything off it, and a village that cannot afford pickaxes never finds out.
+        ///
+        /// The lumberjack does not call this. Its swing goes through the axe itself,
+        /// which damages the slot on the way past.
+        /// </summary>
 
         protected void WearTool(int amount = 1)
         {

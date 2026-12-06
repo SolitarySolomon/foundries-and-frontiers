@@ -108,6 +108,26 @@ namespace FoundriesFrontiers
         /// </summary>
         private bool cutBlockedByTool;
 
+        /// <summary>Set by the last NextCutBlock when a block it wanted was skipped.</summary>
+        private bool cutHitASkip;
+
+        /// <summary>Whether the face's last refusal was for the tool, rather than anything else.</summary>
+        private bool toolRefusedFace;
+
+        /// <summary>Looks in a row that found only skipped work, since anything last succeeded.</summary>
+        private int skippedLooks;
+
+        /// <summary>
+        /// How many such looks before a skip stops counting as an unfinished look. A look
+        /// comes about every twenty seconds while idle and a skip lasts 45 to 90, so this
+        /// is roughly four minutes, three or four retries of the face. A judgement, not a
+        /// measurement.
+        /// </summary>
+        private const int MaxSkippedLooks = 12;
+
+        /// <summary>Which plot skippedLooks and toolRefusedFace describe.</summary>
+        private int patienceForPlot = int.MinValue;
+
         // --- the shape of the workings ------------------------------------------------
 
         /// <summary>
@@ -138,6 +158,15 @@ namespace FoundriesFrontiers
         {
             if (plot == null || plot.Y <= 1) return null;
 
+            // Patience belongs to a plot. A new one starts with all of it, and with no
+            // memory of a tool refusal at somebody else's face.
+            if (plot.Id != patienceForPlot)
+            {
+                patienceForPlot = plot.Id;
+                skippedLooks = 0;
+                toolRefusedFace = false;
+            }
+
             // Cutting comes first. A face that is not open yet cannot be worked.
             faceReady = false;
 
@@ -149,11 +178,18 @@ namespace FoundriesFrontiers
 
             if (IsSkipped(face))
             {
-                // A skip is temporary by definition, so a skipped face is not an empty
-                // plot whatever the reason. Striking on it retired quarries for good after
-                // a minute of a flooded or briefly unreachable pit, and Quarry and MineHead
-                // never regrow, so the village dug a new hole somewhere else.
-                scanTruncated = true;
+                // A skip is temporary, so a skipped face is not proof of an empty plot.
+                // Striking on the first one retired quarries for good after a minute of a
+                // flooded or briefly unreachable pit, and Quarry and MineHead never regrow,
+                // so the village dug a new hole somewhere else.
+                //
+                // But a skip that never clears is a dead face, and treating that as
+                // unfinished forever held the plot for the rest of the save, because the
+                // day clock never retires a plot with a worker on it. So patience runs out:
+                // a face refused for the tool is waited on indefinitely, which is the
+                // honest state of a village with no pickaxe; anything else gets a few
+                // minutes and then strikes as it always did.
+                if (toolRefusedFace || ++skippedLooks <= MaxSkippedLooks) scanTruncated = true;
                 return null;
             }
 
@@ -162,6 +198,10 @@ namespace FoundriesFrontiers
                 // Blocked only by the pickaxe is not blocked for good. Say it is an
                 // unfinished look so the base does not strike the plot as empty.
                 if (cutBlockedByTool) scanTruncated = true;
+
+                // A cut skipped as unreachable may be what is holding the face shut. Same
+                // patience as a skipped face, and no more.
+                else if (cutHitASkip && ++skippedLooks <= MaxSkippedLooks) scanTruncated = true;
 
                 // Nothing left that this worker may cut, and the face is still in the
                 // ground. Something is in the way that the job will not touch: rock above
@@ -231,6 +271,7 @@ namespace FoundriesFrontiers
             IBlockAccessor ba = entity.World.BlockAccessor;
             int looked = 0;
             cutBlockedByTool = false;
+            cutHitASkip = false;
 
             BlockPos best = null;
             double bestDist = double.MaxValue;
@@ -271,8 +312,9 @@ namespace FoundriesFrontiers
                         }
                         if (IsSkipped(at))
                         {
-                            // Temporarily out of play is not finished. See FindWork.
-                            scanTruncated = true;
+                            // Temporarily out of play is not finished, for a while. FindWork
+                            // decides how long; see there.
+                            cutHitASkip = true;
                             break;
                         }
 
@@ -304,7 +346,7 @@ namespace FoundriesFrontiers
                 // of the bed with their fingers, which is free stone and makes the tool
                 // rack decoration.
                 ItemStack got = YieldAtFace(village, Plot, out Block source);
-                if (got == null) return false;
+                if (got == null) { toolRefusedFace = false; return false; }
 
                 // Asked of the block the material actually comes from, never of whatever
                 // happens to be underfoot.
@@ -319,9 +361,11 @@ namespace FoundriesFrontiers
                 // "My pickaxe is too crude" is not "this ground is worked out".
                 if (!ToolIsGoodEnough(source, face) || !HoldsToolThatWears())
                 {
+                    toolRefusedFace = true;
                     NoteBlockedFace(Plot, face, source);
                     return false;
                 }
+                toolRefusedFace = false;
 
                 // Asked before producing, because what a face gives is not decided until
                 // the swing lands and the base cannot check it in advance the way it does
@@ -359,6 +403,7 @@ namespace FoundriesFrontiers
                 }
 
                 WearTool();
+                skippedLooks = 0;
                 return true;
             }
 
@@ -367,7 +412,9 @@ namespace FoundriesFrontiers
             int after = entity.World.BlockAccessor.GetBlock(pos)?.Id ?? 0;
 
             // BreakAndCarry wears the tool itself now, so this only reports the outcome.
-            return after != before;
+            if (after == before) return false;
+            skippedLooks = 0;
+            return true;
         }
 
         /// <summary>

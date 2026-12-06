@@ -335,8 +335,9 @@ namespace FoundriesFrontiers
                 }
             }
 
-            BlockDropItemStack[] drops = HarvestableDropsOf(animal);
-            if (drops == null) return result;
+            // No early return when this is null: the extras further down still apply to an
+            // animal with no harvestable table of its own.
+            BlockDropItemStack[] drops = HarvestableDropsOf(animal) ?? Array.Empty<BlockDropItemStack>();
 
             bool mechanical = animal.Properties?.Attributes?["isMechanical"].AsBool() == true;
             float lootRate = mechanical ? 1f : entity.Stats.GetBlended("animalLootDropRate");

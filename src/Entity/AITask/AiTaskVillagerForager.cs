@@ -106,13 +106,6 @@ namespace FoundriesFrontiers
             return BreakAndCarry(pos) > 0;
         }
 
-        /// <summary>
-        /// Takes the fruit and leaves the bush.
-        ///
-        /// Done by hand rather than through the block's interact handler because that
-        /// wants a player, and a villager is not one. Taking the drops and swapping the
-        /// bush to its empty variant is the same outcome by the same rules.
-        /// </summary>
         /// <summary>Bush codes already reported as unpickable, so each is said once a session.</summary>
         private static readonly System.Collections.Generic.HashSet<string> warnedNoEmpty
             = new System.Collections.Generic.HashSet<string>();
@@ -140,6 +133,13 @@ namespace FoundriesFrontiers
             return null;
         }
 
+        /// <summary>
+        /// Takes the fruit and leaves the bush.
+        ///
+        /// Done by hand rather than through the block's interact handler because that
+        /// wants a player, and a villager is not one. Taking the drops and swapping the
+        /// bush to its empty variant is the same outcome by the same rules.
+        /// </summary>
         private bool Pick(Block bush, BlockPos pos)
         {
             // The empty bush first, before anything is taken. If it does not resolve,
