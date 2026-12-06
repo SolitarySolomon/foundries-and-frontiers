@@ -1050,6 +1050,7 @@ namespace FoundriesFrontiers
 
             if (reconcileRoster) ReconcileRoster(v);
 
+            CheckMarkers(v);
             RepairMarkers(v);
 
             // Also here, not only at founding, so a village that predates the seed store
@@ -1149,6 +1150,54 @@ namespace FoundriesFrontiers
                 else
                 {
                     Unspend(v, EnumVillageResource.Wood, cfg.StorehouseRepairWood);
+                }
+            }
+        }
+
+        /// <summary>
+        /// Makes HasMarker and HasStorehouse agree with what is actually standing, wherever
+        /// the ground is in memory. Once a day, before repairs.
+        ///
+        /// The flags were only ever cleared by a player breaking the block. Anything else
+        /// that takes a cairn or a crate out, an explosion, another mod's SetBlock,
+        /// WorldEdit, left the village believing it still had one, so the repair never
+        /// ran, haulers walked to an empty square, and a crate standing with no link was
+        /// one the break refusal could not protect. Also puts the right cairn up when a
+        /// tier change could not restage it because its ground was unloaded at the time.
+        /// </summary>
+        private void CheckMarkers(Village v)
+        {
+            IBlockAccessor ba = sapi.World.BlockAccessor;
+
+            if (v.HasStorehouse && IsChunkLoaded(v.StorehouseX, v.StorehouseY, v.StorehouseZ))
+            {
+                var pos = new BlockPos(v.StorehouseX, v.StorehouseY, v.StorehouseZ, 0);
+                if (!(ba.GetBlockEntity(pos) is BlockEntityStorehouse crate && crate.VillageId == v.Id && !crate.Abandoned))
+                {
+                    v.HasStorehouse = false;
+                    sapi.Logger.Notification("[F&F] {0}'s storehouse at {1} is gone.", v.Name, pos);
+                }
+            }
+
+            if (v.HasMarker && IsChunkLoaded(v.MarkerX, v.MarkerY, v.MarkerZ))
+            {
+                var pos = new BlockPos(v.MarkerX, v.MarkerY, v.MarkerZ, 0);
+                if (!(ba.GetBlockEntity(pos) is BlockEntityVillageCairn cairn && cairn.VillageId == v.Id))
+                {
+                    v.HasMarker = false;
+                    sapi.Logger.Notification("[F&F] {0}'s cairn at {1} is gone.", v.Name, pos);
+                }
+                else
+                {
+                    string stage = null;
+                    ba.GetBlock(pos)?.Variant?.TryGetValue("stage", out stage);
+                    if (stage != null && stage != StageForTier(v.Tier) && MarkerGroundLoaded(v))
+                    {
+                        // A restage, not a repair, so it costs nothing, the same as when
+                        // SetTier does it. If the new one will not stand, the flag drops
+                        // and the paid repair below takes over.
+                        if (ClearMarker(v)) PlaceMarker(v);
+                    }
                 }
             }
         }
