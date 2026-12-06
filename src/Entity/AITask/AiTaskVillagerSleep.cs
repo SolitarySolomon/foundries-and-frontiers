@@ -101,13 +101,27 @@ namespace FoundriesFrontiers
             double distSq = entity.Pos.XYZ.SquareDistanceTo(bedPos.ToVec3d().Add(0.5, 0, 0.5));
             float arrival = FFConfig.Current.Schedule.BedArrivalBlocks;
 
+            double now = entity.World.ElapsedMilliseconds / 1000.0;
+
             if (distSq <= arrival * arrival)
             {
-                TryGetIntoBed();
-                return true;
-            }
+                if (TryGetIntoBed()) return true;
 
-            double now = entity.World.ElapsedMilliseconds / 1000.0;
+                // Standing at the bed and cannot use it: somebody broke it, somebody else
+                // is in it, or it is not a bed any more. This used to return true
+                // regardless, and because the walk timeout below is only read while the
+                // villager is still on the way, nothing ever ended the task. It held the
+                // slot until dawn, blocking the tether and every job, and asked for the
+                // block entity again on every tick of the night.
+                //
+                // Give up on the bed and stand down like a villager who has none, so the
+                // next attempt is a fresh FindBed in a while rather than another grab at
+                // the same bed thirty times a second.
+                Villager.CancelGoto();
+                bedPos = null;
+                standDownUntil = now + GaveUpStandDownSec;
+                return false;
+            }
 
             if (now > gaveUpChasingAt)
             {
@@ -135,8 +149,10 @@ namespace FoundriesFrontiers
         /// Actually lie down. The game's beds are mountable seats, so a villager uses one
         /// the same way a player does, which is why they visibly lie in it rather than
         /// standing beside it looking tired.
+        ///
+        /// Reports whether they are actually lying in it now, not whether they tried.
         /// </summary>
-        private void TryGetIntoBed()
+        private bool TryGetIntoBed()
         {
             Villager.CancelGoto();
 
@@ -156,7 +172,7 @@ namespace FoundriesFrontiers
                 }
             }
 
-            if (bed == null || bed.AnyMounted()) return;
+            if (bed == null || bed.AnyMounted()) return false;
 
             IMountableSeat seat = (bed as IMountable)?.Seats?.Length > 0
                 ? ((IMountable)bed).Seats[0]
@@ -164,8 +180,11 @@ namespace FoundriesFrontiers
 
             if (seat != null && seat.CanMount(entity) && entity.TryMount(seat))
             {
-                mounted = true;
+                // TryMount reports the attempt. MountedOn is the outcome.
+                mounted = entity.MountedOn != null;
             }
+
+            return mounted;
         }
 
         protected override void OnStop(bool cancelled)
