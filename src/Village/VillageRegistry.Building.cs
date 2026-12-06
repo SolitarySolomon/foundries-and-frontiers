@@ -327,9 +327,18 @@ namespace FoundriesFrontiers
                     + "Starting it again from the beginning.",
                     plan.Name, site.Origin, site.LayoutCount, layout.Count);
 
+                // Its own walls from the first attempt are standing. Remember how far it got,
+                // so placement may write over its own blocks until it is past that point and
+                // a refund does not pay for walls that are still there; and mark it cleared
+                // before the cursor drops to zero, or the clearing pass would treat it as a
+                // fresh site.
+                if (site.Placed > 0)
+                {
+                    site.Cleared = true;
+                    site.PlacedBeforeRestart = Math.Max(site.PlacedBeforeRestart, site.Placed);
+                }
                 site.Placed = 0;
                 site.LayoutCount = layout.Count;
-                site.Restarted = true;
                 site.Total = Math.Max(1, layout.Count);
             }
 
@@ -807,7 +816,7 @@ namespace FoundriesFrontiers
                 // count of what is really there.
                 float unbuilt = site.Total <= 0
                     ? 1f
-                    : 1f - GameMath.Clamp(site.Placed / (float)site.Total, 0f, 1f);
+                    : 1f - GameMath.Clamp(Math.Max(site.Placed, site.PlacedBeforeRestart) / (float)site.Total, 0f, 1f);
 
                 if (paid != null)
                 {

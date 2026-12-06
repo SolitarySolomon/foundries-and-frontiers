@@ -121,12 +121,17 @@ namespace FoundriesFrontiers
         [JsonProperty] public double BlockedSinceTotalDays = -1;
 
         /// <summary>
-        /// Whether this site was started again from block zero because its layout changed
-        /// under it. Only then may placement write over blocks of its own plan that are
-        /// already standing, since those are its own walls from the first attempt. Any
-        /// other time a matching block in the way is a player's, made of the same planks.
+        /// How far the first attempt had got, when this site was started again from block
+        /// zero because its layout changed, or 0 if it never was. While the cursor is short
+        /// of this, placement may write over blocks of its own plan, since those are its own
+        /// walls; past it, a matching block is a player's made of the same planks. A refund
+        /// counts the larger of this and the cursor, so it never pays for standing walls.
+        /// Replaced a flag that, once set, never cleared.
         /// </summary>
-        [JsonProperty] public bool Restarted;
+        [JsonProperty] public int PlacedBeforeRestart;
+
+        /// <summary>Still inside the stretch the first attempt had already built.</summary>
+        [JsonIgnore] public bool Restarted => Placed < PlacedBeforeRestart;
 
         /// <summary>Who is working on it, or 0 for nobody.</summary>
         [JsonProperty] public long BuilderEntityId;
