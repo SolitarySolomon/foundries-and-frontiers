@@ -55,14 +55,46 @@ namespace FoundriesFrontiers
         /// <summary>Ticks spent gathering before giving up on what is left on the ground.</summary>
         private const int GatherAttempts = 4;
 
-        /// <summary>Saplings kept back from the last tree, waiting on a stump to go into.</summary>
-        private readonly List<ItemStack> saplings = new List<ItemStack>();
+        /// <summary>How far from the stump the second and later saplings may go.</summary>
+        private const int ReplantSpreadBlocks = 4;
+
+        /// <summary>
+        /// How long a tree that would spill over the plot edge is left alone. Long,
+        /// because the reason is the tree's shape and trees do not change shape quickly.
+        /// It is not forever, because the woodlot or the tree can change.
+        /// </summary>
+        private const double SpillRefusalSec = 600;
 
         private BlockPos lastStump;
         private int gathering;
 
+        /// <summary>
+        /// When the last tree came down, in world milliseconds. Gathering only picks up
+        /// items that appeared after this, so a villager collects what the tree dropped
+        /// and not what somebody else left lying in the woodlot.
+        /// </summary>
+        private long felledAtMs;
+
+        /// <summary>Trees the axe would have taken past the plot edge, and until when.</summary>
+        private readonly Dictionary<BlockPos, double> spillsOver = new Dictionary<BlockPos, double>();
+
         public AiTaskVillagerLumberjack(EntityAgent entity, JsonObject taskConfig, JsonObject aiConfig)
             : base(entity, taskConfig, aiConfig) { }
+
+        /// <summary>
+        /// A fresh run starts with no tree in progress.
+        ///
+        /// A lumberjack is interrupted constantly, by sleep, by fetching a tool, by a
+        /// fight. Carrying the gathering count across that sent the villager to a new
+        /// tree, had them spend four ticks gathering round the old stump, credited each
+        /// tick as work, and then blacklisted the new tree, which had never been felled.
+        /// </summary>
+        protected override void OnStart()
+        {
+            base.OnStart();
+            gathering = 0;
+            lastStump = null;
+        }
 
         /// <summary>
         /// A trunk block standing on the ground.
@@ -74,6 +106,7 @@ namespace FoundriesFrontiers
         protected override bool IsTarget(Block block, BlockPos pos)
         {
             if (!IsLog(block)) return false;
+            if (spillsOver.TryGetValue(pos, out double until) && Now < until) return false;
 
             Block below = entity.World.BlockAccessor.GetBlock(pos.DownCopy());
             return !IsLog(below);
@@ -81,20 +114,41 @@ namespace FoundriesFrontiers
 
         protected override bool Work(BlockPos pos)
         {
-            // Still picking up the last tree.
-            if (gathering > 0)
+            // Still picking up the last tree, if this is still the last tree. A target
+            // anywhere else means the gathering was left unfinished, and the right thing
+            // is to let it go rather than gather round a stump fifteen blocks away.
+            if (gathering > 0 && lastStump != null && lastStump.Equals(pos))
             {
                 gathering--;
-                return Gather(lastStump ?? pos) > 0 || gathering > 0;
-            }
+                int got = Gather(lastStump);
 
-            lastStump = pos.Copy();
-            saplings.Clear();
-            StockSaplingsFor(pos);
+                // Nothing left on the ground is the end of the gathering, not a reason to
+                // stand at the stump for the rest of the count and book each tick as work.
+                if (got <= 0) gathering = 0;
+                return got > 0;
+            }
+            gathering = 0;
 
             ItemSlot axeSlot = AxeSlot();
             if (axeSlot?.Itemstack?.Collectible is ItemAxe axe)
             {
+                // **The ground belongs to the player, and the axe does not know where the
+                // plot ends.** The game's felling floods out from the stump through every
+                // block of the same felling group inside a cone that widens with height,
+                // so a trunk near the edge of the woodlot takes its canopy, and any
+                // neighbouring tree of the same species, down with it, well past the
+                // boundary. The game will say exactly which blocks a swing would take,
+                // because FindTree is the same call the swing makes, so ask it first and
+                // leave a tree alone if any of it is outside.
+                Stack<BlockPos> tree = axe.FindTree(entity.World, pos, out _, out _);
+                if (tree.Count > 0 && !AllInsidePlot(tree))
+                {
+                    spillsOver[pos.Copy()] = Now + SpillRefusalSec;
+                    entity.Api.Logger.VerboseDebug(
+                        "[F&F] Left the tree at {0} standing: felling it would reach past the woodlot.", pos);
+                    return false;
+                }
+
                 var selection = new BlockSelection
                 {
                     Position = pos.Copy(),
@@ -102,17 +156,31 @@ namespace FoundriesFrontiers
                     HitPosition = new Vec3d(0.5, 0.5, 0.5)
                 };
 
+                Block before = entity.World.BlockAccessor.GetBlock(pos);
+                List<ItemStack> saplings = SaplingsFor(before);
+
                 // The game's own felling. It breaks the whole tree, damages the axe once
                 // per log, and plays the tree-fell sound. It copes with a non-player
                 // entity: the player it would have credited simply stays null.
+                felledAtMs = entity.World.ElapsedMilliseconds;
                 axe.OnBlockBrokenWith(entity.World, entity, axeSlot, selection);
 
                 // The swing damaged the axe, and may have broken it. That happened on the
                 // slot, so the villager's own record of what it is holding has to be told.
                 Villager.RefreshHands();
 
+                // Report what happened, not what was attempted. The axe can decline a
+                // block it does not think is a tree, and then the stump is still there.
+                if (IsLog(entity.World.BlockAccessor.GetBlock(pos))) return false;
+
                 entity.Api.Logger.VerboseDebug("[F&F] Felled a tree at {0} with an axe.", pos);
 
+                // Replant now, on the stump, while the stump is known to be the stump.
+                // This used to wait for the gathering to finish, and the gathering's last
+                // tick decided whether it happened, so most big trees were never replaced.
+                Replant(pos, saplings);
+
+                lastStump = pos.Copy();
                 gathering = GatherAttempts;
                 Gather(pos);
                 return true;
@@ -124,26 +192,16 @@ namespace FoundriesFrontiers
             return BreakAndCarry(pos) > 0;
         }
 
-        /// <summary>Puts a sapling back on the stump, once the tree is down and gathered.</summary>
-        protected override void AfterWork(BlockPos pos)
+        /// <summary>Whether every block the felling would take is inside this woodlot.</summary>
+        private bool AllInsidePlot(IEnumerable<BlockPos> blocks)
         {
-            if (gathering > 0) return;
-            if (lastStump == null || saplings.Count == 0) return;
-            if (entity.World.Rand.NextDouble() > FFConfig.Current.Work.ReplantChance) return;
-
-            IBlockAccessor ba = entity.World.BlockAccessor;
-
-            Block ground = ba.GetBlock(lastStump.DownCopy());
-            if (ground == null || ground.Id == 0 || ground.IsLiquid()) return;
-
-            Block sapling = saplings[0].Block;
-            if (sapling == null) return;
-
-            Block here = ba.GetBlock(lastStump);
-            if (here != null && here.Id != 0 && !here.IsReplacableBy(sapling)) return;
-
-            ba.SetBlock(sapling.BlockId, lastStump);
-            saplings.RemoveAt(0);
+            VillagePlot plot = Plot;
+            if (plot == null) return false;
+            foreach (BlockPos p in blocks)
+            {
+                if (!plot.Contains(p)) return false;
+            }
+            return true;
         }
 
         /// <summary>
@@ -151,17 +209,7 @@ namespace FoundriesFrontiers
         /// villager at the stump instead of deciding the job is done the moment the block
         /// it sent them to stops being a tree.
         /// </summary>
-        protected override bool StillBusyAt(BlockPos pos) => gathering > 0;
-
-        /// <summary>
-        /// A woodlot with nothing standing in it is not a dead end, it is a nursery. Put
-        /// any saplings still in hand into the ground before standing down.
-        /// </summary>
-        protected override void OnNothingToDo(Village village, VillagePlot plot)
-        {
-            base.OnNothingToDo(village, plot);
-            if (saplings.Count > 0 && lastStump != null) AfterWork(lastStump);
-        }
+        protected override bool StillBusyAt(BlockPos pos) => gathering > 0 && lastStump != null && lastStump.Equals(pos);
 
         // --- the axe -------------------------------------------------------------------
 
@@ -191,6 +239,9 @@ namespace FoundriesFrontiers
         {
             if (around == null) return 0;
 
+            VillagePlot plot = Plot;
+            if (plot == null) return 0;
+
             Entity[] loose = entity.World.GetEntitiesAround(
                 around.ToVec3d().Add(0.5, 0.5, 0.5),
                 GatherRangeBlocks, GatherRangeBlocks,
@@ -200,6 +251,13 @@ namespace FoundriesFrontiers
             foreach (Entity e in loose)
             {
                 if (e is not EntityItem drop) continue;
+
+                // Only what this tree dropped, inside this woodlot. A player's dropped
+                // pickaxe three blocks from a stump is not timber, and an item that was
+                // already lying there before the swing did not come off this tree.
+                if (!plot.Contains(drop.Pos.AsBlockPos)) continue;
+                if (drop.itemSpawnedMilliseconds < felledAtMs) continue;
+                if (!string.IsNullOrEmpty(drop.ByPlayerUid)) continue;
 
                 ItemStack stack = drop.Slot?.Itemstack;
                 if (stack == null) continue;
@@ -231,19 +289,95 @@ namespace FoundriesFrontiers
         /// hands rather than changing what leaves drop, so a player breaking the same
         /// leaves gets exactly the same rare chance they always did.
         /// </summary>
-        private void StockSaplingsFor(BlockPos stump)
+        private List<ItemStack> SaplingsFor(Block log)
         {
+            var saplings = new List<ItemStack>();
+
             int want = FFConfig.Current.Work.SaplingsPerTree;
-            if (want <= 0) return;
+            if (want <= 0) return saplings;
 
             var catalogue = entity.Api.ModLoader.GetModSystem<WorldCatalogue>();
-            if (catalogue?.HasSaplings != true) return;
+            if (catalogue?.HasSaplings != true) return saplings;
 
-            Block log = entity.World.BlockAccessor.GetBlock(stump);
             Block sapling = catalogue.SaplingForLog(log, entity.World.Rand);
-            if (sapling == null) return;
+            if (sapling == null) return saplings;
 
             for (int i = 0; i < want; i++) saplings.Add(new ItemStack(sapling));
+            return saplings;
+        }
+
+        /// <summary>
+        /// Puts the saplings into the ground: the first on the stump, the rest on free
+        /// ground nearby inside the woodlot.
+        ///
+        /// SaplingsPerTree used to be half fiction. Only one sapling ever went in, on the
+        /// stump, and the rest were thrown away. Each one now gets its own roll against
+        /// ReplantChance and its own spot. A sapling with nowhere to go is dropped, not
+        /// kept, because carrying it to the next tree is how the old version ended up
+        /// planting on the wrong stump.
+        /// </summary>
+        private void Replant(BlockPos stump, List<ItemStack> saplings)
+        {
+            if (saplings == null || saplings.Count == 0) return;
+            VillagePlot plot = Plot;
+            if (plot == null) return;
+
+            IBlockAccessor ba = entity.World.BlockAccessor;
+            float chance = FFConfig.Current.Work.ReplantChance;
+            int planted = 0;
+
+            for (int i = 0; i < saplings.Count; i++)
+            {
+                Block sapling = saplings[i].Block;
+                if (sapling == null) continue;
+                if (entity.World.Rand.NextDouble() > chance) continue;
+
+                BlockPos spot = i == 0 ? stump.Copy() : SpotNear(ba, plot, stump, sapling);
+                if (spot == null || !CanPlantAt(ba, spot, sapling)) continue;
+
+                ba.SetBlock(sapling.BlockId, spot);
+                planted++;
+            }
+
+            if (planted > 0)
+            {
+                entity.Api.Logger.VerboseDebug("[F&F] Replanted {0} sapling(s) around {1}", planted, stump);
+            }
+        }
+
+        /// <summary>A free spot near the stump inside the woodlot, or null.</summary>
+        private BlockPos SpotNear(IBlockAccessor ba, VillagePlot plot, BlockPos stump, Block sapling)
+        {
+            var probe = new BlockPos(0, 0, 0, stump.dimension);
+            for (int attempt = 0; attempt < 8; attempt++)
+            {
+                int x = stump.X + entity.World.Rand.Next(-ReplantSpreadBlocks, ReplantSpreadBlocks + 1);
+                int z = stump.Z + entity.World.Rand.Next(-ReplantSpreadBlocks, ReplantSpreadBlocks + 1);
+                if (!plot.Contains(x, z)) continue;
+
+                int ground = Ground.InColumn(ba, probe, x, z, stump.Y - 1, 3);
+                if (ground < 0) continue;
+
+                var spot = new BlockPos(x, ground + 1, z, stump.dimension);
+                if (CanPlantAt(ba, spot, sapling)) return spot;
+            }
+            return null;
+        }
+
+        /// <summary>
+        /// Soil underneath and nothing in the way. Terrain only, so a sapling never goes
+        /// on top of somebody's floor, and the spot must be empty or cover the sapling
+        /// would replace anyway.
+        /// </summary>
+        private static bool CanPlantAt(IBlockAccessor ba, BlockPos spot, Block sapling)
+        {
+            Block ground = ba.GetBlock(spot.DownCopy());
+            if (!Ground.IsTerrain(ground) || ground.BlockMaterial != EnumBlockMaterial.Soil) return false;
+
+            Block here = ba.GetBlock(spot);
+            if (here == null) return false;
+            if (here.Id != 0 && !here.IsReplacableBy(sapling)) return false;
+            return ba.GetBlockEntity(spot) == null;
         }
 
         /// <summary>
@@ -264,8 +398,7 @@ namespace FoundriesFrontiers
         public override string DebugLabel()
         {
             string baseLabel = base.DebugLabel();
-            if (gathering > 0) return baseLabel + " (gathering)";
-            return saplings.Count > 0 ? baseLabel + " (+" + saplings.Count + " saplings)" : baseLabel;
+            return gathering > 0 ? baseLabel + " (gathering)" : baseLabel;
         }
     }
 }
