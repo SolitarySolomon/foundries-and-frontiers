@@ -138,6 +138,14 @@ public class VillagerAStarNew
 	{
 		if (start == null || end == null) return null;
 
+		// CHANGED FROM UPSTREAM: Begin() was never called. The accessor caches the last two
+		// chunk objects it read by index (BlockAccessorCaching, decompiled), not block
+		// values, and this one lives as long as the server. Without a Begin it could carry a
+		// chunk reference from a search minutes ago into this one, including a chunk that
+		// has since unloaded. Begin forgets the indexes, so each search looks its chunks up
+		// fresh. It costs one lookup per chunk crossed.
+		blockAccessor.Begin();
+
 		long nowMs = world?.ElapsedMilliseconds ?? 0;
 		var refusalKey = (start.X, start.Y, start.Z, end.X, end.Y, end.Z);
 		if (recentRefusals.TryGetValue(refusalKey, out long refusedUntil))
@@ -308,6 +316,7 @@ public class VillagerAStarNew
 
 	public BlockPos GetStartPos(Vec3d startPos, Vintagestory.API.Common.Entities.Entity owner = null)
 	{
+		blockAccessor.Begin();
 		ProbeFor(owner);
 		BlockPos asBlockPos = startPos.AsBlockPos;
 		tmpVec.Set(startPos.X, startPos.Y, startPos.Z);

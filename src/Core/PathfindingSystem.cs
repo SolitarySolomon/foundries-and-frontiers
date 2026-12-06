@@ -25,5 +25,12 @@ namespace FoundriesFrontiers
         }
 
         public VillagerPathfind Pathfinder => pathfinder;
+
+        public override void Dispose()
+        {
+            // Drops the shared accessor and the chunk references it was holding.
+            pathfinder = null;
+            base.Dispose();
+        }
     }
 }
