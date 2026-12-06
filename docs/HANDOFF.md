@@ -45,13 +45,23 @@ review on top.
   `GenerateDrops` cannot be called, because it reads `byPlayer.Entity.Stats` with no null
   check. Owned (`ownedby`), roped (`clothIds`) and name-tagged animals are never culled and
   do not count toward the cap. Hare and rabbit are off the list.
-- **Behaviour change worth testing first: a quarry or mine face now needs a tool in hand
-  that breaking wears.** Before this, a bare-handed quarrier on a gravel or soil pit took
-  stone and earth every shift with nothing broken or worn. Every vanilla pickaxe is metal,
-  so **a village with no metal now gets nothing from its quarry** and its quarrier waits on
-  the plot. That follows the tool-gate rule, but it removes an early-game stone source.
-  Watch whether villages stall on it; if they do, the fix belongs in how they get their
-  first pickaxe, not in reopening the face.
+- **Behaviour change worth testing first: a quarry or mine needs a pickaxe.** Before this,
+  a bare-handed quarrier on a gravel or soil pit took stone and earth every shift with
+  nothing broken or worn. **Decided (Corey): the first pickaxe comes from a small trickle of
+  stone and copper bits off the ground.** A quarrier or miner without one never starts the
+  workings. It forages loose stones, boulders, rubble and loose ore instead, at the
+  forager's priority, until a pickaxe is on the rack. Loose copper is about 2 nuggets at
+  0.2 metal, and a copper pickaxe is 8 metal and 2 wood, so roughly 20 finds. Watch how
+  long that takes in play.
+- **Known gaps in the bootstrap:** with `GiveTradeToolsOnSpawn` off, no tool is ever made,
+  so the trickle has nothing to buy. A miner whose pickaxe is too weak for the rock at its
+  face stands idle, because it holds a pickaxe and so does not forage. A stone worker
+  holding the wrong tool (a shovel from `/ff give`) forages but never fetches a pickaxe,
+  because FetchTool only runs for empty hands.
+- **Economy bug found, not fixed (section A, `resources.json`):** the metal pool matches
+  every `ore-` code, and loose coal, sulfur, quartz, olivine, fluorite and the rest drop
+  `ore-*`, so each counts as 1 metal, five times a copper bit. That swamps the bootstrap
+  trickle with metal that is not metal.
 - A face skipped for any reason other than the tool strikes after about four minutes, so a
   dead face still releases its plot.
 - The digger matches whole codes with the hyphen. It now digs natural `rawclay`, including
