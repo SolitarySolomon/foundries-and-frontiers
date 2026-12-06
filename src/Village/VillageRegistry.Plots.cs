@@ -41,12 +41,21 @@ namespace FoundriesFrontiers
             }
 
             int half = HalfSizeFor(kind);
-            BlockPos site = FindSite(village, kind, half);
+            BlockPos site = FindSite(village, kind, half, out int builtOn);
 
             if (site == null)
             {
                 error = "Found no ground in the claim flat and clear enough for a "
                       + kind.ToString().ToLowerInvariant() + ".";
+
+                // Said out loud, because "nowhere flat" and "everywhere flat is somebody's
+                // yard" call for different things from whoever is reading the log.
+                if (builtOn > 0)
+                {
+                    error += " " + builtOn + " otherwise good site" + (builtOn == 1 ? " was" : "s were")
+                           + " refused because something is built on them.";
+                    sapi.Logger.Debug("[F&F] {0}: {1}", village.Name, error);
+                }
                 return null;
             }
 
@@ -104,10 +113,10 @@ namespace FoundriesFrontiers
 
             if (!force && Overlapping(village, minX, minZ, maxX, maxZ) != null) return null;
 
-            // The height map returns zero for a chunk that is not loaded, which is not
-            // the same as ground at bedrock. A plot that records a floor of zero is a
-            // terrace whose digger will happily excavate the entire column, so refuse to
-            // create one rather than persist a number that means "do not know".
+            // GroundAt answers -1 where it cannot see the ground, an unloaded chunk above
+            // all. A plot that records a floor it never saw is a terrace whose digger will
+            // happily excavate the entire column, so refuse to create one rather than
+            // persist a number that means "do not know".
             int ground = GroundAt(centre.X, centre.Z);
             if (ground <= 1)
             {
@@ -427,8 +436,9 @@ namespace FoundriesFrontiers
         /// thousand columns, and a village that takes the best of sixty tries looks
         /// exactly as deliberate as one that took the best of twenty thousand.
         /// </summary>
-        private BlockPos FindSite(Village village, EnumPlotKind kind, int half)
+        private BlockPos FindSite(Village village, EnumPlotKind kind, int half, out int builtOn)
         {
+            builtOn = 0;
             var cfg = FFConfig.Current.Plots;
             int reach = village.ClaimRadius - cfg.ClaimEdgeMarginBlocks - half;
             if (reach < 2) return null;
@@ -459,11 +469,16 @@ namespace FoundriesFrontiers
                 // Closer to home is better, all else equal. Nobody wants to walk.
                 score -= (float)Math.Sqrt(dx * dx + dz * dz) * 0.02f;
 
-                if (score > bestScore)
-                {
-                    bestScore = score;
-                    best = new BlockPos(x, GroundAt(x, z), z, 0);
-                }
+                if (score <= bestScore) continue;
+
+                // Only now, for a candidate that would win: every column of it, for
+                // anything a person built and for ground that cannot be seen.
+                Footprint seen = CheckFootprint(x - half, z - half, x + half, z + half, x, z, out int centreY);
+                if (seen == Footprint.Built) { builtOn++; continue; }
+                if (seen != Footprint.Untouched) continue;
+
+                bestScore = score;
+                best = new BlockPos(x, centreY, z, 0);
             }
 
             return best;
@@ -573,62 +588,268 @@ namespace FoundriesFrontiers
             return false;
         }
 
+        // --- whose ground is this ---------------------------------------------------
+
         /// <summary>
-        /// The topmost solid ground block in this column. **Not** the free space above it:
-        /// every call site here reads it as the ground itself and has done since Phase B.
-        ///
-        /// **The worldgen height map is a hint, not an answer.** The engine's own
-        /// documentation is explicit that GetTerrainMapheightAt reports the surface "as it
-        /// was during world generation" and "is not updated after placing/removing
-        /// blocks", so on ground a digger has already cut it still describes the hillside
-        /// that used to be there. Siting read it straight, so a building queued on a
-        /// terrace was placed at the old surface and left hanging in the air over the cut.
-        ///
-        /// So the hint is where the search starts and the world is what answers it: walk
-        /// down from the worldgen surface to the first block that is really ground. On a
-        /// column nothing has touched the very first test passes and this returns the hint
-        /// unchanged, which is what makes the change a no-op everywhere it was already
-        /// right. On a column a digger has cut it returns where the ground actually is.
-        ///
-        /// **The value is the ground block's own Y, not the space above it.** The engine's
-        /// two accessors differ by exactly one here and picking the wrong one moves every
-        /// plot and every building up a block: `GetTerrainMapheightAt` hands back the
-        /// height map raw, while `GetTerrainGenSurfacePosY` returns the same number plus
-        /// one to get somewhere to stand. Checked by decompiling both, after a review
-        /// caught this returning the standable position and quietly shifting the world.
-        ///
-        /// Starting at the hint rather than above it is deliberate: trees, snow and
-        /// anything a village has built all stand above the worldgen surface, and a
-        /// downward search from overhead would happily call the top of a spruce "ground".
+        /// What a footprint turned out to hold. Built and Natural are kept apart because
+        /// they mean different things to whoever reads the log: "everything flat is
+        /// somebody's yard" and "everything flat has a berry bush on it" are not the same
+        /// complaint, and calling a fruit tree "built" is reporting a reason that is false.
         /// </summary>
-        private int GroundAt(int x, int z)
+        private enum Footprint { Untouched, Unreadable, Natural, Built }
+
+        private enum Column { Clear, Natural, Built }
+
+        /// <summary>
+        /// Whether a rectangle of ground is free of anything a person built, every column
+        /// of it, and readable. For the building sites, which have the same duty to the
+        /// player and until now asked only whether ground was flat and dry.
+        /// </summary>
+        public bool IsUnbuiltFootprint(int minX, int minZ, int maxX, int maxZ)
         {
-            IBlockAccessor ba = sapi.World.BlockAccessor;
-
-            int hint = ba.GetTerrainMapheightAt(new BlockPos(x, 0, z, 0));
-            if (hint <= 0) return 0;
-
-            var pos = new BlockPos(x, Math.Min(hint, ba.MapSizeY - 2), z, 0);
-            for (int y = pos.Y; y > 0; y--)
-            {
-                pos.Y = y;
-                if (IsStandableGround(ba.GetBlock(pos))) return y;
-            }
-
-            // Nothing found. In an unloaded chunk every read comes back as air, so this is
-            // "cannot see the ground from here" rather than "there is no ground", and
-            // answering 0 would quietly shrink a claim that straddles the loaded edge.
-            // Fall back to the height map, which is exactly what this used to return.
-            return hint;
+            return CheckFootprint(minX, minZ, maxX, maxZ, minX, minZ, out int _) == Footprint.Untouched;
         }
 
         /// <summary>
-        /// Whether a block counts as the ground rather than what is lying on top of it.
+        /// Whether every column of a candidate is ground nobody has built on, and the
+        /// ground at (<paramref name="cx"/>, <paramref name="cz"/>) if so.
         ///
-        /// Tall grass, flowers, snow layers and saplings are cover: a house on a meadow
-        /// should stand on the soil, not a block above it on the grass.
+        /// **The ground belongs to the player.** Siting used to ask only whether ground was
+        /// flat, dry and real, and a player's paved courtyard is the flattest, driest, most
+        /// real ground in the claim, so it won: a 20x20 yard thirty blocks from a cairn was
+        /// the best field site the village could find, and from then on it believed it
+        /// could reshape it. This refuses the candidate outright rather than scoring it
+        /// down, because "slightly worse than a hillside" is not the right weight for
+        /// "somebody lives here". <see cref="Ground.IsTerrain"/> would not have done it:
+        /// cobblestone and stone brick are <c>EnumBlockMaterial.Stone</c>.
+        ///
+        /// Every column, not the scoring samples. With the shipped config the samples are
+        /// three or four blocks apart, which is room for a shed, a chest or a path between
+        /// two of them. Every column is several block reads per column of the plot, so
+        /// siting runs it only for a candidate that would beat the best so far.
+        ///
+        /// A column that cannot be read is not called untouched. An unloaded chunk answers
+        /// air, and air is exactly what an untouched meadow looks like from above.
         /// </summary>
-        private static bool IsStandableGround(Block b) => Ground.IsStandable(b);
+        private Footprint CheckFootprint(int minX, int minZ, int maxX, int maxZ, int cx, int cz, out int centreY)
+        {
+            centreY = -1;
+            IBlockAccessor ba = sapi.World.BlockAccessor;
+            var probe = new BlockPos(0, 0, 0, 0);
+            var at = new BlockPos(0, 0, 0, 0);
+            bool natural = false;
+
+            for (int x = minX; x <= maxX; x++)
+            {
+                for (int z = minZ; z <= maxZ; z++)
+                {
+                    int y = Ground.SurfaceAt(ba, probe, x, z, GroundSlack);
+                    if (y <= 1) return Footprint.Unreadable;
+
+                    // Built wins over natural wherever it is found, so keep looking past a
+                    // berry bush in case there is a cobbled path behind it.
+                    Column c = ReadColumn(ba, at, x, y, z);
+                    if (c == Column.Built) return Footprint.Built;
+                    if (c == Column.Natural) natural = true;
+
+                    if (x == cx && z == cz) centreY = y;
+                }
+            }
+
+            if (natural) return Footprint.Natural;
+            return centreY > 1 ? Footprint.Untouched : Footprint.Unreadable;
+        }
+
+        /// <summary>
+        /// What one column holds: a natural surface block with nothing in the two blocks
+        /// above it but air, water, snow or growing things (Clear); something natural the
+        /// village should leave alone (Natural); or something a person made (Built).
+        ///
+        /// Every exception below is here because the obvious rule refuses something it
+        /// must not, and the 0.14.0 review caught exactly this shape of guard refusing
+        /// every tilled field because farmland carries a block entity:
+        ///
+        /// - **Tall grass that an animal has grazed** becomes <c>tallgrass-eaten-*</c>
+        ///   with a <c>Transient</c> block entity, and so do harvested reeds and harvested
+        ///   resin logs (vanilla <c>tallgrass.json</c>, <c>reedpapyrus.json</c>,
+        ///   <c>log-withresin.json</c>). Refusing every block entity would refuse any meadow
+        ///   a sheep had walked across. A transient block entity is regrowth bookkeeping.
+        /// - **Logs, leaves and bamboo** are refused only when their <c>type</c> variant
+        ///   says <c>placed</c>. A tree is <c>log-grown-*</c>; the same wood in a cabin wall
+        ///   is <c>log-placed-*</c>.
+        /// - **Snow layers, loose stones, sticks** and anything a block can be placed
+        ///   straight through (replaceable 6000 or more) are surface litter.
+        /// - **Worldgen litter that has no tidy material**: seashells and bony remains
+        ///   declare no material and so default to Stone, driftwood is Wood, loose gears are
+        ///   Metal, the silver torch cactus is Glass. Named, because their materials say
+        ///   nothing true about them.
+        /// - **Farmland is Built.** The village's own fields are already excluded by the
+        ///   overlap test long before this runs, so farmland here belongs to a player, or
+        ///   to a plot the village no longer records, and the two cannot be told apart.
+        ///
+        /// What this cannot see, and says so: soil a player dug up and put back is the
+        /// same block worldgen made, a pit a player dug looks like a dip, and anything
+        /// built starting three or more blocks up is out of sight. It catches things built
+        /// on the ground, not things moved.
+        /// </summary>
+        private static Column ReadColumn(IBlockAccessor ba, BlockPos at, int x, int y, int z)
+        {
+            at.Set(x, y, z);
+            Column worst = ReadSurface(ba.GetBlock(at), ba, at);
+            if (worst == Column.Built) return worst;
+
+            for (int dy = 1; dy <= 2; dy++)
+            {
+                at.Set(x, y + dy, z);
+                Block b = ba.GetBlock(at);
+                Column c = ReadCover(b, b == null || b.Id == 0 ? null : ba.GetBlockEntity(at));
+                if (c == Column.Built) return c;
+                if (c == Column.Natural) worst = Column.Natural;
+            }
+
+            return worst;
+        }
+
+        private static Column ReadSurface(Block surface, IBlockAccessor ba, BlockPos at)
+        {
+            if (surface == null || surface.Code == null) return Column.Built;
+
+            string first = surface.Code.FirstCodePart();
+
+            if (Array.IndexOf(WildSurfaceCodes, first) >= 0)
+            {
+                return ba.GetBlockEntity(at) == null ? Column.Clear : Column.Built;
+            }
+
+            // Ice is water that happens to be frozen. A field on a frozen pond is a field in
+            // a pond come spring, and the wet test cannot see water under a lid of ice.
+            if (surface.BlockMaterial == EnumBlockMaterial.Ice) return Column.Natural;
+
+            // A termite mound is soil the climb walks up onto, and a meteorite is rock that
+            // fell. Neither is anybody's.
+            if (Array.IndexOf(NaturalObstacleCodes, first) >= 0) return Column.Natural;
+
+            // Another mod's terrain. Refused, because nobody has read its block list, but
+            // not called built, because there is no reason to think it is.
+            if (surface.Code.Domain != "game") return Column.Natural;
+
+            return Column.Built;
+        }
+
+        private static Column ReadCover(Block b, BlockEntity be)
+        {
+            if (b == null || b.Id == 0) return Column.Clear;
+
+            // The one variant vanilla uses to say a log, a leaf block or a bamboo stalk was
+            // placed by somebody rather than grown.
+            if (b.Variant != null && b.Variant.TryGetValue("type", out string type) && type == "placed") return Column.Built;
+
+            string first = b.Code?.FirstCodePart() ?? "";
+
+            if (Array.IndexOf(NaturalLitterCodes, first) >= 0) return Column.Clear;
+            if (Array.IndexOf(NaturalObstacleCodes, first) >= 0) return Column.Natural;
+
+            if (be != null && !(be is Vintagestory.GameContent.BlockEntityTransient)) return Column.Built;
+
+            if (b.IsLiquid()) return Column.Clear;
+            if (b.BlockMaterial == EnumBlockMaterial.Ice) return Column.Natural;
+            if (b.Replaceable >= 6000) return Column.Clear;
+
+            switch (b.BlockMaterial)
+            {
+                case EnumBlockMaterial.Snow:
+                case EnumBlockMaterial.Leaves:
+                    return Column.Clear;
+
+                case EnumBlockMaterial.Plant:
+                    // A hay bale is Plant to the engine and a stack of somebody's harvest
+                    // to everybody else.
+                    return first == "hay" ? Column.Built : Column.Clear;
+
+                case EnumBlockMaterial.Wood:
+                    if (Array.IndexOf(GrowingWoodCodes, first) >= 0) return Column.Clear;
+                    break;
+            }
+
+            return b.Code?.Domain != "game" ? Column.Natural : Column.Built;
+        }
+
+        /// <summary>
+        /// The first code part of every block worldgen lays down as the ground's own top
+        /// block. Read off the vanilla 1.22.7 blocktype files under <c>soil/</c> and
+        /// <c>stone/</c>, not remembered.
+        ///
+        /// Deliberately absent: cobblestone, stone bricks, planks, farmland, packed dirt and
+        /// trampled earth, cob, rammed earth, mud brick, peat brick, drystone. Every one is a
+        /// thing a person makes. An allow list rather than a deny list, because a guard that
+        /// forgets a built block lets the village dig up somebody's floor, while one that
+        /// forgets a terrain block only makes the village pick a different spot.
+        /// </summary>
+        private static readonly string[] WildSurfaceCodes =
+        {
+            "soil", "forestfloor", "bonysoil", "rawclay", "peat",
+            "muddygravel", "sludgygravel", "gravel", "dirtygravel",
+            "sand", "sandwavy", "rock", "crackedrock", "ore", "regolith"
+        };
+
+        /// <summary>The first code parts of wood that grows rather than wood that was put there.</summary>
+        private static readonly string[] GrowingWoodCodes =
+        {
+            "log", "lognarrow", "logsection", "rottenlog", "bamboo", "ferntree"
+        };
+
+        /// <summary>
+        /// Worldgen litter whose block material says nothing true about it. Checked against
+        /// the vanilla blocktype files: seashell and bonyremains declare no material,
+        /// flotsam is Wood, loosegears Metal, silvertorchcactus Glass.
+        /// </summary>
+        private static readonly string[] NaturalLitterCodes =
+        {
+            "seashell", "bonyremains", "flotsam", "loosegears",
+            "silvertorchcactus", "saguarocactus", "barrelcactus"
+        };
+
+        /// <summary>
+        /// Natural things the village leaves alone rather than plants a field over: wild
+        /// berry bushes and fruit trees, which a player wants as much as a village does,
+        /// termite mounds and meteorites. Refused, never reported as built. A player's own
+        /// planted orchard is the same blocks as a wild one; both are refused, so the
+        /// difference does not matter here.
+        /// </summary>
+        private static readonly string[] NaturalObstacleCodes =
+        {
+            "fruitingbush", "fruittree", "termitemound", "meteorite"
+        };
+
+        /// <summary>
+        /// The ground block in this column, or -1 when the world cannot be seen there.
+        /// **Not** the free space above it: every call site reads it as the ground itself.
+        /// The ground block's own Y, as <see cref="Ground"/> documents.
+        ///
+        /// This used to be its own walk down from the worldgen height map, a second answer
+        /// to the question <see cref="Ground"/> exists to answer once. It differed in three
+        /// ways and all three were wrong: it never climbed, so on built-up ground it
+        /// answered with the buried surface; its walk ran unbounded to y=1; and when it
+        /// found nothing it **fell back to the height map**. Finding nothing is exactly
+        /// what an unloaded chunk looks like, because every read there answers air, so an
+        /// unloaded lake came back as its dry lakebed and siting could put a house in the
+        /// middle of the water. It now asks <see cref="Ground.SurfaceAt"/>, which answers
+        /// -1 for "cannot see", and every caller already refuses anything at or below 1.
+        ///
+        /// The signature is unchanged on purpose: the building sites call it too.
+        /// </summary>
+        private int GroundAt(int x, int z)
+        {
+            return Ground.SurfaceAt(sapi.World.BlockAccessor, new BlockPos(x, 0, z, 0), x, z, GroundSlack);
+        }
+
+        /// <summary>
+        /// How far from the worldgen surface a column's real ground may have moved and
+        /// still be found. The old walk was unbounded and ran to bedrock, about 25 times
+        /// per candidate over 60 candidates. A terrace or a pit cut deeper than this reads
+        /// as "do not know", which refuses the site rather than guessing.
+        /// </summary>
+        private const int GroundSlack = 32;
 
         // --- outlines ---------------------------------------------------------------
 
@@ -656,13 +877,13 @@ namespace FoundriesFrontiers
 
                 for (int x = plot.MinX; x <= plot.MaxX; x++)
                 {
-                    AddPlotOutlineBlock(blocks, colours, x, plot.MinZ, colour);
-                    AddPlotOutlineBlock(blocks, colours, x, plot.MaxZ, colour);
+                    AddPlotOutlineBlock(blocks, colours, x, plot.MinZ, plot.Y, colour);
+                    AddPlotOutlineBlock(blocks, colours, x, plot.MaxZ, plot.Y, colour);
                 }
                 for (int z = plot.MinZ + 1; z < plot.MaxZ; z++)
                 {
-                    AddPlotOutlineBlock(blocks, colours, plot.MinX, z, colour);
-                    AddPlotOutlineBlock(blocks, colours, plot.MaxX, z, colour);
+                    AddPlotOutlineBlock(blocks, colours, plot.MinX, z, plot.Y, colour);
+                    AddPlotOutlineBlock(blocks, colours, plot.MaxX, z, plot.Y, colour);
                 }
             }
 
@@ -706,9 +927,12 @@ namespace FoundriesFrontiers
             }
         }
 
-        private void AddPlotOutlineBlock(List<BlockPos> into, List<int> colours, int x, int z, int colour)
+        private void AddPlotOutlineBlock(List<BlockPos> into, List<int> colours, int x, int z, int plotY, int colour)
         {
+            // Cosmetic, so a column that cannot be read is drawn at the plot's recorded
+            // floor rather than at -1, which is where "do not know" would put it.
             int y = GroundAt(x, z);
+            if (y <= 1) y = plotY;
             into.Add(new BlockPos(x, y, z, 0));
             colours.Add(colour);
         }
