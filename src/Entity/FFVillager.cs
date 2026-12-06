@@ -745,8 +745,24 @@ namespace FoundriesFrontiers
         private void ApplyTalkRate()
         {
             if (talkUtil == null) return;
-            talkUtil.idleTalkChance = FFConfig.Current.Chatter.IdleTalkChance * TalkFrequency;
+            idleChancePerNominalTick = FFConfig.Current.Chatter.IdleTalkChance * TalkFrequency;
         }
+
+        /// <summary>
+        /// The idle mutter chance per nominal client entity tick, before scaling by the
+        /// tick actually taken. See <see cref="NominalClientTickSec"/>.
+        /// </summary>
+        private float idleChancePerNominalTick;
+
+        /// <summary>
+        /// The interval the client asks for when it ticks entities: ClientSystemEntities
+        /// registers its entity tick at 20 ms (decompiled), and the dt it is handed is the
+        /// time actually elapsed, which depends on the client's frame timing. EntityTalkUtil
+        /// rolls idleTalkChance once per tick with no dt, so the mutter rate followed the
+        /// viewer's hardware. Scaling the chance by dt over this keeps the configured
+        /// figure meaning "per 20 ms tick", whatever the frame rate.
+        /// </summary>
+        private const float NominalClientTickSec = 0.02f;
 
         private void EnsureAppearance()
         {
@@ -975,7 +991,12 @@ namespace FoundriesFrontiers
             if (World.Side == EnumAppSide.Client)
             {
                 RefreshVoice();
-                talkUtil?.OnGameTick(dt);
+                if (talkUtil != null)
+                {
+                    // Capped at a second so one long hitch is not fifty rolls' worth in one.
+                    talkUtil.idleTalkChance = idleChancePerNominalTick * (Math.Min(dt, 1f) / NominalClientTickSec);
+                    talkUtil.OnGameTick(dt);
+                }
                 return;
             }
 
