@@ -827,8 +827,16 @@ namespace FoundriesFrontiers
                     // days count as zero production" bug arriving through the back door: a
                     // village a week behind would end up with one real day, six invented
                     // ones, full confidence, and a measured rate a seventh of the truth.
-                    v.Ledger.RollDay(measurable && caughtUp == 0);
-                    v.DaysAtCurrentTier++;
+                    bool dayObserved = measurable && caughtUp == 0;
+                    v.Ledger.RollDay(dayObserved);
+
+                    // Same rule for time at tier. A tier gate asks for a condition to have
+                    // held for a stretch, and a day nobody watched is a day nobody saw it
+                    // hold. Counting every caught-up day handed a village unloaded for a
+                    // season a hundred days at tier in one tick, so the one nobody visits
+                    // would have cleared the gate faster than the one being played beside.
+                    // Fast-forward (F1) decides what unwatched time is worth, not this.
+                    if (dayObserved) v.DaysAtCurrentTier++;
                     v.LastSimulatedDay += 1;
                     caughtUp++;
 
