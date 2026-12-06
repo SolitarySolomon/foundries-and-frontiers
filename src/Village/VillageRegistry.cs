@@ -139,7 +139,22 @@ namespace FoundriesFrontiers
             if (centre == null) { error = "No position given."; return null; }
 
             var cultures = sapi.ModLoader.GetModSystem<CultureSystem>();
-            if (!cultures.Has(cultureCode)) cultureCode = CultureSystem.DefaultCulture;
+            if (!cultures.Has(cultureCode))
+            {
+                // The default was used here without asking whether it exists. If it did
+                // not load, every village founded carried a code that resolved to nothing.
+                string fallback = cultures.FallbackCode;
+                if (fallback == null)
+                {
+                    error = "No cultures are loaded, so there is nobody to found a village. The log says why.";
+                    return null;
+                }
+                if (!string.IsNullOrWhiteSpace(cultureCode))
+                {
+                    sapi.Logger.Warning("[F&F] No culture called '{0}'. Founding as {1}.", cultureCode, fallback);
+                }
+                cultureCode = fallback;
+            }
 
             double minGap = FFConfig.Current.Village.MinBlocksBetweenCentres;
 
@@ -175,11 +190,18 @@ namespace FoundriesFrontiers
                 return null;
             }
 
+            // The id is fixed before the name is picked. Object initialisers run in source
+            // order, so with Id = nextId++ first, the fallback name read an id that had
+            // already moved on and village #5 was called "Settlement 6".
+            long id = nextId;
+            string chosen = string.IsNullOrWhiteSpace(name) ? PickName(cultureCode, id) : name.Trim();
+            nextId++;
+
             var village = new Village
             {
-                Id = nextId++,
+                Id = id,
                 CultureCode = cultureCode,
-                Name = string.IsNullOrWhiteSpace(name) ? PickName(cultureCode) : name.Trim(),
+                Name = chosen,
                 Tier = 0,
                 FoundedTotalDays = sapi.World.Calendar.TotalDays,
                 CentreX = centre.X,
@@ -538,7 +560,7 @@ namespace FoundriesFrontiers
             return widest;
         }
 
-        private string PickName(string cultureCode)
+        private string PickName(string cultureCode, long id)
         {
             Culture culture = sapi.ModLoader.GetModSystem<CultureSystem>()?.Get(cultureCode);
             var taken = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -555,7 +577,7 @@ namespace FoundriesFrontiers
                 }
             }
 
-            return "Settlement " + nextId;
+            return "Settlement " + id;
         }
 
         // --- membership ------------------------------------------------------------
