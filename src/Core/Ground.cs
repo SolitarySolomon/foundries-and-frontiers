@@ -171,6 +171,20 @@ namespace FoundriesFrontiers
             int y = InColumn(ba, probe, x, z, start, slack);
             if (y < 1) return -1;
 
+            // Seashells and bony remains declare no block material, so the engine's
+            // default of Stone makes them terrain and the climb steps up onto them. They
+            // are litter lying on the ground, not the ground. Step back down off them.
+            while (y > 1)
+            {
+                probe.Set(x, y, z);
+                string first = ba.GetBlock(probe)?.Code?.FirstCodePart();
+                if (first != "seashell" && first != "bonyremains") break;
+
+                probe.Set(x, y - 1, z);
+                if (!IsStandable(ba.GetBlock(probe))) break;
+                y--;
+            }
+
             if (ba.GetChunkAtBlockPos(x, y, z) == null) return -1;
             if (ba.GetChunkAtBlockPos(x, Math.Min(y + 1, ceiling), z) == null) return -1;
 
