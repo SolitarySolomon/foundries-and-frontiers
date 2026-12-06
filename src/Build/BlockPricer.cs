@@ -54,26 +54,41 @@ namespace FoundriesFrontiers
         [JsonIgnore] private ResourceTable table;
         [JsonIgnore] private ICoreServerAPI api;
 
-        /// <summary>Prices worked out from recipes, so the walk happens once per block.</summary>
-        [JsonIgnore] private readonly Dictionary<int, (EnumVillageResource pool, float value)> derived =
-            new Dictionary<int, (EnumVillageResource, float)>();
+        /// <summary>Where a block's price came from. Order matches the rungs.</summary>
+        private enum Source { Table, Recipe, Code, Material, Free, None }
 
-        [JsonIgnore] private readonly HashSet<int> noPrice = new HashSet<int>();
+        private static readonly int SourceCount = Enum.GetValues(typeof(Source)).Length;
 
-        /// <summary>How many blocks got their price from each source, for the report.</summary>
-        [JsonIgnore] public int FromTable, FromRecipe, FromMaterial, FromCode, Unpriced;
+        /// <summary>
+        /// Every block's answer, worked out once. The table rung used to run on every
+        /// call and never cache, so it was counted per placed block while the other rungs
+        /// were counted per kind of block, and the report added the two together.
+        /// </summary>
+        [JsonIgnore] private readonly Dictionary<int, (Source source, EnumVillageResource pool, float value)> resolved =
+            new Dictionary<int, (Source, EnumVillageResource, float)>();
+
+        /// <summary>Placed blocks priced by each source, every position counted.</summary>
+        [JsonIgnore] private readonly int[] placed = new int[SourceCount];
+
+        /// <summary>Distinct kinds of block priced by each source.</summary>
+        [JsonIgnore] private readonly int[] kinds = new int[SourceCount];
 
         public void Prepare(ICoreServerAPI serverApi, ResourceTable resourceTable)
         {
             api = serverApi;
             table = resourceTable;
-            derived.Clear();
-            noPrice.Clear();
-            FromTable = FromRecipe = FromMaterial = FromCode = Unpriced = 0;
+            resolved.Clear();
+            Array.Clear(placed, 0, placed.Length);
+            Array.Clear(kinds, 0, kinds.Length);
         }
 
         /// <summary>
         /// What this block costs. False means nothing could put a price on it at all.
+        ///
+        /// True with a value of zero means the config prices it at nothing on purpose,
+        /// which is what byMaterial's zero entries (water, snow, ice, lava) are for. That
+        /// is counted apart from the blocks nothing could price, because the report tells
+        /// whoever reads it to treat the second number as a problem.
         /// </summary>
         public bool CostOf(Block block, out EnumVillageResource pool, out float value)
         {
@@ -81,60 +96,61 @@ namespace FoundriesFrontiers
             value = 0;
             if (block?.Code == null || api == null) return false;
 
+            if (!resolved.TryGetValue(block.BlockId, out var answer))
+            {
+                answer = Resolve(block);
+                resolved[block.BlockId] = answer;
+                kinds[(int)answer.source]++;
+            }
+            placed[(int)answer.source]++;
+
+            if (answer.source == Source.None) return false;
+            pool = answer.pool;
+            value = answer.value;
+            return true;
+        }
+
+        private (Source source, EnumVillageResource pool, float value) Resolve(Block block)
+        {
             // 1. Would a village accept one as a deposit? Then that is its price.
+            //
+            // A table weight of zero or less is not a price. It used to end the walk here
+            // and report the block as priced while the caller booked it unpriced, and the
+            // block never reached the rungs below. One edited weight would have made a
+            // building quietly free. It now falls through like any other miss.
             if (table != null)
             {
                 var stack = new ItemStack(block);
                 EnumVillageResource? r = table.Classify(stack);
                 if (r != null)
                 {
-                    pool = r.Value;
-                    value = table.UnitValue(stack, pool);
-                    FromTable++;
-                    return value > 0;
+                    float v = table.UnitValue(stack, r.Value);
+                    if (v > 0 && !float.IsInfinity(v)) return (Source.Table, r.Value, v);
                 }
             }
 
-            if (noPrice.Contains(block.BlockId)) { Unpriced++; return false; }
-
-            if (derived.TryGetValue(block.BlockId, out var cached))
-            {
-                pool = cached.pool;
-                value = cached.value;
-                return true;
-            }
-
             // 2. What does the game say it is made of?
-            if (FromRecipeOf(block, out pool, out value))
+            if (FromRecipeOf(block, out EnumVillageResource pool, out float value))
             {
-                derived[block.BlockId] = (pool, value);
-                FromRecipe++;
-                return true;
+                return (Source.Recipe, pool, value);
             }
 
             // 3. A hand written price, for the handful with no recipe worth having.
             if (FromCodeTable(block, out pool, out value))
             {
-                derived[block.BlockId] = (pool, value);
-                FromCode++;
-                return true;
+                return (Source.Code, pool, value);
             }
 
-            // 4. What it is made of, roughly.
+            // 4. What it is made of, roughly. Zero here is a decision, not a miss.
             if (ByMaterial.TryGetValue(block.BlockMaterial.ToString(), out BuildCost mat)
-                && VillageResources.Parse(mat.Pool) is EnumVillageResource mr
-                && mat.Value > 0)
+                && mat != null
+                && VillageResources.Parse(mat.Pool) is EnumVillageResource mr)
             {
-                pool = mr;
-                value = mat.Value;
-                derived[block.BlockId] = (pool, value);
-                FromMaterial++;
-                return true;
+                if (mat.Value > 0 && !float.IsInfinity(mat.Value)) return (Source.Material, mr, mat.Value);
+                if (mat.Value == 0) return (Source.Free, mr, 0f);
             }
 
-            noPrice.Add(block.BlockId);
-            Unpriced++;
-            return false;
+            return (Source.None, default, 0f);
         }
 
         // --- asking the game --------------------------------------------------------
@@ -181,12 +197,17 @@ namespace FoundriesFrontiers
                 }
                 else if (stack.Block != null
                          && ByMaterial.TryGetValue(stack.Block.BlockMaterial.ToString(), out BuildCost m)
+                         && m != null
                          && VillageResources.Parse(m.Pool) is EnumVillageResource mr2)
                 {
                     r = mr2;
                     per = m.Value;
                 }
                 else continue;
+
+                // A negative weight would subtract from the recipe's total, and a zero one
+                // adds nothing: neither is a price to add up.
+                if (!(per > 0) || float.IsInfinity(per)) continue;
 
                 int count = Math.Max(1, ing.Quantity);
                 totals[(int)r.Value] += per * count;
@@ -244,6 +265,9 @@ namespace FoundriesFrontiers
             int bestLen = -1;
             foreach (var kv in ByCode)
             {
+                // An empty key is contained in every code and a null entry is no price, so
+                // neither may win the longest-match and shadow a real entry.
+                if (string.IsNullOrEmpty(kv.Key) || kv.Value == null) continue;
                 if (kv.Key.Length > bestLen && code.Contains(kv.Key.ToLowerInvariant()))
                 {
                     best = kv.Value;
@@ -253,18 +277,33 @@ namespace FoundriesFrontiers
 
             if (best == null) return false;
             if (VillageResources.Parse(best.Pool) is not EnumVillageResource r) return false;
-            if (best.Value <= 0) return false;
+            if (!(best.Value > 0) || float.IsInfinity(best.Value)) return false;
 
             pool = r;
             value = best.Value;
             return true;
         }
 
+        /// <summary>
+        /// Where the prices came from, every figure in the same two units: placed blocks
+        /// across every schematic, and in brackets how many distinct kinds of block those
+        /// were. The kinds are the number to act on, since one missing fragment in
+        /// resources.json fixes every placed copy of a kind at once.
+        /// </summary>
         public string Report()
-            => "priced " + FromTable + " from the storehouse table, "
-             + FromRecipe + " from crafting recipes, "
-             + FromCode + " from the fallback list, "
-             + FromMaterial + " from material, "
-             + Unpriced + " not at all";
+        {
+            int total = 0, totalKinds = 0;
+            for (int i = 0; i < SourceCount; i++) { total += placed[i]; totalKinds += kinds[i]; }
+
+            return "priced " + total + " placed block(s) of " + totalKinds + " kind(s): "
+                 + Part(Source.Table) + " from the storehouse table, "
+                 + Part(Source.Recipe) + " from crafting recipes, "
+                 + Part(Source.Code) + " from the fallback list, "
+                 + Part(Source.Material) + " from material, "
+                 + Part(Source.Free) + " free by config, "
+                 + Part(Source.None) + " not at all";
+        }
+
+        private string Part(Source s) => placed[(int)s] + " (" + kinds[(int)s] + " kind(s))";
     }
 }

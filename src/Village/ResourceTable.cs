@@ -110,7 +110,8 @@ namespace FoundriesFrontiers
 
             try
             {
-                var loaded = JsonConvert.DeserializeObject<Dictionary<string, ResourceRule>>(asset.ToText());
+                var loaded = JsonConvert.DeserializeObject<Dictionary<string, ResourceRule>>(asset.ToText())
+                             ?? new Dictionary<string, ResourceRule>();
                 foreach (var kv in loaded)
                 {
                     EnumVillageResource? r = VillageResources.Parse(kv.Key);
@@ -119,15 +120,109 @@ namespace FoundriesFrontiers
                         api.Logger.Warning("[F&F] resources.json has an unknown pool '{0}', ignoring it.", kv.Key);
                         continue;
                     }
-                    rules[r.Value] = kv.Value;
+                    if (kv.Value == null)
+                    {
+                        api.Logger.Warning("[F&F] resources.json gives pool '{0}' as null, ignoring it.", kv.Key);
+                        continue;
+                    }
+                    rules[r.Value] = Normalise(kv.Value, kv.Key, api);
                 }
                 api.Logger.Notification("[F&F] Resource table loaded for {0} pool(s).", rules.Count);
                 VerifyForms(api);
+                if (api.Side == EnumAppSide.Server)
+                {
+                    // Diagnostic only. If it throws, the table is already loaded and must
+                    // not be reported as having failed to parse.
+                    try { ReportOverlaps(api); }
+                    catch (Exception e) { api.Logger.Warning("[F&F] Pool overlap check failed: {0}", e.Message); }
+                }
             }
             catch (Exception e)
             {
                 api.Logger.Error("[F&F] resources.json failed to parse: {0}", e.Message);
             }
+        }
+
+        /// <summary>
+        /// Makes a rule safe to read without a null check anywhere else.
+        ///
+        /// Newtonsoft keeps a field initialiser for a missing key but not for an explicit
+        /// null, so a pool written as <c>"exclude": null</c> arrives with a null array,
+        /// and a <c>forms</c> list with a stray null in it arrives with a null entry.
+        /// Every reader of these fields used to have to remember that, and the ones that
+        /// forgot threw inside Classify, which has no try/catch and sits under every
+        /// deposit and every block price. Cleaning once at load means none of them has to.
+        ///
+        /// Weight keys are lowercased here too, and an empty one is dropped: an empty key
+        /// is contained in every code, so it would quietly replace the pool's default
+        /// weight for anything no other key matched.
+        /// </summary>
+        private static ResourceRule Normalise(ResourceRule rule, string poolName, ICoreAPI api)
+        {
+            rule.Match = Clean(rule.Match);
+            rule.Exclude = Clean(rule.Exclude);
+            rule.ExcludeExact = Clean(rule.ExcludeExact);
+
+            var weights = new Dictionary<string, float>();
+            if (rule.Weights != null)
+            {
+                foreach (var kv in rule.Weights)
+                {
+                    if (string.IsNullOrWhiteSpace(kv.Key))
+                    {
+                        api.Logger.Warning("[F&F] resources.json pool '{0}' has an empty weight key, ignoring it.", poolName);
+                        continue;
+                    }
+                    if (!IsWeight(kv.Value))
+                    {
+                        api.Logger.Warning("[F&F] resources.json pool '{0}' weight '{1}' is {2}, which is not a value. Ignoring it.",
+                            poolName, kv.Key, kv.Value);
+                        continue;
+                    }
+                    weights[kv.Key.ToLowerInvariant()] = kv.Value;
+                }
+            }
+            rule.Weights = weights;
+
+            // A negative or NaN weight gives a negative or NaN value, which the ledger then
+            // refuses to deposit, and the villager carrying it has already handed it over.
+            if (!IsWeight(rule.DefaultWeight))
+            {
+                api.Logger.Warning("[F&F] resources.json pool '{0}' has defaultWeight {1}, which is not a value. Using 1.",
+                    poolName, rule.DefaultWeight);
+                rule.DefaultWeight = 1f;
+            }
+
+            var forms = new List<ResourceForm>();
+            if (rule.Forms != null)
+            {
+                foreach (ResourceForm form in rule.Forms)
+                {
+                    if (form == null || string.IsNullOrWhiteSpace(form.Code))
+                    {
+                        api.Logger.Warning("[F&F] resources.json pool '{0}' has a form with no code, ignoring it.", poolName);
+                        continue;
+                    }
+                    forms.Add(form);
+                }
+            }
+            rule.Forms = forms.ToArray();
+            return rule;
+        }
+
+        /// <summary>Zero or more and finite. Zero is allowed: it is a decision that a thing is worthless.</summary>
+        private static bool IsWeight(float w) => w >= 0 && float.IsFinite(w);
+
+        /// <summary>Drops null and empty entries and lowercases the rest.</summary>
+        private static string[] Clean(string[] values)
+        {
+            if (values == null) return Array.Empty<string>();
+            var kept = new List<string>(values.Length);
+            foreach (string v in values)
+            {
+                if (!string.IsNullOrWhiteSpace(v)) kept.Add(v.ToLowerInvariant());
+            }
+            return kept.ToArray();
         }
 
         /// <summary>
@@ -162,6 +257,55 @@ namespace FoundriesFrontiers
         }
 
         /// <summary>
+        /// Logs every item or block in the game that more than one pool would claim.
+        ///
+        /// Classify takes the first pool that matches, in enum order, and the weights
+        /// table only arbitrates inside one pool. So when two pools both match, the
+        /// earlier one wins silently and at its own weight. That is how every crock in
+        /// the game became stone: "crock-burned" contains "rock-", and stone comes before
+        /// clay. The two fragments do not look related in the config, which is why it
+        /// was missed, and why this is checked against the real item list rather than
+        /// left to whoever edits the file next. Server only, so it is logged once.
+        /// </summary>
+        private void ReportOverlaps(ICoreAPI api)
+        {
+            if (api.World?.Collectibles == null) return;
+
+            const int Shown = 20;
+            int found = 0;
+            var pools = new List<string>();
+            foreach (CollectibleObject obj in api.World.Collectibles)
+            {
+                if (obj?.Code == null) continue;
+                string code = obj.Code.ToShortString().ToLowerInvariant();
+
+                pools.Clear();
+                foreach (EnumVillageResource r in VillageResources.All)
+                {
+                    if (rules.TryGetValue(r, out ResourceRule rule) && Matches(rule, code))
+                    {
+                        pools.Add(r.ToString().ToLowerInvariant());
+                    }
+                }
+                if (pools.Count < 2) continue;
+
+                found++;
+                if (found <= Shown)
+                {
+                    api.Logger.Warning(
+                        "[F&F] '{0}' matches {1}. It is filed under {2}; add an exclude to the others if that is wrong.",
+                        code, string.Join(" and ", pools), pools[0]);
+                }
+            }
+
+            if (found > Shown)
+            {
+                api.Logger.Warning("[F&F] ...and {0} more codes match more than one pool.", found - Shown);
+            }
+            if (found == 0) api.Logger.Notification("[F&F] No item or block matches more than one resource pool.");
+        }
+
+        /// <summary>
         /// Which pool this stack belongs to, or null if the village has no use for it.
         /// Returning null is a real answer: a village does not want your rusty gears.
         /// </summary>
@@ -173,22 +317,91 @@ namespace FoundriesFrontiers
             // matching on the code would call it pottery, so ask the game whether there
             // is a meal in it first. An empty bowl has no servings and falls through to
             // the fragment rules, where it correctly reads as clay.
-            if (ServingsIn(stack) > 0) return EnumVillageResource.Food;
+            //
+            // A meal with a poisonous ingredient in it is refused outright rather than
+            // falling through, because the rules below would read the pot as clay and
+            // the village would take a pot of death cap stew as pottery.
+            if (ServingsIn(stack) > 0)
+            {
+                return MealIsPoisonous(stack) ? null : EnumVillageResource.Food;
+            }
 
             string code = stack.Collectible.Code.ToShortString().ToLowerInvariant();
+            bool poisonous = IsPoisonous(stack);
 
             foreach (EnumVillageResource r in VillageResources.All)
             {
                 if (!rules.TryGetValue(r, out ResourceRule rule)) continue;
+                if (r == EnumVillageResource.Food && poisonous) continue;
                 if (Matches(rule, code)) return r;
             }
 
-            if (foodFallbackFromNutrition && stack.Collectible.NutritionProps != null)
+            // The fallback is for food the table has never heard of. It must not overrule
+            // the table on food it has heard of and refused: every exclude entry is there
+            // because the thing still looks like food, so it always carries nutrition, and
+            // a fallback that only asks "is it edible" fired on exactly the items the food
+            // rule had just turned away. Death caps came home as food income that way.
+            if (foodFallbackFromNutrition
+                && !poisonous
+                && stack.Collectible.NutritionProps != null
+                && !(rules.TryGetValue(EnumVillageResource.Food, out ResourceRule food) && IsExcluded(food, code)))
             {
                 return EnumVillageResource.Food;
             }
 
             return null;
+        }
+
+        /// <summary>
+        /// Whether the game says eating this hurts.
+        ///
+        /// The exclude list names the poisonous mushrooms the config author knew about.
+        /// The game already knows all of them: a death cap carries a health of -50 in its
+        /// own nutrition properties, and so does every poisonous thing another mod adds.
+        /// Reading it catches the ones nobody listed, bitter bolete among them.
+        /// </summary>
+        private bool IsPoisonous(ItemStack stack)
+        {
+            FoodNutritionProperties props;
+            try
+            {
+                props = stack.Collectible.GetNutritionProperties(api?.World, stack, null);
+            }
+            catch
+            {
+                props = stack.Collectible.NutritionProps;
+            }
+            return props != null && props.Health < 0;
+        }
+
+        /// <summary>
+        /// Whether any ingredient in a meal would hurt the eater.
+        ///
+        /// Asked through the game's own per-ingredient lookup, which is what it uses when
+        /// someone eats the meal, so an ingredient poisonous only once cooked (or only
+        /// raw) is judged the way the game judges it.
+        /// </summary>
+        private bool MealIsPoisonous(ItemStack stack)
+        {
+            if (stack.Collectible is not IBlockMealContainer meal) return false;
+            try
+            {
+                ItemStack[] contents = meal.GetNonEmptyContents(api?.World, stack);
+                if (contents == null) return false;
+                foreach (ItemStack ingredient in contents)
+                {
+                    FoodNutritionProperties props =
+                        BlockMeal.GetIngredientStackNutritionProperties(api?.World, ingredient, null);
+                    if (props != null && props.Health < 0) return true;
+                }
+            }
+            catch
+            {
+                // Could not see inside. Say so by refusing rather than by guessing that it
+                // is safe: a refused meal stays in the player's hands, an accepted one is gone.
+                return true;
+            }
+            return false;
         }
 
         /// <summary>
@@ -206,7 +419,9 @@ namespace FoundriesFrontiers
 
             try
             {
-                return Math.Max(0, meal.GetQuantityServings(api?.World, stack));
+                float servings = meal.GetQuantityServings(api?.World, stack);
+                // Math.Max(0, NaN) is NaN, and NaN servings would value the stack at NaN.
+                return float.IsFinite(servings) ? Math.Max(0, servings) : 0;
             }
             catch
             {
@@ -252,14 +467,54 @@ namespace FoundriesFrontiers
             if (stack.Collectible is not Block block) return false;
 
             // Ask what an empty one of these would be worth, which is the clay question
-            // the fragment rules already answer correctly.
-            var empty = new ItemStack(block);
+            // the fragment rules already answer correctly. The empty one is the block the
+            // game itself swaps in when the last serving goes, not this block: a cooked
+            // pot is "claypot-blue-cooked", and no clay fragment matches a cooked pot.
+            Block emptyBlock = EmptiedBlockOf(block);
+            if (emptyBlock == null) return false;
+
+            var empty = new ItemStack(emptyBlock);
             EnumVillageResource? asContainer = ClassifyByCode(empty);
             if (asContainer == null) return false;
 
             pool = asContainer.Value;
             value = UnitValue(empty, pool) * stack.StackSize;
             return value > 0;
+        }
+
+        /// <summary>
+        /// The block a meal container becomes once it is empty, as the game names it.
+        ///
+        /// Read in the order the game reads it: a cooking pot and a crock carry
+        /// <c>emptiedBlockCode</c>, a bowl of food carries <c>eatenBlock</c>, and the
+        /// cooked container's own fallback is the same block with type "fired". Only
+        /// when none of those resolves is the block itself used, which is right for a
+        /// crock: its contents live in attributes and the block never changes.
+        /// </summary>
+        private Block EmptiedBlockOf(Block block)
+        {
+            if (api?.World == null) return block;
+
+            foreach (string key in new[] { "emptiedBlockCode", "eatenBlock" })
+            {
+                string named = block.Attributes?[key]?.AsString();
+                if (string.IsNullOrEmpty(named)) continue;
+
+                // No domain argument on purpose: BlockCookedContainer resolves this same
+                // attribute with new AssetLocation(code), so an unprefixed code means the
+                // game domain, and asking any other way would disagree with the block the
+                // game actually swaps in.
+                Block found = api.World.GetBlock(new AssetLocation(named));
+                if (found != null && found.Id != 0) return found;
+            }
+
+            if (block.Variant != null && block.Variant.ContainsKey("type"))
+            {
+                Block fired = api.World.GetBlock(block.CodeWithVariant("type", "fired"));
+                if (fired != null && fired.Id != 0) return fired;
+            }
+
+            return block;
         }
 
         /// <summary>
@@ -353,28 +608,33 @@ namespace FoundriesFrontiers
             return false;
         }
 
+        /// <summary>
+        /// Whether this pool's rules turn the code away, whatever its match list says.
+        /// Separate from Matches because the nutrition fallback needs the refusal on its
+        /// own: an excluded code is a decision, not an absence of one.
+        /// </summary>
+        private static bool IsExcluded(ResourceRule rule, string code)
+        {
+            foreach (string exact in rule.ExcludeExact)
+            {
+                if (string.Equals(exact, code, StringComparison.OrdinalIgnoreCase)) return true;
+            }
+
+            foreach (string bad in rule.Exclude)
+            {
+                if (code.Contains(bad)) return true;
+            }
+            return false;
+        }
+
+        /// <summary>Rules are normalised at load, so every array here is non-null and lowercased.</summary>
         private static bool Matches(ResourceRule rule, string code)
         {
-            if (rule.ExcludeExact != null)
-            {
-                foreach (string exact in rule.ExcludeExact)
-                {
-                    if (string.Equals(exact, code, StringComparison.OrdinalIgnoreCase)) return false;
-                }
-            }
+            if (IsExcluded(rule, code)) return false;
 
-            if (rule.Exclude != null)
-            {
-                foreach (string bad in rule.Exclude)
-                {
-                    if (!string.IsNullOrEmpty(bad) && code.Contains(bad.ToLowerInvariant())) return false;
-                }
-            }
-
-            if (rule.Match == null) return false;
             foreach (string frag in rule.Match)
             {
-                if (!string.IsNullOrEmpty(frag) && code.Contains(frag.ToLowerInvariant())) return true;
+                if (code.Contains(frag)) return true;
             }
             return false;
         }

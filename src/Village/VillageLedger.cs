@@ -153,7 +153,42 @@ namespace FoundriesFrontiers
             return Get(r) / -flow;
         }
 
-        public bool CanAfford(EnumVillageResource r, float amount) => Get(r) >= amount;
+        /// <summary>
+        /// How far short of a cost a pool may be and still count as covering it.
+        ///
+        /// Pools are running float sums of quarter and half values, so a row emptied in
+        /// one action can sit a few ulps under what was put in. Without a tolerance that
+        /// residue made an exact withdrawal fail and fall into the "was short" warning,
+        /// whose whole job is to say something is genuinely out of step. Scaled with the
+        /// stock because float error is: a single float's spacing at ten thousand is
+        /// about a thousandth.
+        ///
+        /// The floor is 0.01 because that is where BuildingCatalogue.Shortfall stops
+        /// listing a pool as short. Anything tighter leaves a band where the payment is
+        /// refused and the holdup explaining why reads "short nothing". Callers that
+        /// check affordability should ask CanAfford rather than compare Get themselves,
+        /// so the two can never disagree.
+        /// </summary>
+        public const float Epsilon = 0.01f;
+
+        private static float ToleranceAt(float stock) => Math.Max(Epsilon, Math.Abs(stock) * 1e-6f);
+
+        /// <summary>A real, positive quantity: not zero, negative, NaN or infinite.</summary>
+        private static bool IsAmount(float amount) => amount > 0 && !float.IsInfinity(amount);
+
+        /// <summary>
+        /// Whether the pool covers this cost. A cost of exactly zero is covered. A
+        /// negative or non-finite cost is a caller's mistake and is refused, never
+        /// answered yes, because yes to a cost that cannot be paid is a job done free
+        /// while the code reads as though it was paid for.
+        /// </summary>
+        public bool CanAfford(EnumVillageResource r, float amount)
+        {
+            if (amount == 0) return true;
+            if (!IsAmount(amount)) return false;
+            float have = Get(r);
+            return have + ToleranceAt(have) >= amount;
+        }
 
         // --- writing ---------------------------------------------------------------
 
@@ -163,7 +198,10 @@ namespace FoundriesFrontiers
         /// </summary>
         public void Deposit(EnumVillageResource r, float amount, string itemCode = null)
         {
-            if (amount <= 0) return;
+            // Not just "amount <= 0": NaN fails every comparison, so it slipped past that
+            // test and would have poisoned the pool, the day's flow and the lifetime total
+            // for good.
+            if (!IsAmount(amount)) return;
             int i = (int)r;
             Grow();
             stock[i] += amount;
@@ -185,16 +223,25 @@ namespace FoundriesFrontiers
         /// Returns false rather than going negative on purpose: a builder who cannot
         /// draw materials must stall visibly at a half finished building, which is the
         /// rule the whole economy rests on.
+        ///
+        /// A cost of exactly zero is paid by taking nothing, and says so: a job that
+        /// costs nothing has been paid for. A negative or non-finite amount is refused.
+        /// It used to answer yes and move nothing, so a job asking for a negative cost
+        /// ran free while every caller read it as having paid.
         /// </summary>
         public bool Withdraw(EnumVillageResource r, float amount)
         {
-            if (amount <= 0) return true;
+            if (amount == 0) return true;
+            if (!IsAmount(amount)) return false;
             int i = (int)r;
             Grow();
-            if (stock[i] < amount) return false;
+            if (stock[i] + ToleranceAt(stock[i]) < amount) return false;
 
-            stock[i] -= amount;
-            outToday[i] += amount;
+            // Within the tolerance the pool may be a hair under the amount. Take what is
+            // there rather than leave a negative residue that no later deposit explains.
+            float taken = Math.Min(stock[i], amount);
+            stock[i] -= taken;
+            outToday[i] += taken;
             return true;
         }
 
@@ -210,7 +257,7 @@ namespace FoundriesFrontiers
         /// </summary>
         public void Refund(EnumVillageResource r, float amount)
         {
-            if (amount <= 0) return;
+            if (!IsAmount(amount)) return;
             int i = (int)r;
             Grow();
 
@@ -224,10 +271,10 @@ namespace FoundriesFrontiers
         /// </summary>
         public float WithdrawUpTo(EnumVillageResource r, float amount)
         {
-            if (amount <= 0) return 0;
+            if (!IsAmount(amount)) return 0;
             int i = (int)r;
             Grow();
-            float taken = Math.Min(stock[i], amount);
+            float taken = Math.Max(0, Math.Min(stock[i], amount));
             stock[i] -= taken;
             outToday[i] += taken;
             return taken;
@@ -280,7 +327,7 @@ namespace FoundriesFrontiers
         public void SetDirectly(EnumVillageResource r, float amount)
         {
             Grow();
-            stock[(int)r] = Math.Max(0, amount);
+            stock[(int)r] = float.IsFinite(amount) ? Math.Max(0, amount) : 0;
         }
 
         // --- housekeeping ----------------------------------------------------------

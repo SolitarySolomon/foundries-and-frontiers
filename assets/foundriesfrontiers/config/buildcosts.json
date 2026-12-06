@@ -10,7 +10,12 @@
   // Everything a building is normally made of should be priced by 1 or 2. If /ff buildings
   // reports a lot coming from material or from this file, something worth pricing properly
   // is falling through, and the fix is usually a missing fragment in resources.json rather
-  // than another line here.
+  // than another line here. Read the "kinds" figure rather than the placed-block one: one
+  // fragment fixes every placed copy of a kind at once.
+  //
+  // A value of 0 means free on purpose, and the report counts it as "free by config", not
+  // as unpriced. A value below 0 is not a price and the block falls through to the next
+  // rung. In byCode a 0 also falls through, since byCode is not the last rung.
 
   "byCode": {
     // Worked at a station rather than crafted in a grid: knapping, clay forming, or
@@ -29,7 +34,14 @@
   },
 
   // The floor. A block with no deposit price and no recipe is worth what it is made of.
+  //
+  // Every EnumBlockMaterial in 1.22.7 is listed except Mantle, which is left out on
+  // purpose: mantle is the unbreakable floor of the world, a blueprint containing it is a
+  // mistake, and leaving it unpriced makes that show up as "not at all" in the report.
   "byMaterial": {
+    "Air":     { "pool": "earth", "value": 0 },
+    "Fire":    { "pool": "wood",  "value": 0 },
+    "Meta":    { "pool": "stone", "value": 0 },
     "Soil":    { "pool": "earth", "value": 1 },
     "Gravel":  { "pool": "stone", "value": 0.5 },
     "Sand":    { "pool": "earth", "value": 0.5 },
