@@ -20,8 +20,10 @@ namespace FoundriesFrontiers
     /// Three answers, tried in order, and the order is the whole point.
     ///
     /// **First, the resource table.** If a village would take the thing off a villager's
-    /// hands, it already has a price: a log is four wood because that is what a log is
-    /// worth in the storehouse. Nothing else should get a say.
+    /// hands, it already has a price: what the crate charges to draw one out, which is
+    /// the higher of its weight and what the game says it costs to make. A log is four
+    /// wood; a cobblestone is eight stones and a clay over two. Nothing else should get
+    /// a say, and building and the crate never disagree about a block.
     ///
     /// **Second, the game's own crafting recipe.** A bed, a door, a chest, a block of cob:
     /// nobody carries those into a storehouse, so the table rightly ignores them, but the
@@ -135,7 +137,13 @@ namespace FoundriesFrontiers
 
         private (Source source, EnumVillageResource pool, float value) Resolve(Block block)
         {
-            // 1. Would a village accept one as a deposit? Then that is its price.
+            // 1. Would a village accept one as a deposit? Then it costs what drawing one out
+            //    of the crate costs: the higher of its weight and its honest cost to make.
+            //
+            // It used to be the weight alone, so a building paid about 1 stone for a
+            // cobblestone that the crate would only hand over for 4.5, and a village could
+            // build with what it could never have taken out of its own stores. Building and
+            // the crate now agree on every block the table knows.
             //
             // A table weight of zero or less is not a price. It used to end the walk here
             // and report the block as priced while the caller booked it unpriced, and the
@@ -147,7 +155,7 @@ namespace FoundriesFrontiers
                 EnumVillageResource? r = table.Classify(stack);
                 if (r != null)
                 {
-                    float v = table.UnitValue(stack, r.Value);
+                    float v = table.WithdrawPrice(stack, r.Value);
                     if (v > 0 && !float.IsInfinity(v)) return (Source.Table, r.Value, v);
                 }
             }

@@ -47,13 +47,39 @@ namespace BlueprintForge
             DuplicatePropertyNameHandling = DuplicatePropertyNameHandling.Replace
         };
 
-        public GameAssets(string assetsRoot)
+        /// <summary>The item types, read and expanded the same way. Null on the items reader itself.</summary>
+        public readonly GameAssets Items;
+
+        /// <summary>Every clay forming recipe, for the pricer.</summary>
+        public readonly List<(string File, JObject Recipe)> ClayFormingRecipes = new();
+
+        public GameAssets(string assetsRoot) : this(assetsRoot, "blocktypes")
+        {
+            Items = new GameAssets(assetsRoot, "itemtypes");
+
+            string clay = Path.Combine(assetsRoot, "survival", "recipes", "clayforming");
+            if (Directory.Exists(clay))
+            {
+                foreach (string file in Directory.EnumerateFiles(clay, "*.json", SearchOption.AllDirectories).OrderBy(f => f, StringComparer.Ordinal))
+                {
+                    JToken t = TryParse(file);
+                    if (t is JArray arr)
+                    {
+                        foreach (JToken r in arr) if (r is JObject ro) ClayFormingRecipes.Add((file, ro));
+                    }
+                    else if (t is JObject one) ClayFormingRecipes.Add((file, one));
+                }
+            }
+        }
+
+        private GameAssets(string assetsRoot, string typesFolder)
         {
             AssetsRoot = assetsRoot;
+            bool blocks = typesFolder == "blocktypes";
 
             foreach (string domain in new[] { "game", "survival" })
             {
-                string dir = Path.Combine(assetsRoot, domain, "blocktypes");
+                string dir = Path.Combine(assetsRoot, domain, typesFolder);
                 if (!Directory.Exists(dir)) continue;
                 foreach (string file in Directory.EnumerateFiles(dir, "*.json", SearchOption.AllDirectories).OrderBy(f => f, StringComparer.Ordinal))
                 {
@@ -73,6 +99,8 @@ namespace BlueprintForge
                     list.Add(o);
                 }
             }
+
+            if (!blocks) return;
 
             foreach (string s in PropertyStates("block/wood")) WoodSpecies.Add(s);
             foreach (string s in PropertyStates("block/rock")) RockTypes.Add(s);
