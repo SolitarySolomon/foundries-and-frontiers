@@ -3,6 +3,7 @@ using Vintagestory.API.Common;
 using Vintagestory.API.Common.Entities;
 using Vintagestory.API.Datastructures;
 using Vintagestory.API.MathTools;
+using Vintagestory.GameContent;
 
 namespace FoundriesFrontiers
 {
@@ -18,6 +19,14 @@ namespace FoundriesFrontiers
     /// the design says to drive toward zero, so failures are counted and surfaced rather
     /// than papered over. Recovery belongs to whatever set the target, which knows what
     /// the villager was trying to achieve.
+    ///
+    /// Doors are opened, not walked into. The path says which waypoints stand in a door
+    /// or gate; when the villager is within reach of one that is shut, it stops, asks the
+    /// door again whether it may open it (the path may be minutes old), opens it the way a
+    /// player does, waits for the swing, and walks on. DoorCloserSystem shuts it again once
+    /// the villager is through and the doorway is clear. A door it may no longer open is a
+    /// failed journey, reported as one, so whoever sent it plans again and the pathfinder,
+    /// now seeing the door shut to it, goes round.
     /// </summary>
     public class AiTaskVillagerGoto : FFTaskBase
     {
@@ -54,6 +63,43 @@ namespace FoundriesFrontiers
         private Vec3d lastPos;
         private int stuckStrikes;
 
+        /// <summary>
+        /// For each waypoint, the door or gate cell it stands in, or null. Parallel to
+        /// waypoints, and null whenever waypoints is.
+        /// </summary>
+        private List<BlockPos> doorCells;
+
+        /// <summary>
+        /// For each door waypoint, whether the villager's feet have been in that cell.
+        /// A door waypoint counts as reached only then, not at the usual 1.2 blocks short,
+        /// because short of the cell is still on the near side of the door: counting it
+        /// reached there let the walker move its target past a door that was still shut
+        /// and never look at it again.
+        /// </summary>
+        private bool[] doorEntered;
+
+        /// <summary>Doors this journey opened, with the waypoint index they were opened for.</summary>
+        private readonly List<(int index, BlockPos door)> openedDoors = new List<(int, BlockPos)>();
+
+        /// <summary>Seconds left standing still while a door swings open.</summary>
+        private float doorPause;
+
+        /// <summary>
+        /// Within this, horizontally, of a door cell's centre the villager opens it. A
+        /// step past the previous waypoint, which NodeReachedDistSq lets be up to about
+        /// 1.2 blocks short of it, so a villager never has to touch the door to reach it.
+        /// </summary>
+        private const double DoorReachSq = 2.25 * 2.25;
+
+        /// <summary>
+        /// How long to stand while the wing swings. The client animates it at the door's
+        /// own easingSpeed; this only has to look like a person waiting for it.
+        /// </summary>
+        private const float DoorPauseSec = 0.4f;
+
+        private DoorCloserSystem doorCloser;
+        private ModSystemBlockReinforcement reinforcement;
+
         public AiTaskVillagerGoto(EntityAgent entity, JsonObject taskConfig, JsonObject aiConfig)
             : base(entity, taskConfig, aiConfig) { }
 
@@ -65,6 +111,10 @@ namespace FoundriesFrontiers
         protected override void OnStart()
         {
             waypoints = null;
+            doorCells = null;
+            doorEntered = null;
+            openedDoors.Clear();
+            doorPause = 0;
             nodeIndex = 0;
             stuckAccum = 0;
             stuckStrikes = 0;
@@ -81,7 +131,8 @@ namespace FoundriesFrontiers
             if (pf == null) { Fail("no pathfinder"); return; }
 
             BlockPos start = pf.GetStartPos(entity.Pos.XYZ);
-            waypoints = pf.FindPathAsWaypoints(start, target, entity);
+            waypoints = pf.FindPathAsWaypoints(start, target, entity, out doorCells);
+            doorEntered = doorCells == null ? null : new bool[doorCells.Count];
 
             if (waypoints == null || waypoints.Count == 0)
             {
@@ -117,12 +168,31 @@ namespace FoundriesFrontiers
 
             if (waypoints == null || nodeIndex >= waypoints.Count) return false;
 
+            if (doorPause > 0)
+            {
+                doorPause -= dt;
+                Halt();
+                // Standing still on purpose is not being stuck.
+                stuckAccum = 0;
+                lastPos = entity.Pos.XYZ.Clone();
+                return true;
+            }
+
+            TrackDoorways();
+
+            // Before the reached test, not after it: a villager can start a journey, or be
+            // standing, within reach of a door waypoint, and a shut door there has to be
+            // seen before anything else happens.
+            if (!OpenDoorsAhead(out bool opened)) return false;
+            if (opened) return true;
+
             Vec3d node = waypoints[nodeIndex];
 
             double dx = node.X - entity.Pos.X;
             double dz = node.Z - entity.Pos.Z;
 
-            if (dx * dx + dz * dz < NodeReachedDistSq)
+            bool doorStillAhead = doorCells != null && doorCells[nodeIndex] != null && !doorEntered[nodeIndex];
+            if (!doorStillAhead && dx * dx + dz * dz < NodeReachedDistSq)
             {
                 nodeIndex++;
                 if (nodeIndex >= waypoints.Count) { Arrive(); return false; }
@@ -140,6 +210,109 @@ namespace FoundriesFrontiers
             if (entity is EntityAgent agent) agent.BodyYaw = entity.Pos.Yaw;
 
             return !CheckStuck(dt);
+        }
+
+        /// <summary>
+        /// Opens a shut door on the next stretch of path once it is within reach. Returns
+        /// false when the journey has failed (a door it may not, or could not, open);
+        /// opened is true when it has just opened one and is standing for the swing.
+        /// </summary>
+        private bool OpenDoorsAhead(out bool opened)
+        {
+            opened = false;
+            if (doorCells == null) return true;
+
+            IWorldAccessor world = entity.World;
+            int last = System.Math.Min(nodeIndex + 1, doorCells.Count - 1);
+            // From the start of the path, not from the waypoint before the current one:
+            // the waypoint after a door counts as reached about a third of the way into
+            // the door cell, so the door can be two or more behind while the villager is
+            // still standing in it. The skip below is cheap and the paths are short.
+            for (int i = 0; i <= last; i++)
+            {
+                BlockPos cell = doorCells[i];
+                if (cell == null) continue;
+                // A door behind the current waypoint matters only while the villager is
+                // still standing in it (somebody shut it on them). Once through, a door
+                // shut behind them is somebody else's business.
+                if (i < nodeIndex && !FeetIn(cell)) continue;
+
+                double cx = cell.X + 0.5 - entity.Pos.X;
+                double cz = cell.Z + 0.5 - entity.Pos.Z;
+                if (cx * cx + cz * cz > DoorReachSq) break;
+                if (System.Math.Abs(cell.Y - entity.Pos.Y) > 2.5) break;
+
+                DoorRef door = DoorPassage.Resolve(world.BlockAccessor, cell);
+                // Gone since the path was planned, or open: nothing to do here. If it was
+                // replaced by a wall the stuck check will say so.
+                if (door == null || door.IsOpen) continue;
+
+                ModSystemCache.Get(entity.Api, ref reinforcement);
+                if (!DoorPassage.MayOpen(world, reinforcement, door))
+                {
+                    Fail("door shut to villagers");
+                    return false;
+                }
+                if (!DoorPassage.SetOpen(world, door, true, entity))
+                {
+                    Fail("door would not open");
+                    return false;
+                }
+
+                // Opened, so it is this villager's to close again behind it.
+                ModSystemCache.Get(entity.Api, ref doorCloser)?.Opened(door.Pos, entity);
+                openedDoors.Add((i, door.Pos.Copy()));
+
+                entity.Pos.Yaw = (float)System.Math.Atan2(cx, cz);
+                if (entity is EntityAgent agent) agent.BodyYaw = entity.Pos.Yaw;
+                Halt();
+                doorPause = DoorPauseSec;
+                stuckAccum = 0;
+                lastPos = entity.Pos.XYZ.Clone();
+                opened = true;
+                return true;
+            }
+            return true;
+        }
+
+        private bool FeetIn(BlockPos cell)
+        {
+            return (int)System.Math.Floor(entity.Pos.X) == cell.X
+                && (int)System.Math.Floor(entity.Pos.Z) == cell.Z
+                && System.Math.Abs(entity.Pos.Y - cell.Y) <= 1.0;
+        }
+
+        /// <summary>
+        /// Notes which door cells the villager has stood in, and tells the closer about a
+        /// door this journey opened once the villager has stood in it and stepped out.
+        /// What is reported is what happened, not where the path says the villager will
+        /// be: the closer still waits for the doorway to be clear of its body.
+        /// </summary>
+        private void TrackDoorways()
+        {
+            if (doorCells == null) return;
+            int last = System.Math.Min(nodeIndex + 1, doorCells.Count - 1);
+            for (int i = System.Math.Max(0, nodeIndex - 1); i <= last; i++)
+            {
+                if (doorCells[i] != null && FeetIn(doorCells[i])) doorEntered[i] = true;
+            }
+
+            if (openedDoors.Count == 0) return;
+            DoorCloserSystem closer = ModSystemCache.Get(entity.Api, ref doorCloser);
+            for (int i = openedDoors.Count - 1; i >= 0; i--)
+            {
+                int idx = openedDoors[i].index;
+                if (!doorEntered[idx] || FeetIn(doorCells[idx])) continue;
+                closer?.Passed(openedDoors[i].door, entity);
+                openedDoors.RemoveAt(i);
+            }
+        }
+
+        private void Halt()
+        {
+            entity.Controls.Forward = false;
+            entity.ServerControls.Forward = false;
+            entity.Controls.WalkVector.Set(0, 0, 0);
         }
 
         /// <summary>
@@ -182,11 +355,15 @@ namespace FoundriesFrontiers
         private void Stop()
         {
             waypoints = null;
+            doorCells = null;
+            doorEntered = null;
+            // Any door still listed was opened and not yet gone past. The closer puts it
+            // back once it has waited to see whether the villager comes through anyway.
+            openedDoors.Clear();
+            doorPause = 0;
             plannedFor = null;
             nodeIndex = 0;
-            entity.Controls.Forward = false;
-            entity.ServerControls.Forward = false;
-            entity.Controls.WalkVector.Set(0, 0, 0);
+            Halt();
         }
 
         protected override void OnStop(bool cancelled)
