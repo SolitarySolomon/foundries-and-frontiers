@@ -171,3 +171,30 @@ whatever its shape. Peat brick says nothing, so the engine calls a 5 x 2 x 7 vox
 on six sides. Judge a block by `box` and `fill`, or by `fullSolidCube`, never by the flags alone.
 `docs/vs-engine/13-block-shapes.md` has the rest.
 
+## Deviations from the Schematic Bench, for Corey to confirm
+
+Block changes made because the Bench's block does not do in 1.22.7 what the Bench needs:
+
+| Building | Bench says | Now | Why |
+|---|---|---|---|
+| shelter-norse | turf walls of peat brick (Bench §7) | `packeddirt` | A placed peat brick is a 5 x 2 x 7 voxel brick filling 1.7% of its cell, so every course of the wall hung in the air. Packed dirt is a full solid cube, the nearest colour to peat, and on the mod's built list (`compat.json` `builtPrefixes`). A full peat block (`peat-none`, or `peat-verysparse` with a little grass on top) looks closer to turf, but `peat` and `soil` are on the `naturalGround` list, so the mod would read the wall as the ground: another building may be placed over it and a quarry may sample it. If peat is wanted anyway, it needs a way to tell placed peat from bog peat first. |
+
+Only shelter-norse was flagged. `camplarder` (cob and a crate) and `commonsfirepit-norse`
+(placed logs, plank slabs, a firepit on the ground and a sod roof) were suspected because the
+Bench mentions turf and peat around them, but neither uses peat brick and both pass every rule.
+
+Earlier deviations, from the first generation of these specs and still waiting on a decision:
+
+- **camplarder:** a vanilla `crate`, not the storehouse block. (The catalogue notes the crate is
+  drawn by its block entity and is not solid on any side.)
+- **Roofs:** thatch, sod or red clay slanted roofing, never oak, because the remap cannot swap
+  the species in its `material` group.
+- **Woodfolk living posts and the tree trunk:** placed oak logs, no leaves.
+- **Heights:** hovel-norman-a is 6 (Bench 5); hovel-norse-c is 5 (Bench 6); hovel-woodfolk-b is
+  5 (Bench 6), 11 x 7 (Bench 11 x 9) and on the ground, not raised.
+- **headmanshut-norman:** a single range, no cross wing.
+- **hovel-emberkin-a:** inside 3 x 3, not 5 x 5, so the stair fits.
+- **commonsfirepit-woodfolk:** 9 x 11, not 11 x 11.
+- **Hip roof corners:** orientation worked out from collision boxes, not yet seen in game.
+- **maxPerVillage** 1 for the firepits, headman's huts, campfire and camp larder; **headman's
+  huts** quality 2.
