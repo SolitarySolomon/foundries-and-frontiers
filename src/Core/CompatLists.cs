@@ -36,13 +36,13 @@ namespace FoundriesFrontiers
         public static string[] GrownTrunkPrefixes { get; private set; }
 
         /// <summary>
-        /// Path prefixes of blocks somebody builds with, which a quarry or a digger never
+        /// Path prefixes of blocks somebody builds with, which a quarry or a mine never
         /// cuts even though their material says Stone or Soil.
         /// </summary>
         public static string[] BuiltPrefixes { get; private set; }
 
         /// <summary>
-        /// Whether a quarry or a digger may cut a block from another mod on its material
+        /// Whether a quarry or a mine may cut a block from another mod on its material
         /// alone. Off by default: <c>EnumBlockMaterial</c> defaults to Stone for any block
         /// that does not declare one, so most modded decor and building blocks read as
         /// rock, and taking the material at its word let a working eat them. With this off

@@ -91,6 +91,11 @@ namespace FoundriesFrontiers
         /// because the engine keeps the most recent name for a type, and that is the name
         /// every save from now on is written under, so an old storehouse is rewritten
         /// under the new name the next time its chunk saves.
+        ///
+        /// The check only sees mods that started before this one. A mod that registers the
+        /// same bare name later takes it over without any warning here, and then an old
+        /// save's storehouse loads as that mod's class. Nothing in the API can prevent that;
+        /// it only matters for a save made before the rename, and only with such a mod.
         /// </summary>
         private void RegisterBlockEntity(ICoreAPI api, string legacyName, Type type)
         {

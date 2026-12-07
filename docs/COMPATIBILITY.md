@@ -16,7 +16,7 @@ your content, and what is known to clash. Written against 1.22.7.
 - **World data.** Villages are saved in the world file under `foundriesfrontiers:villages`.
 - **Blocks in the world.** Villagers break and place real blocks, but only inside their own
   plots and building sites. Outside them they pick up loose stones and forage wild plants,
-  and never touch anything with a block entity (berry bushes are picked, not broken).
+  and never touch anything with a block entity (the old small berry bushes are picked, not broken).
 - **Side.** Universal, required on the client: the client needs the villager entity class,
   the two block classes and the storehouse dialog. There are no network channels.
 
@@ -54,18 +54,27 @@ on the path only, in any domain, unless an entry itself contains a `:`.
 
 | Key | What it decides | Match |
 |---|---|---|
-| `naturalGround` | Ground a building may be sited on and built over. Anything else is treated as somebody's. Also what a quarry, mine or digger may cut when the block comes from another mod. | first code part |
+| `naturalGround` | Ground a building may be sited on and built over. Anything else is treated as somebody's. Also what a quarry or mine may cut when the block comes from another mod. | first code part |
 | `wildPlants` | Plants cleared from a building site. Also cuttable modded blocks. | first code part |
 | `grownTrunkPrefixes` | A standing tree's trunk, as opposed to a placed log. Site clearing and the village's wood survey. | path prefix |
-| `builtPrefixes` | Blocks people build with, never cut by a quarry, mine or digger whatever their material. | path prefix |
+| `builtPrefixes` | Blocks people build with, never cut by a quarry or mine whatever their material. | path prefix |
 | `livestockPrefixes` | Animals a herder counts, breeds and culls. Do not add wild animals: a herder culls what it counts. | entity path prefix |
-| `trustModdedGround` | `true` lets a quarry, mine or digger cut another mod's block on its material alone. | |
+| `trustModdedGround` | `true` lets a quarry or mine cut another mod's block on its material alone. | |
 
 **Why `trustModdedGround` is off.** A block that declares no `blockmaterial` is Stone to the
 engine, so most modded bricks, tiles and decorations look like rock. With it off, a modded
-block is only cut if it is listed in `naturalGround` or `wildPlants`. If your mod adds natural
-rock or soil, list its first code part in `naturalGround`, or a quarry on it will produce
-nothing.
+block is only cut if it is a rock in the world's rock strata (`game:worldgen/rockstrata.json`,
+read after patches, so a rock mod that adds itself to worldgen needs nothing more) or its first
+code part is listed in `naturalGround` or `wildPlants`. If your mod adds natural soil, sand or
+gravel, or rock that is not in the strata, list its first code part in `naturalGround`, or a
+quarry on it will produce nothing.
+
+"Another mod's block" means a block outside the `game` domain. An older mod that ships its
+blocks into `assets/game/` is treated as vanilla.
+
+The digger is the exception. It has its own vanilla list of diggable codes (`soil-`, `sand-`,
+`gravel-`, `peat-`, `rawclay-` and a few wild plants), matched in any domain, and does not read
+`compat.json`. It only ever works inside its own plot and never touches a block entity.
 
 ### The other config files
 
