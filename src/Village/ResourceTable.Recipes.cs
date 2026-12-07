@@ -111,6 +111,9 @@ namespace FoundriesFrontiers
         private readonly Dictionary<string, List<CollectibleObject>> matchCache =
             new Dictionary<string, List<CollectibleObject>>(StringComparer.Ordinal);
 
+        /// <summary>Marks a route that leaned on a recycled input's weight. Never a real collectible.</summary>
+        private static readonly CollectibleObject RecycledInput = new Item();
+
         private static HashSet<CollectibleObject> NewSet() =>
             new HashSet<CollectibleObject>(ReferenceEqualityComparer.Instance);
 
@@ -225,13 +228,18 @@ namespace FoundriesFrontiers
             }
 
             making.Add(obj);
-            float? best = null;
+            float? best = null, fallback = null;
             HashSet<CollectibleObject> mine = NewSet();
 
+            // A route that priced an input only by its weight, where that input can only be
+            // had by taking this thing apart, is a fallback (see Have).
             void Consider(float? cost, HashSet<CollectibleObject> routeLeaned)
             {
+                bool recycled = routeLeaned.Remove(RecycledInput);
                 mine.UnionWith(routeLeaned);
-                if (cost is float c && c >= 0 && float.IsFinite(c) && (best == null || c < best)) best = c;
+                if (cost is not float c || c < 0 || !float.IsFinite(c)) return;
+                if (recycled) { if (fallback == null || c < fallback) fallback = c; }
+                else if (best == null || c < best) best = c;
             }
 
             try
@@ -268,6 +276,8 @@ namespace FoundriesFrontiers
                 making.Remove(obj);
             }
 
+            best ??= fallback;
+
             mine.Remove(obj);
             leaned.UnionWith(mine);
             if (mine.Count == 0) memo[obj] = best;
@@ -298,18 +308,27 @@ namespace FoundriesFrontiers
             HashSet<CollectibleObject> l = NewSet();
             float? r = Make(c, mode, depth + 1, l);
             // A route through forWhat came back null inside Make, because forWhat is in
-            // progress, so r is already the cost by every other route. Only when there is
-            // no other route is the input purely a product of recycling forWhat, and then
-            // its weight must not stand in for it. Refusing whenever forWhat was touched at
-            // all left a planks block unpriced: the plank leans on the block through sawing
-            // the block back down, though its own cost comes from the log.
+            // progress, so r is already the cost by every other route. When there is no
+            // other route, the input is only reachable by taking forWhat apart, and its
+            // weight is a fallback, not a price: a route that leans on it is marked, and
+            // Make uses it only when no unmarked route prices forWhat at all.
+            //
+            // Both halves matter. Used freely, a planks block's typed weight priced a plank
+            // at a quarter of it by sawing the block back down, undercutting the log, which
+            // is the sixteen planks a log this file exists to stop; the log route is
+            // unmarked and wins. Refused outright, dry grass (weight 0.5, whose only recipe
+            // is pulling a hay bale apart) could not price the bale it is baled into, so a
+            // bale had no cost and every thatch roof fell through to the material floor.
             if (r == null && l.Contains(forWhat))
             {
                 // Still report any other ancestor it leaned on, or forWhat could be memoised
                 // with a route that was only missing because that ancestor was in progress.
                 l.Remove(forWhat);
                 leaned.UnionWith(l);
-                return null;
+                float? fallback = WeightOf(c);
+                if (fallback == null) return null;
+                leaned.Add(RecycledInput);
+                return fallback;
             }
 
             leaned.UnionWith(l);
