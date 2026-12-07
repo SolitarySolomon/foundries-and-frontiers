@@ -10,6 +10,84 @@ and this file wins on what is broken.
 
 ---
 
+## Status at 0.17.0 (newest; read this first)
+
+0.17.0 is three passes over 0.16.0, each on its own branch with its own adversarial review,
+merged into one tree with one more review of the merge. **None of it has been run in game.**
+
+- **Performance** (`/ff debug perf` prints a timing table, `/ff debug perf reset` zeroes it;
+  `Performance.MeasureTiming` in the config turns the timers off). Behaviour-identical by
+  intent: per-block-id caches (`src/Core/BlockIdCache.cs`), cached mod systems
+  (`src/Core/ModSystemCache.cs`), the pathfinder's door and barrier tests answered from a
+  byte array, the clock check before the observer check in every AI task. Proposals that
+  would change behaviour and so were not made: an off-thread A*; scanning only a new
+  building's footprint instead of the whole claim; utterances sent only to nearby players;
+  `MarkDirty(false)` on the storehouse; a smaller crowd scan; saving only changed villages.
+- **Compatibility.** See `docs/COMPATIBILITY.md`. The code lists villages judge the world by
+  now live in `config/compat.json`, which other mods extend with a JSON patch. Rock that
+  worldgen places from `rockstrata.json` counts as natural ground without being listed.
+  Modded blocks are not cut on their material alone unless `trustModdedGround` is on. Block
+  drops go through `SafeDrops`, so a mod whose `GetDrops` throws does not take a villager
+  down. Class registrations are namespaced, and `/ff` is only registered if it is free.
+- **Defect hunt.** 27 fixes, nine of them regressions in the first round's fixes that the
+  second review caught. The ones that matter most: one bad village record no longer wipes
+  every village at the next autosave; generated houses now have their doors open (villagers
+  cannot open doors, so every house was unreachable); door hit boxes are refreshed on the
+  server for east and west doors; relaying a field actually raises its grade; the tool rack
+  no longer mints a duplicate tool every day; a builder who cannot reach a site gives it up
+  after `ObstructedGiveUpDays`; quarries and mines only cut natural ground (worked stone,
+  plaster and modded decor are left alone); polar villages sit on the snow, not under it.
+  **Balance change:** tools are priced by material. A copper pickaxe costs 6 metal (was 8);
+  a stone axe costs 4 stone and 2 wood.
+
+**Merge note.** The quarry face test (`CompatLists.IsFaceRock`) and the workings' ground test
+take the defect hunt's rule for vanilla blocks (natural ground by code) and the compat pass's
+rule for modded ones (vouched for by `compat.json` or the rock strata).
+
+**Found and not fixed, needs a decision:**
+- **Critical.** The storehouse crate converts materials on the way out. Stone deposited comes
+  back as cobblestone, clay as burned brick, one log as 16 planks. A free crafting step, and
+  possibly free value. A balance decision.
+- **High.** `BlockPricer` prices wildcard and tag ingredients at zero, so linen, planks,
+  mudbrick and cob come out too cheap, and rotated outputs never match a recipe.
+- **High.** Depositing food in the crate resets its freshness, and the rot shows up as ledger
+  withdrawals.
+- **High.** The herder culls without walking to the animal and ignores sex.
+- **Medium.** The forager takes loose stones a player placed outside a building. `looserubble`
+  matches nothing. Wild fruiting bushes (1.22's `fruitingbush-*`) are never picked. Houses on
+  slopes keep soil inside them (terracing). A site the village cannot afford waits forever.
+  A door a player closes still blocks villagers (Goto should open doors). A villager can keep
+  a stale PlotId. Two crates can share a VillageId if copied with WorldEdit.
+- **Low.** A refund can exceed its withdrawal by 0.01. The cairn refused on a shoreline says
+  nothing, daily. The unreadable-save copy is stored on every load. The 9x9 reservation with
+  no storehouse is wider than needed. `StandableIn` can target the top of a hay stack.
+- Still open from before: A13, the E11 canopy, falling sand and gravel.
+
+**In-game checks, in order:**
+1. `/ff village build shelter-norse` end to end: the builder stands beside the site, lays every
+   course, finishes.
+2. A hovel turned east or west: walk through the door; the villager reaches the bed and sleeps.
+3. A site the builder cannot reach is abandoned after `ObstructedGiveUpDays`, and the next one
+   goes somewhere else.
+4. At tier 3, relay a field: the farmland grade rises.
+5. A field growing but unharvested for days does not turn Exhausted; a dry one may.
+6. Found a village and clear the square: the founding wells are dug once it is reaped.
+7. On a shoreline the cairn and storehouse do not go into water.
+8. A polar village sits on top of the snow.
+9. A quarry in winter cuts the snow in the pit and is not given up.
+10. A copper pickaxe costs 6 metal, a stone axe 4 stone and 2 wood. A racked tool is not
+    duplicated.
+11. A lumberjack with no axe forages instead of retiring the woodlot.
+12. Back up a world, break one village's record in the save, load: the log names it. After an
+    autosave, restore the original: the village is still there.
+13. Shoot a villager with an arrow: it reacts to you.
+14. Kill a villager in bed: the bed is free straight away.
+15. `/ff debug perf` after a few in-game days: nothing should stand out above a millisecond or
+    two per call.
+16. With another mod that adds rock or soil, a quarry on it still works.
+
+---
+
 ## Status at 0.15.0 (read this before the ledger below)
 
 The ledger below was written at 0.14.0. **Most of it is fixed in 0.15.0. None of the fixes

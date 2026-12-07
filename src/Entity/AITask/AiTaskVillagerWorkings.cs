@@ -555,10 +555,18 @@ namespace FoundriesFrontiers
             // A block from another mod passes if config/compat.json or the rock strata
             // vouch for it (CompatLists.MayCutByMaterial), so a modpack's own rock and
             // soil are still worked without being named here.
-            string first = block.FirstCodePart();
-            if (!NaturalGround.Contains(first)
-                && (CompatLists.IsVanilla(block) || !IsGroundMaterial(block.BlockMaterial)
-                    || !CompatLists.MayCutByMaterial(block))) return false;
+            //
+            // The list below is the game's own, so it applies to the game domain only (plus
+            // rock the strata place there). Another mod's block goes by compat.json.
+            if (CompatLists.IsVanilla(block))
+            {
+                if (!NaturalGround.Contains(block.FirstCodePart()) && !CompatLists.IsStrataRock(block)) return false;
+            }
+            else
+            {
+                if (!IsGroundMaterial(block.BlockMaterial) || !CompatLists.MayCutByMaterial(block)) return false;
+                if (block.BlockMaterial == EnumBlockMaterial.Plant && path.StartsWith("crop")) return false;
+            }
 
             // Leaves a player placed carry "-placed" in their code.
             if (path.Contains("-placed")) return false;

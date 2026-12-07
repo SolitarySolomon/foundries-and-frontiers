@@ -185,7 +185,21 @@ locks before and after each command. Use it for every git call; plain `git` will
 
 ## State of play
 
-Version **0.15.0**. It is the December 2026 bug sweep, fixed. Eight parallel sessions each
+Version **0.17.0**. Three passes over 0.16.0 (which fixed section B), merged: performance,
+mod compatibility and a defect hunt. The top of `docs/HANDOFF.md` lists what each did, what
+was found and left for a decision, and the in-game checks in order. **None of 0.16.0 or
+0.17.0 has been run in game.** Two things from it to keep in mind when writing code:
+
+- **Lists of block and entity codes belong in `config/compat.json`** (read through
+  `src/Core/CompatLists.cs`), not in the code, so other mods can extend them with a patch.
+  A vanilla block is judged by its code; a modded block by what `compat.json` or the rock
+  strata say about it. Never trust `BlockMaterial` alone: a block that declares none is Stone.
+- **Hot paths are timed** (`DevStats`, `/ff debug perf`). A public method that runs often
+  is a timed wrapper around an `...Untimed` body; edit the body. Per-block-id answers are
+  cached in `BlockIdCache`, so a predicate cached there must depend on the block type only,
+  never on position or block entity state.
+
+Before that, 0.15.0 was the December 2026 bug sweep, fixed. Eight parallel sessions each
 took one area of the ledger in `docs/HANDOFF.md` (economy, village lifecycle, plot siting,
 build pipeline, villager AI and pathfinding, farm design), and each ran its own adversarial
 review, then they were merged into one tree. Section B's B3 to B10 landed just before that.

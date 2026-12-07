@@ -185,13 +185,15 @@ namespace FoundriesFrontiers
             if (b.EntityClass != null) return false;
             if (StartsWithAny(b.Code?.Path, BuiltPrefixes)) return false;
 
-            // Vanilla: natural rock by code. Anything else of Stone material is somebody's
-            // wall, and a deny list of worked stone always misses some (rockpolished, aged
-            // and mossy bricks, plaster, quartz, every block with no material key).
+            // Game domain: natural rock by code, or rock the strata place (an older rock mod
+            // that ships into assets/game/ and patches the strata). Anything else of Stone
+            // material is somebody's wall, and a deny list of worked stone always misses
+            // some (rockpolished, aged and mossy bricks, plaster, quartz, every block with no
+            // material key).
             if (IsVanilla(b))
             {
                 string first = b.FirstCodePart();
-                return first == "rock" || first == "crackedrock";
+                return first == "rock" || first == "crackedrock" || IsStrataRock(b);
             }
             return MayCutByMaterial(b);
         }
@@ -207,8 +209,21 @@ namespace FoundriesFrontiers
                 && b.BlockMaterial != EnumBlockMaterial.Gravel) return false;
             if (b.EntityClass != null) return false;
             if (StartsWithAny(b.Code?.Path, BuiltPrefixes)) return false;
+
+            // Game domain: the same allowlist treatment as the face, for the same reason.
+            if (IsVanilla(b)) return VanillaOverburden.Contains(b.FirstCodePart() ?? "");
             return MayCutByMaterial(b);
         }
+
+        /// <summary>First code parts of the game's own natural soil, sand and gravel.</summary>
+        private static readonly HashSet<string> VanillaOverburden = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        {
+            "soil", "bonysoil", "forestfloor", "peat", "rawclay", "regolith",
+            "gravel", "dirtygravel", "muddygravel", "sludgygravel", "sand", "sandwavy",
+        };
+
+        /// <summary>Whether worldgen places this block as rock strata.</summary>
+        public static bool IsStrataRock(Block b) => b?.Code != null && StrataRock.Contains(b.Code.ToShortString());
 
         /// <summary>Whether a block comes from the base game rather than another mod.</summary>
         public static bool IsVanilla(Block b)

@@ -295,8 +295,8 @@ region is gone, `GetClimateAt` returns null for every mode except
   loop that inserts the chunks into `server.loadedChunks`. Inside the handler,
   `World.BlockAccessor.GetBlock` on that column returns air and `GetBlockEntity` returns null.
   Read the passed `chunks` array instead, or defer the work with
-  `sapi.Event.RegisterCallback(dt => ..., delayMs)` (`EnqueueMainThreadTask` is client-side only,
-  it appears only under `Vintagestory.API.Client`).
+  `sapi.Event.RegisterCallback(dt => ..., delayMs)`. (`EnqueueMainThreadTask` also works on the server;
+  an earlier version of this page said it was client-only, and the decompile says otherwise.)
 - `ChunkColumnUnloaded(Vec3i)` fires before the chunks are removed, so the column is still
   readable inside it. The automatic path fires it once per column; `IWorldManagerAPI.UnloadChunkColumn`
   fires it once **per chunk Y** with `new Vec3i(cx, i, cz)`. A handler must tolerate both.

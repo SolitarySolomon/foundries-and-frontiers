@@ -70,7 +70,7 @@ gravel, or rock that is not in the strata, list its first code part in `naturalG
 quarry on it will produce nothing.
 
 "Another mod's block" means a block outside the `game` domain. An older mod that ships its
-blocks into `assets/game/` is treated as vanilla.
+blocks into `assets/game/` is treated as vanilla: a quarry or mine cuts it only if it is rock, cracked rock, natural soil, sand or gravel by code, or a rock the strata place. Such a mod should add its rock to the strata; listing it in `naturalGround` does not reach the quarry.
 
 The digger is the exception. It has its own vanilla list of diggable codes (`soil-`, `sand-`,
 `gravel-`, `peat-`, `rawclay-` and a few wild plants), matched in any domain, and does not read

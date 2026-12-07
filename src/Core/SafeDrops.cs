@@ -25,10 +25,13 @@ namespace FoundriesFrontiers
         /// </summary>
         private static readonly HashSet<int> throwing = new HashSet<int>();
 
+        /// <summary>How many blocks have thrown, read without the lock so the scans' common case costs nothing.</summary>
+        private static volatile int throwingCount;
+
         /// <summary>Forgets everything, for a new world.</summary>
         public static void Reset()
         {
-            lock (warned) { warned.Clear(); throwing.Clear(); }
+            lock (warned) { warned.Clear(); throwing.Clear(); throwingCount = 0; }
         }
 
         /// <summary>
@@ -40,7 +43,8 @@ namespace FoundriesFrontiers
         public static bool Throws(Block block)
         {
             if (block == null) return false;
-            lock (warned) return throwing.Count > 0 && throwing.Contains(block.Id);
+            if (throwingCount == 0) return false;
+            lock (warned) return throwing.Contains(block.Id);
         }
 
         public static ItemStack[] Of(Block block, IWorldAccessor world, BlockPos pos)
@@ -57,7 +61,7 @@ namespace FoundriesFrontiers
                 lock (warned)
                 {
                     first = warned.Add(code);
-                    throwing.Add(block.Id);
+                    if (throwing.Add(block.Id)) throwingCount = throwing.Count;
                 }
                 if (first)
                 {
