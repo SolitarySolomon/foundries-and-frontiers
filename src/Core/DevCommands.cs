@@ -271,6 +271,13 @@ namespace FoundriesFrontiers
                         .WithArgs(sapi.ChatCommands.Parsers.OptionalInt("id", 0))
                         .HandleWith(args => OnVillageJoin(sapi, args))
                     .EndSubCommand()
+                    .BeginSubCommand("founder")
+                        .WithDescription("Name who founded a village, for land claims. /ff village founder [id] [me|none]")
+                        .RequiresPlayer()
+                        .WithArgs(sapi.ChatCommands.Parsers.OptionalInt("id", 0),
+                                  sapi.ChatCommands.Parsers.OptionalWord("who"))
+                        .HandleWith(args => OnVillageFounder(sapi, args))
+                    .EndSubCommand()
                     .BeginSubCommand("leave")
                         .WithDescription("Remove the villager you are looking at from their village")
                         .RequiresPlayer()
@@ -1655,6 +1662,53 @@ namespace FoundriesFrontiers
             return placed == null
                 ? TextCommandResult.Error("Could not find room for a cairn near " + v.Centre + ".")
                 : TextCommandResult.Success("Cairn for " + v.Name + " placed at " + placed + ".");
+        }
+
+        /// <summary>
+        /// Sets or clears a village's founder. Villages from before 0.19.0 have none, so
+        /// every land claim stops them, the founder's own included; this is how they get
+        /// one. Only the caller can be named, so nobody can tie a village to somebody
+        /// else's claims. With no word, it reports.
+        /// </summary>
+        private static TextCommandResult OnVillageFounder(ICoreServerAPI sapi, TextCommandCallingArgs args)
+        {
+            IServerPlayer player = args.Caller.Player as IServerPlayer;
+            if (player?.Entity == null) return TextCommandResult.Error("No player entity.");
+
+            var reg = Registry(sapi);
+            int id = (int)args[0];
+            BlockPos here = player.Entity.Pos.AsBlockPos;
+            Village v = id > 0 ? reg.Get(id) : reg.VillageAt(here) ?? reg.Nearest(here, 200);
+            if (v == null)
+            {
+                return TextCommandResult.Error(id > 0 ? "No village with id " + id + "." : "No village within 200 blocks.");
+            }
+
+            string who = (args[1] as string)?.Trim().ToLowerInvariant();
+            if (string.IsNullOrEmpty(who))
+            {
+                return TextCommandResult.Success(v.Name + " (#" + v.Id + ") was founded by "
+                    + (string.IsNullOrEmpty(v.FounderUid) ? "nobody on record." : (v.FounderName ?? v.FounderUid) + "."));
+            }
+
+            if (who == "me")
+            {
+                v.FounderUid = player.PlayerUID;
+                v.FounderName = player.PlayerName;
+            }
+            else if (who == "none")
+            {
+                v.FounderUid = null;
+                v.FounderName = null;
+            }
+            else return TextCommandResult.Error("Say me or none.");
+
+            // The founder decides which claims stop the village, so look again now rather
+            // than at the next claim change.
+            int released = reg.ReleaseClaimedGround(v);
+            return TextCommandResult.Success(v.Name + " (#" + v.Id + ") now has "
+                + (v.FounderUid == null ? "no founder on record, so every land claim stops it" : player.PlayerName + " as its founder")
+                + (released > 0 ? ". It let go of " + released + " place(s) on claimed land." : "."));
         }
 
         private static TextCommandResult OnVillageJoin(ICoreServerAPI sapi, TextCommandCallingArgs args)
