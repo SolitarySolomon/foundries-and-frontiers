@@ -589,9 +589,9 @@ namespace FoundriesFrontiers
         /// village's. Founding now refuses overlapping claims, but saves made before that
         /// can still hold them, and a village must not site over a neighbour's field.
         /// </summary>
-        private VillagePlot Overlapping(Village village, int minX, int minZ, int maxX, int maxZ)
+        private VillagePlot Overlapping(Village village, int minX, int minZ, int maxX, int maxZ, int margin = -1)
         {
-            int margin = FFConfig.Current.Plots.SeparationBlocks;
+            if (margin < 0) margin = FFConfig.Current.Plots.SeparationBlocks;
 
             VillagePlot own = OverlappingIn(village, minX, minZ, maxX, maxZ, margin);
             if (own != null) return own;

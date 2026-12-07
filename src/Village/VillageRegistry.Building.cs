@@ -2027,17 +2027,25 @@ namespace FoundriesFrontiers
                 w = Math.Max(1, plan.SizeXFor(sapi.World, turn));
                 d = Math.Max(1, plan.SizeZFor(sapi.World, turn));
 
-                if (Overlapping(village, x, z, x + w - 1, z + d - 1) != null) continue;
-                if (OverlapsASite(village, x, z, w, d)) continue;
+                // A building that will be upgraded is sited with room for what it becomes,
+                // centred as the upgrade will centre it, so the upgrade keeps the full gap
+                // from its neighbours when the village gets there. The room is tested like
+                // the footprint: clear of plots, buildings, fixtures and claims.
+                var g = GrowthRoom(village, plan, turn, w, d);
+                int rx = x - g.West, rz = z - g.North;
+                int rw = w + g.West + g.East, rd = d + g.North + g.South;
+
+                if (Overlapping(village, rx, rz, rx + rw - 1, rz + rd - 1) != null) continue;
+                if (OverlapsASite(village, rx, rz, rw, rd)) continue;
 
                 // The plots code has always guarded these and this did not, so a village
                 // could put a cottage on top of its own storehouse.
-                if (CoversAFixture(village, x, z, x + w - 1, z + d - 1)) continue;
+                if (CoversAFixture(village, rx, rz, rx + rw - 1, rz + rd - 1)) continue;
 
                 // Never on a player's land claim, at any height. Terracing, clearing and
                 // settling all work inside these columns. The canopy clearing reaches
                 // further out and asks block by block.
-                if (!LandClaims.AreaAllows(village, x, z, x + w - 1, z + d - 1)) continue;
+                if (!LandClaims.AreaAllows(village, rx, rz, rx + rw - 1, rz + rd - 1)) continue;
 
                 int minY = int.MaxValue, maxY = int.MinValue;
                 bool usable = true;
@@ -2076,6 +2084,11 @@ namespace FoundriesFrontiers
                 int height = Math.Max(1, plan.SizeY);
                 if (!village.Contains(new BlockPos(x, minY, z, 0))) continue;
                 if (!village.Contains(new BlockPos(x + w - 1, minY + height - 1, z + d - 1, 0))) continue;
+                if (rw != w || rd != d)
+                {
+                    if (!village.Contains(new BlockPos(rx, minY, rz, 0))) continue;
+                    if (!village.Contains(new BlockPos(rx + rw - 1, minY, rz + rd - 1, 0))) continue;
+                }
 
                 // And inside the facility band, which is narrower than the claim box
                 // (10 down and 20 up against 24 and 40 by default). A house sited 11 to
@@ -2280,19 +2293,28 @@ namespace FoundriesFrontiers
         /// could site straight over another's waiting site and the two raced block by
         /// block until one was obstructed and abandoned.
         /// </summary>
+        /// <summary>
+        /// Whether this rectangle comes within the separation of any village's building.
+        /// <paramref name="margin"/> overrides the configured gap when not negative.
+        /// <paramref name="reserve"/> counts the room each building holds round it for the
+        /// building it will be upgraded to, so nothing is put where it would grow.
+        /// </summary>
         private bool OverlapsASite(Village village, int x, int z, int w, int d,
-                                   VillageBuildSite except = null, VillageBuildSite alsoExcept = null)
+                                   VillageBuildSite except = null, VillageBuildSite alsoExcept = null,
+                                   int margin = -1, bool reserve = true)
         {
             foreach (Village v in byId.Values)
             {
-                if (OverlapsASiteOf(v, x, z, w, d, except, alsoExcept)) return true;
+                if (OverlapsASiteOf(v, x, z, w, d, except, alsoExcept, margin, reserve)) return true;
             }
             return false;
         }
 
         private bool OverlapsASiteOf(Village village, int x, int z, int w, int d,
-                                     VillageBuildSite except = null, VillageBuildSite alsoExcept = null)
+                                     VillageBuildSite except = null, VillageBuildSite alsoExcept = null,
+                                     int margin = -1, bool reserve = true)
         {
+            if (margin < 0) margin = FFConfig.Current.Build.SeparationBlocks;
             if (village.BuildSites == null) return false;
             foreach (VillageBuildSite s in village.BuildSites)
             {
@@ -2321,11 +2343,19 @@ namespace FoundriesFrontiers
                 int ow = s.SizeX > 0 ? s.SizeX : Math.Max(1, other == null ? 1 : other.SizeXFor(sapi.World, s.Rotation));
                 int od = s.SizeZ > 0 ? s.SizeZ : Math.Max(1, other == null ? 1 : other.SizeZFor(sapi.World, s.Rotation));
 
-                int margin = FFConfig.Current.Build.SeparationBlocks;
-                bool clear = x + w - 1 + margin < s.X
-                          || s.X + ow - 1 + margin < x
-                          || z + d - 1 + margin < s.Z
-                          || s.Z + od - 1 + margin < z;
+                // And the room it holds for what it will become, so a field or a house is
+                // not put where it will grow. Its own village's culture decides that.
+                int sx0 = s.X, sz0 = s.Z, sx1 = s.X + ow - 1, sz1 = s.Z + od - 1;
+                if (reserve)
+                {
+                    var g = GrowthRoom(village, s, ow, od);
+                    sx0 -= g.West; sz0 -= g.North; sx1 += g.East; sz1 += g.South;
+                }
+
+                bool clear = x + w - 1 + margin < sx0
+                          || sx1 + margin < x
+                          || z + d - 1 + margin < sz0
+                          || sz1 + margin < z;
 
                 if (!clear) return true;
             }

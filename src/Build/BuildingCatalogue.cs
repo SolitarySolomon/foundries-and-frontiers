@@ -685,6 +685,28 @@ namespace FoundriesFrontiers
         /// Ordered the way <see cref="RankFor"/> orders variants of one need: higher tier,
         /// then fewer already built, then the village's own taste.
         /// </summary>
+        /// <summary>
+        /// Every building this one could ever become for a village of this culture, at any
+        /// tier and whatever the caps: what siting reserves room for, so the upgrade fits
+        /// when the village gets there.
+        /// </summary>
+        public List<BuildingPlan> EventualUpgradeTargets(string cultureCode, BuildingPlan from)
+        {
+            var found = new List<BuildingPlan>();
+            string[] targets = from?.Manifest?.UpgradesTo;
+            if (targets == null || targets.Length == 0) return found;
+
+            foreach (string code in targets)
+            {
+                if (string.IsNullOrWhiteSpace(code) || !plans.TryGetValue(code, out BuildingPlan to)) continue;
+                if (to.Manifest == null || !to.Listed || found.Contains(to)) continue;
+                if (to.Manifest.Tier <= from.Manifest.Tier) continue;
+                if (!to.BuiltBy(cultureCode)) continue;
+                found.Add(to);
+            }
+            return found;
+        }
+
         public List<BuildingPlan> UpgradeTargets(Village village, BuildingPlan from, System.Func<BuildingPlan, int> countBuilt)
         {
             var found = new List<BuildingPlan>();

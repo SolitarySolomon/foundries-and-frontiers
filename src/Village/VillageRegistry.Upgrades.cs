@@ -47,6 +47,7 @@ namespace FoundriesFrontiers
             {
                 if (s.State != EnumBuildState.Done) continue;
                 if (AlreadyBeingReplaced(village, s)) continue;
+                if (NoRoomRecently(village, s)) continue;
 
                 // The old plan is how its blocks are told from anyone else's. With no plan
                 // there is no telling, and nothing of it may be taken down.
@@ -173,6 +174,7 @@ namespace FoundriesFrontiers
             BlockPos where = FindUpgradeSite(village, old, oldPlan, plan, out int rotation, out string why);
             if (where == null)
             {
+                noRoomForUpgrade[(village.Id, old.Id)] = sapi.World.Calendar.TotalDays;
                 error = "No room to put a " + plan.Name + " where the " + oldPlan.Name + " #" + old.Id + " stands: " + why;
                 return null;
             }
@@ -203,6 +205,64 @@ namespace FoundriesFrontiers
         }
 
         // --- where it goes ------------------------------------------------------------------
+
+        /// <summary>
+        /// The gap kept between an upgrade and the buildings and plots round it: one block, a
+        /// path a person can walk, rather than the full separation a new building keeps. The
+        /// layout it grows into was laid out for the smaller building, two blocks from its
+        /// neighbours, and the full gap there refused every upgrade with a neighbour on
+        /// opposite sides. Never zero, so an upgrade never shares a wall.
+        /// </summary>
+        private const int UpgradeSeparation = 1;
+
+        /// <summary>
+        /// How far round a building its eventual upgrade will reach on each side, when it is
+        /// centred on it as <see cref="FindUpgradeSite"/> centres it: the largest of every
+        /// target the village's culture could ever replace it with, each at the turn it would
+        /// really be placed at. Zero all round for a building with nothing to become.
+        /// </summary>
+        private (int West, int North, int East, int South) GrowthRoom(Village village, BuildingPlan from, int rotation, int w, int d)
+        {
+            BuildingCatalogue catalogue = Buildings;
+            if (village == null || from == null || catalogue == null) return default;
+
+            int bigW = w, bigD = d;
+            foreach (BuildingPlan to in catalogue.EventualUpgradeTargets(village.CultureCode, from))
+            {
+                int turn = BuildableTurn(to, rotation);
+                bigW = Math.Max(bigW, to.SizeXFor(sapi.World, turn));
+                bigD = Math.Max(bigD, to.SizeZFor(sapi.World, turn));
+            }
+
+            // FindUpgradeSite centres the corner at old + floor((old - new) / 2), so the west
+            // and north sides take the larger half of an odd difference.
+            int west = (bigW - w + 1) / 2, north = (bigD - d + 1) / 2;
+            return (west, north, bigW - w - west, bigD - d - north);
+        }
+
+        /// <summary>
+        /// The room a site holds for the building it will become. Only a site that is going
+        /// up or standing: a ruin is not going to be upgraded, and a replaced building's
+        /// replacement holds its own ground.
+        /// </summary>
+        private (int West, int North, int East, int South) GrowthRoom(Village village, VillageBuildSite s, int w, int d)
+        {
+            if (s.State != EnumBuildState.Waiting && s.State != EnumBuildState.Building && s.State != EnumBuildState.Done)
+                return default;
+            return GrowthRoom(village, Buildings?.Get(s.PlanCode), s.Rotation, w, d);
+        }
+
+        /// <summary>
+        /// Buildings whose upgrade found no room, and when. Not saved: it only keeps the
+        /// village from treating a building that cannot grow as one it is about to replace
+        /// (which reorders every choice it makes) for the rest of the day, and a restart
+        /// simply asks again.
+        /// </summary>
+        private readonly Dictionary<(long Village, int Site), double> noRoomForUpgrade = new Dictionary<(long, int), double>();
+
+        private bool NoRoomRecently(Village village, VillageBuildSite old)
+            => noRoomForUpgrade.TryGetValue((village.Id, old.Id), out double when)
+               && sapi.World.Calendar.TotalDays - when is >= 0 and < 1;
 
         /// <summary>
         /// Where the replacement's corner goes: the same floor height and facing as the old
@@ -255,8 +315,11 @@ namespace FoundriesFrontiers
             // Claimed land is the claimant's, for an upgrade as for a new building: the same
             // bare footprint FindBuildSite, PlaceSlice and the claim release check.
             if (!LandClaims.AreaAllows(village, x, z, x + w - 1, z + d - 1)) return "it would reach onto claimed land";
-            if (Overlapping(village, x, z, x + w - 1, z + d - 1) != null) return "it would cover a plot";
-            if (OverlapsASite(village, x, z, w, d, old, self)) return "it would come too close to another building";
+            // The gap round an upgrade is a path, not the full separation, and the room other
+            // buildings hold for their own upgrades does not count against it: this one is
+            // growing now, and they may never.
+            if (Overlapping(village, x, z, x + w - 1, z + d - 1, UpgradeSeparation) != null) return "it would cover a plot";
+            if (OverlapsASite(village, x, z, w, d, old, self, UpgradeSeparation, reserve: false)) return "it would come too close to another building";
             if (CoversAFixture(village, x, z, x + w - 1, z + d - 1)) return "it would cover the cairn or the storehouse";
 
             if (!village.Contains(new BlockPos(x, y, z, 0))
