@@ -83,14 +83,6 @@ namespace FoundriesFrontiers
         }
 
         /// <summary>
-        /// What this block costs. False means nothing could put a price on it at all.
-        ///
-        /// True with a value of zero means the config prices it at nothing on purpose,
-        /// which is what byMaterial's zero entries (water, snow, ice, lava) are for. That
-        /// is counted apart from the blocks nothing could price, because the report tells
-        /// whoever reads it to treat the second number as a problem.
-        /// </summary>
-        /// <summary>
         /// The same answer as <see cref="CostOf"/> for a block placed during play rather
         /// than costed into a schematic, so the load report's counts are not moved by it.
         /// </summary>
@@ -112,6 +104,14 @@ namespace FoundriesFrontiers
             return true;
         }
 
+        /// <summary>
+        /// What this block costs. False means nothing could put a price on it at all.
+        ///
+        /// True with a value of zero means the config prices it at nothing on purpose,
+        /// which is what byMaterial's zero entries (water, snow, ice, lava) are for. That
+        /// is counted apart from the blocks nothing could price, because the report tells
+        /// whoever reads it to treat the second number as a problem.
+        /// </summary>
         public bool CostOf(Block block, out EnumVillageResource pool, out float value)
         {
             pool = default;

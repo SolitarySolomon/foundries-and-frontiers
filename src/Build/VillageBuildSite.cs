@@ -119,6 +119,16 @@ namespace FoundriesFrontiers
         /// </summary>
         [JsonProperty] public bool Terraced;
 
+        /// <summary>
+        /// What was set aside at payment for the fill under the floor, per resource, and
+        /// not yet used. Counted from the hollows actually under the footprint when the site
+        /// was paid for, so a village that could only just afford the house does not pay,
+        /// cut its pad, stall on the fill and give up, over and over. Fill draws on this
+        /// first. What is left is handed back when the site finishes or is given up. Null on
+        /// a site with nothing set aside.
+        /// </summary>
+        [JsonProperty] public float[] FillReserve;
+
         [JsonProperty] public double StartedTotalDays;
 
         /// <summary>
