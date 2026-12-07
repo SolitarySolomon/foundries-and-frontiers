@@ -76,8 +76,27 @@ namespace FoundriesFrontiers
             if (!entity.Alive) return false;
 
             float interval = ThinkIntervalSec * FFConfig.Current.Performance.ThinkIntervalMultiplier;
+            bool culled = ObservedRangeBlocks > 0;
 
-            if (ObservedRangeBlocks > 0 && !IsObserved())
+            // **The clock before the player search, never after.** The engine asks every
+            // task that could take its slot on every tick, about thirty times a second,
+            // and all but one of those asks end at the interval check below. Asking
+            // NearestPlayer first meant a scan of every connected player, and a Vec3d,
+            // per culled task per villager per tick, for an answer that was then thrown
+            // away. The throttle only ever multiplies the interval, so a call that is
+            // too early for the shortest interval it could have is too early for any of
+            // them, and leaving now gives exactly the answer the full check would. The
+            // Math.Min covers a config that sets the throttle below one, where it would
+            // shorten the interval instead; NaN or a negative falls through to the old
+            // path untouched. Not on the first call, which has to back-date the clock
+            // with the full interval.
+            if (culled && !double.IsNegativeInfinity(lastThoughtAt))
+            {
+                double early = entity.World.ElapsedMilliseconds / 1000.0;
+                if (early - lastThoughtAt < interval * Math.Min(1f, UnobservedThrottle)) return false;
+            }
+
+            if (culled && !IsObserved())
             {
                 interval *= UnobservedThrottle;
             }
@@ -112,7 +131,12 @@ namespace FoundriesFrontiers
         {
             IPlayer plr = entity.World.NearestPlayer(entity.Pos.X, entity.Pos.Y, entity.Pos.Z);
             if (plr?.Entity == null) return false;
-            return plr.Entity.Pos.SquareDistanceTo(entity.Pos.XYZ)
+
+            // The same sum EntityPos.SquareDistanceTo(Vec3d) does, written out so it does
+            // not need entity.Pos.XYZ, which allocates a Vec3d every call.
+            EntityPos a = plr.Entity.Pos, b = entity.Pos;
+            double dx = a.X - b.X, dy = a.InternalY - b.InternalY, dz = a.Z - b.Z;
+            return dx * dx + dy * dy + dz * dz
                    <= ObservedRangeBlocks * ObservedRangeBlocks;
         }
 
