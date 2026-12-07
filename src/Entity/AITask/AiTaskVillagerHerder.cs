@@ -46,16 +46,28 @@ namespace FoundriesFrontiers
         private const double CullCheckSec = 30;
 
         /// <summary>
-        /// How far the chosen animal may wander from the spot it was chosen at before the
-        /// herder stops and looks for it again. Horizontal blocks.
+        /// Slack added to the usual reach when the herder lays hands on an animal, in
+        /// blocks. The walk ends within reach of the block the animal stood in, and the
+        /// animal may have moved about this far since. With half a sheep's width on top
+        /// the whole is about four blocks, still inside the 4.5 a player can reach.
         /// </summary>
         private const double CullDriftBlocks = 1.0;
 
         /// <summary>
-        /// How many times one animal may be chosen again after wandering off before it is
-        /// left alone for a while. A sheep that keeps walking away is not worth a shift.
+        /// How many times one animal may be chosen again in one chase after wandering off
+        /// before it is left alone for a while. A sheep that keeps walking away is not
+        /// worth a shift.
         /// </summary>
-        private const int MaxChases = 5;
+        private const int MaxChases = 8;
+
+        /// <summary>
+        /// A choice made longer than this after the last choice of the same animal starts
+        /// a new chase rather than continuing the old one. Re-choosing after a drift or a
+        /// failed walk happens within a few seconds; a gap this long means the chase ended
+        /// some other way (the herd dropped to its cap, the day ended, the herder went
+        /// home with full hands) and must not be held against the animal.
+        /// </summary>
+        private const double ChaseGapSec = 30;
 
         /// <summary>How long an animal the herder could not get to is left alone.</summary>
         private const double LeaveAloneSec = 120;
@@ -78,8 +90,21 @@ namespace FoundriesFrontiers
         /// <summary>What the last cull is worth to the plot: one if anything was carried.</summary>
         private float cullCredit;
 
-        /// <summary>Per animal: how many times chosen, and when first chosen.</summary>
-        private readonly Dictionary<long, (int count, double since)> chases = new Dictionary<long, (int, double)>();
+        /// <summary>
+        /// Where the herder stood when it chose to take what it holds home before a cull.
+        /// A target only so the loop's own full-hands path sends it home.
+        /// </summary>
+        private BlockPos haulPos;
+
+        /// <summary>
+        /// Whether the last look at the herd found it over its cap with every candidate
+        /// being left alone for now. Work that is waiting, not a pasture with nothing to do.
+        /// </summary>
+        private bool cullsPending;
+
+        /// <summary>Per animal in the current chase: times chosen, when first and when last.</summary>
+        private readonly Dictionary<long, (int count, double since, double last)> chases
+            = new Dictionary<long, (int, double, double)>();
 
         /// <summary>Animals given up on, and until when.</summary>
         private readonly Dictionary<long, double> leaveAloneUntil = new Dictionary<long, double>();
@@ -89,8 +114,12 @@ namespace FoundriesFrontiers
 
         protected override bool IsTarget(Block block, BlockPos pos)
         {
-            // The animal stands in air, so this comes before the air test.
-            if (IsCullTarget(pos)) return CullStillOn(out _);
+            // The animal stands in air, so this comes before the air test. Asked every
+            // tick of the work step: an animal that has walked out of reach sends the
+            // herder back to choose again, at wherever it is now, rather than swinging at
+            // empty air.
+            if (IsCullTarget(pos)) return CullStillOn(out Entity animal) && WithinReachOf(animal);
+            if (IsHaulTarget(pos)) return Villager.IsCarrying;
 
             if (block == null || block.Id == 0) return false;
 
@@ -107,6 +136,13 @@ namespace FoundriesFrontiers
         protected override bool Work(BlockPos pos)
         {
             if (IsCullTarget(pos)) return CullChosen();
+
+            if (IsHaulTarget(pos))
+            {
+                // Not work: the loop's own way of being told "take what you hold home".
+                DeferForFullHands = Villager.IsCarrying;
+                return false;
+            }
 
             BlockEntity be = entity.World.BlockAccessor.GetBlockEntity(pos);
 
@@ -132,6 +168,7 @@ namespace FoundriesFrontiers
             cullId = 0;
             cullPos = null;
             cullCredit = 0;
+            haulPos = null;
 
             BlockPos block = base.FindWork(village, plot);
             if (block != null || plot == null) return block;
@@ -247,6 +284,7 @@ namespace FoundriesFrontiers
             if (inv == null) return false;
 
             int taken = 0;
+            bool handsFull = false;
             for (int i = 0; i < inv.Count; i++)
             {
                 ItemSlot slot = inv[i];
@@ -254,7 +292,13 @@ namespace FoundriesFrontiers
                 if (IsFertile(slot.Itemstack)) continue;
 
                 int got = Harvest(slot.Itemstack);
-                if (got <= 0) continue;
+                if (got <= 0)
+                {
+                    // Holding meat from a cull, or a full load of eggs. Either way this
+                    // nest is still worth coming back to.
+                    if (Villager.IsCarrying) handsFull = true;
+                    continue;
+                }
 
                 slot.Itemstack.StackSize -= got;
                 if (slot.Itemstack.StackSize <= 0) slot.Itemstack = null;
@@ -263,6 +307,11 @@ namespace FoundriesFrontiers
             }
 
             if (taken > 0) box.MarkDirty(true);
+
+            // Nothing taken because the hands could not take it: tell the loop to go home
+            // first, rather than have it skip the nest as unworkable for a while.
+            if (taken == 0 && handsFull) DeferForFullHands = true;
+
             return taken > 0;
         }
 
@@ -499,15 +548,24 @@ namespace FoundriesFrontiers
         /// </summary>
         private BlockPos ChooseCull(VillagePlot plot)
         {
-            if (Now < nextCullCheckAt) return null;
+            if (Now < nextCullCheckAt)
+            {
+                // Waiting on an animal that is being left alone is still work waiting.
+                // Without this the base loop counts each idle look as a strike and gives
+                // the pasture up as worked out while its herd is over the cap.
+                if (cullsPending) scanTruncated = true;
+                return null;
+            }
 
             List<Entity> herd = Census(plot);
             int cap = CapOf(plot);
+            List<Entity> order = CullOrder(herd, cap);
+            cullsPending = false;
 
             if (leaveAloneUntil.Count > 64) leaveAloneUntil.Clear();
             if (chases.Count > 64) chases.Clear();
 
-            foreach (Entity animal in CullOrder(herd, cap))
+            foreach (Entity animal in order)
             {
                 long id = animal.EntityId;
 
@@ -517,12 +575,25 @@ namespace FoundriesFrontiers
                     leaveAloneUntil.Remove(id);
                 }
 
-                // Chosen again: it wandered off, or the walk to it failed. Either way a
-                // limit, by count and by time, so one animal cannot eat the shift. The time
-                // limit is the walk's own give-up, so an animal nobody can reach is let go
-                // after the same wait as an unreachable block.
-                (int count, double since) chase = chases.TryGetValue(id, out var c) ? c : (0, Now);
+                // Something to cull, and the hands are not empty. Go home with what is
+                // held first, rather than walk to the animal and then home: the carcass
+                // needs empty hands. A partial load of eggs would otherwise sit in them
+                // for as long as the herd stayed over its cap.
+                if (Villager.IsCarrying)
+                {
+                    haulPos = entity.Pos.AsBlockPos;
+                    return haulPos.Copy();
+                }
+
+                // Chosen again in the same chase: it wandered off, or the walk to it
+                // failed. Limited by count and by time, so one animal cannot eat the shift.
+                // The time limit is the walk's own give-up, so an animal nobody can reach
+                // is let go after the same wait as an unreachable block.
+                (int count, double since, double last) chase = chases.TryGetValue(id, out var c) && Now - c.last <= ChaseGapSec
+                    ? c
+                    : (0, Now, Now);
                 chase.count++;
+                chase.last = Now;
                 if (chase.count > MaxChases || Now - chase.since > FFConfig.Current.Work.GiveUpAfterSec)
                 {
                     chases.Remove(id);
@@ -535,20 +606,24 @@ namespace FoundriesFrontiers
                 chases[id] = chase;
 
                 cullId = id;
-                cullPos = animal.Pos.AsBlockPos;
+                cullPos = SpotOf(animal);
                 return cullPos.Copy();
             }
 
-            // Nothing over the cap, or nothing over it the herder may take or reach.
+            // Nothing over the cap, or nothing over it the herder may take or reach. The
+            // second is work waiting, and says so to the loop.
+            if (order.Count > 0)
+            {
+                cullsPending = true;
+                scanTruncated = true;
+            }
             nextCullCheckAt = Now + CullCheckSec;
             return null;
         }
 
         /// <summary>
         /// Whether the chosen animal is still there to be culled: alive, still the
-        /// village's, still in the pasture, still grown, and still near where it was
-        /// chosen. Asked every tick of the work step, so an animal that walks off sends
-        /// the herder back to look for it rather than swinging at empty air.
+        /// village's, still in the pasture, still grown.
         /// </summary>
         private bool CullStillOn(out Entity animal)
         {
@@ -559,12 +634,25 @@ namespace FoundriesFrontiers
 
             // The ground outside the pasture is the player's, and so is anything standing
             // on it.
-            if (Plot == null || !Plot.Contains(animal.Pos.AsBlockPos)) return false;
-
-            double dx = animal.Pos.X - (cullPos.X + 0.5);
-            double dz = animal.Pos.Z - (cullPos.Z + 0.5);
-            return dx * dx + dz * dz <= CullDriftBlocks * CullDriftBlocks;
+            return Plot != null && Plot.Contains(animal.Pos.AsBlockPos);
         }
+
+        /// <summary>
+        /// The block to walk to for this animal: the one it stands in, unless that holds a
+        /// block entity. A hen sitting in a nest box floors to the box, and a cull that
+        /// falls through has the loop skip its target for a while, which would blacklist
+        /// the nest. The block above serves as well for walking to.
+        /// </summary>
+        private BlockPos SpotOf(Entity animal)
+        {
+            BlockPos pos = animal.Pos.AsBlockPos;
+            if (entity.World.BlockAccessor.GetBlockEntity(pos) != null) pos = pos.UpCopy();
+            return pos;
+        }
+
+        /// <summary>Whether this position is the go-home-first marker.</summary>
+        private bool IsHaulTarget(BlockPos pos)
+            => haulPos != null && pos != null && pos.Equals(haulPos);
 
         /// <summary>
         /// Whether the herder is close enough to lay hands on the animal: the usual reach,
@@ -607,6 +695,9 @@ namespace FoundriesFrontiers
             // loop comes back for the animal afterwards.
             if (Villager.IsCarrying)
             {
+                // Rare now that ChooseCull sends full hands home first, but the hands can
+                // still fill on the way. Not the animal's fault, so not part of its chase.
+                chases.Remove(animal.EntityId);
                 DeferForFullHands = true;
                 return false;
             }
