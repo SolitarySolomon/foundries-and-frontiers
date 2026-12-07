@@ -933,6 +933,11 @@ namespace FoundriesFrontiers
                           + " and " + MaterialRemap.AuthoredRock + "]");
             sb.AppendLine("Tier       " + v.Tier);
             sb.AppendLine("Founded    day " + (int)v.FoundedTotalDays + " (" + (int)age + " days ago)");
+            sb.AppendLine("Founder    " + (string.IsNullOrEmpty(v.FounderUid)
+                ? "(none on record, so every land claim stops this village)"
+                : (v.FounderName ?? v.FounderUid) + ((FFConfig.Current.LandClaims?.FounderClaimsOpen ?? false)
+                    ? ", whose own land claims this village may work in"
+                    : ", though LandClaims.FounderClaimsOpen is off, so their claims stop it too")));
             sb.AppendLine("Centre     " + v.Centre);
             sb.AppendLine("Claim      " + v.ClaimRadius + " blocks, box " + v.ClaimBox);
             sb.AppendLine("Cairn      " + (v.HasMarker
