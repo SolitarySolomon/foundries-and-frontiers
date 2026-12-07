@@ -46,7 +46,7 @@ namespace FoundriesFrontiers
         private Vintagestory.API.Server.ICoreServerAPI Sapi
             => entity.Api as Vintagestory.API.Server.ICoreServerAPI;
 
-        private VillageRegistry Registry => Sapi?.ModLoader.GetModSystem<VillageRegistry>();
+        private VillageRegistry Registry => CachedRegistry;
 
         private Village Home => Registry?.Get(Villager?.VillageId ?? 0);
 
@@ -54,7 +54,7 @@ namespace FoundriesFrontiers
         {
             if (Villager == null || Villager.Trade != EnumTrade.Builder) return false;
             if (Villager.VillageId == 0) return false;
-            if (VillageSchedule.PhaseFor(entity.Api, entity.Pos.AsBlockPos) != EnumDayPhase.Work) return false;
+            if (CurrentPhase() != EnumDayPhase.Work) return false;
 
             if (Now < standDownUntil) return false;
 

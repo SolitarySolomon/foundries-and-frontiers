@@ -72,13 +72,21 @@ namespace FoundriesFrontiers
             // ovens, planters and pots; "peat" matched peatbrick and peatpile; "flower"
             // matched flowerpot; "fern" matched ferntree. Codes read from the 1.22.7
             // blocktypes.
-            return path.StartsWith("soil-") || path.StartsWith("sand-") || path.StartsWith("sandwavy-")
+            //
+            // Kept per block id (see BlockIdCache): the list reads nothing but the code,
+            // and asking it fresh was up to twelve culture-aware StartsWith calls for
+            // every solid block of every scan.
+            if (spoilCodes.TryGet(block, out bool known)) return known;
+            return spoilCodes.Remember(block,
+                   path.StartsWith("soil-") || path.StartsWith("sand-") || path.StartsWith("sandwavy-")
                 || path.StartsWith("gravel-") || path.StartsWith("forestfloor-")
                 || path.StartsWith("peat-") || path == "muddygravel"   // no variants, so no hyphen
                 || path.StartsWith("rawclay-")
                 || path.StartsWith("tallgrass-") || path.StartsWith("flower-")
-                || path.StartsWith("fern-") || path.StartsWith("mushroom-");
+                || path.StartsWith("fern-") || path.StartsWith("mushroom-"));
         }
+
+        private readonly BlockIdCache spoilCodes = new BlockIdCache();
 
         protected override bool Work(BlockPos pos)
         {

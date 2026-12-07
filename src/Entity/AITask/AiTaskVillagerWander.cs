@@ -41,7 +41,7 @@ namespace FoundriesFrontiers
             // Something else is already moving them, or it is not a strolling hour.
             if (Villager.GotoTarget != null) return false;
 
-            EnumDayPhase phase = VillageSchedule.PhaseFor(entity.Api, entity.Pos.AsBlockPos);
+            EnumDayPhase phase = CurrentPhase();
             if (phase == EnumDayPhase.Sleep || phase == EnumDayPhase.Shelter) return false;
 
             // Outside their own claim, getting back is the tether's business, not a
@@ -114,7 +114,7 @@ namespace FoundriesFrontiers
         private Village HomeVillage()
         {
             if (Villager.VillageId == 0) return null;
-            var registry = (entity.Api as ICoreServerAPI)?.ModLoader.GetModSystem<VillageRegistry>();
+            var registry = CachedRegistry;
             return registry?.Get(Villager.VillageId);
         }
 

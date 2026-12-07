@@ -48,6 +48,8 @@ namespace FoundriesFrontiers
         /// </summary>
         private BlockPos plannedFor;
 
+        private PathfindingSystem pathfindingSystem;
+
         private float stuckAccum;
         private Vec3d lastPos;
         private int stuckStrikes;
@@ -74,7 +76,7 @@ namespace FoundriesFrontiers
             plannedFor = target.Copy();
             moveSpeed = Villager.GotoSpeed;
 
-            var system = entity.Api.ModLoader.GetModSystem<PathfindingSystem>();
+            var system = ModSystemCache.Get(entity.Api, ref pathfindingSystem);
             VillagerPathfind pf = system?.Pathfinder;
             if (pf == null) { Fail("no pathfinder"); return; }
 

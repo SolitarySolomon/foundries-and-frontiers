@@ -42,7 +42,7 @@ namespace FoundriesFrontiers
         /// </summary>
         protected override float ObservedRangeBlocks => -1;
 
-        private EnumDayPhase Phase => VillageSchedule.PhaseFor(entity.Api, entity.Pos.AsBlockPos);
+        private EnumDayPhase Phase => CurrentPhase();
 
         /// <summary>
         /// Wait this long before trying for a bed again after failing to reach one.
@@ -116,7 +116,12 @@ namespace FoundriesFrontiers
                 return false;
             }
 
-            double distSq = entity.Pos.XYZ.SquareDistanceTo(bedPos.ToVec3d().Add(0.5, 0, 0.5));
+            // Vec3d.SquareDistanceTo(Vec3d) written out, float cast included, so the two
+            // Vec3ds it built every tick on the way to bed are not needed.
+            double bx = entity.Pos.X - (bedPos.X + 0.5);
+            double by = entity.Pos.InternalY - bedPos.InternalY;
+            double bz = entity.Pos.Z - (bedPos.Z + 0.5);
+            double distSq = (float)(bx * bx + by * by + bz * bz);
             float arrival = FFConfig.Current.Schedule.BedArrivalBlocks;
 
             if (distSq <= arrival * arrival)
@@ -295,7 +300,7 @@ namespace FoundriesFrontiers
 
         private BlockPos FindBed()
         {
-            var registry = (entity.Api as ICoreServerAPI)?.ModLoader.GetModSystem<VillageRegistry>();
+            var registry = CachedRegistry;
             Village village = registry?.Get(Villager.VillageId);
             if (village == null) return null;
 

@@ -274,6 +274,13 @@ namespace FoundriesFrontiers
         /// </summary>
         public VillagePlot ClaimPlot(Village village, FFVillager villager, EnumPlotKind kind)
         {
+            long t0 = DevStats.ClaimPlot.Begin();
+            try { return ClaimPlotUntimed(village, villager, kind); }
+            finally { DevStats.ClaimPlot.End(t0); }
+        }
+
+        private VillagePlot ClaimPlotUntimed(Village village, FFVillager villager, EnumPlotKind kind)
+        {
             if (village == null || villager == null) return null;
 
             // A culture that refuses this ground refuses to work it, not merely to site

@@ -44,7 +44,7 @@ namespace FoundriesFrontiers
 
         private ICoreServerAPI Sapi => entity.Api as ICoreServerAPI;
 
-        private VillageRegistry Registry => Sapi?.ModLoader.GetModSystem<VillageRegistry>();
+        private VillageRegistry Registry => CachedRegistry;
 
         private Village Home => Registry?.Get(Villager?.VillageId ?? 0);
 
@@ -54,7 +54,7 @@ namespace FoundriesFrontiers
             if (Villager.ToolStack != null) return false;
             if (Now < standDownUntil) return false;
 
-            if (VillageSchedule.PhaseFor(entity.Api, entity.Pos.AsBlockPos) != EnumDayPhase.Work) return false;
+            if (CurrentPhase() != EnumDayPhase.Work) return false;
 
             Village village = Home;
             if (village == null) return false;

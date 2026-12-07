@@ -319,6 +319,13 @@ namespace FoundriesFrontiers
 
             /// <summary>Beyond this distance from any player, tasks are throttled.</summary>
             [JsonProperty] public float ObservedRangeBlocks = 48f;
+
+            /// <summary>
+            /// Whether the mod times its own systems for /ff debug perf. Costs two clock
+            /// reads per timed call, which is nothing next to the work being timed, but a
+            /// server that never looks can turn it off.
+            /// </summary>
+            [JsonProperty] public bool MeasureTiming = true;
         }
 
         public class PlotConfig
@@ -678,6 +685,8 @@ namespace FoundriesFrontiers
                 current = new FFConfig();
                 api.Logger.Error("[F&F] Config failed to load ({0}). Using defaults.", e.Message);
             }
+
+            DevStats.TimingOn = current.Performance?.MeasureTiming ?? true;
         }
     }
 }

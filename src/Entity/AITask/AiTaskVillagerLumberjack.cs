@@ -308,7 +308,7 @@ namespace FoundriesFrontiers
             int want = FFConfig.Current.Work.SaplingsPerTree;
             if (want <= 0) return saplings;
 
-            var catalogue = entity.Api.ModLoader.GetModSystem<WorldCatalogue>();
+            var catalogue = CachedCatalogue;
             if (catalogue?.HasSaplings != true) return saplings;
 
             Block sapling = catalogue.SaplingForLog(log, entity.World.Rand);
@@ -399,7 +399,19 @@ namespace FoundriesFrontiers
         /// a cabin out of, and a lumberjack who cannot tell the difference will eventually
         /// dismantle somebody's house and file it as timber.
         /// </summary>
-        private static bool IsLog(Block block)
+        private bool IsLog(Block block)
+        {
+            if (block == null) return false;
+
+            // Per block id: a Contains and two culture-aware StartsWith calls on the code
+            // were run for every solid block of every scan.
+            if (logCodes.TryGet(block, out bool known)) return known;
+            return logCodes.Remember(block, IsLogUncached(block));
+        }
+
+        private readonly BlockIdCache logCodes = new BlockIdCache();
+
+        private static bool IsLogUncached(Block block)
         {
             string path = block?.Code?.Path;
             if (path == null) return false;

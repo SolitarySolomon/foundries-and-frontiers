@@ -188,13 +188,20 @@ namespace FoundriesFrontiers
             ThreatAtSeconds = World.ElapsedMilliseconds / 1000.0;
         }
 
+        // Mod systems looked up once per villager rather than on every call. The debug
+        // label check in OnGameTick used to make one full GetModSystem walk per villager
+        // per tick. See ModSystemCache.
+        private PersonalitySystem personalitySystem;
+        private CultureSystem cultureSystem;
+        private FoundriesFrontiersMod ffMod;
+
         /// <summary>How readily this villager speaks, from their personality.</summary>
         public float TalkFrequency
-            => Api?.ModLoader?.GetModSystem<PersonalitySystem>()?.Get(PersonalityCode)?.TalkFrequency ?? 1f;
+            => ModSystemCache.Get(Api, ref personalitySystem)?.Get(PersonalityCode)?.TalkFrequency ?? 1f;
 
         /// <summary>The dialogue tone this villager's personality speaks in, or empty.</summary>
         public string Tone
-            => Api?.ModLoader?.GetModSystem<PersonalitySystem>()?.Get(PersonalityCode)?.Tone ?? "";
+            => ModSystemCache.Get(Api, ref personalitySystem)?.Get(PersonalityCode)?.Tone ?? "";
 
         /// <summary>
         /// Says whatever suits the moment: the weather, the hour, how they feel.
@@ -517,7 +524,7 @@ namespace FoundriesFrontiers
         }
 
         public Culture GetCulture()
-            => Api?.ModLoader?.GetModSystem<CultureSystem>()?.Get(CultureCode);
+            => ModSystemCache.Get(Api, ref cultureSystem)?.Get(CultureCode);
 
         /// <summary>
         /// Writes the floating tag above the villager's head.
@@ -531,7 +538,7 @@ namespace FoundriesFrontiers
             var tag = GetBehavior<EntityBehaviorNameTag>();
             if (tag == null) return;
 
-            var mod = Api?.ModLoader?.GetModSystem<FoundriesFrontiersMod>();
+            var mod = ModSystemCache.Get(Api, ref ffMod);
             if (mod != null && mod.DebugLabels)
             {
                 tag.SetName((GivenName == "" ? "#" + EntityId : GivenName) + "\n" + DebugState());
@@ -788,7 +795,7 @@ namespace FoundriesFrontiers
         {
             if (World?.Side != EnumAppSide.Server) return;
 
-            var personalities = Api?.ModLoader?.GetModSystem<PersonalitySystem>();
+            var personalities = ModSystemCache.Get(Api, ref personalitySystem);
             if (personalities == null) return;
 
             bool unrolled = WatchedAttributes.GetString(AttrPersonality, null) == null;
@@ -1002,7 +1009,7 @@ namespace FoundriesFrontiers
 
             // Debug labels have to be pushed as state changes, but once a second is
             // plenty and keeps it off the hot path.
-            var mod = Api?.ModLoader?.GetModSystem<FoundriesFrontiersMod>();
+            var mod = ModSystemCache.Get(Api, ref ffMod);
             if (mod != null && mod.DebugLabels)
             {
                 debugLabelAccum += dt;

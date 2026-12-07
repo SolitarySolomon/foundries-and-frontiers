@@ -250,7 +250,7 @@ namespace FoundriesFrontiers
         private Village Home
             => Villager.VillageId == 0
                 ? null
-                : (entity.Api as ICoreServerAPI)?.ModLoader.GetModSystem<VillageRegistry>()?.Get(Villager.VillageId);
+                : CachedRegistry?.Get(Villager.VillageId);
 
         protected override void OnStop(bool cancelled)
         {

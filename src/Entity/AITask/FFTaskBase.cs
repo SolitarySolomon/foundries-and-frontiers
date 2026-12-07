@@ -2,6 +2,7 @@ using System;
 using Vintagestory.API.Common;
 using Vintagestory.API.Common.Entities;
 using Vintagestory.API.Datastructures;
+using Vintagestory.API.MathTools;
 using Vintagestory.API.Server;
 using Vintagestory.GameContent;
 
@@ -41,6 +42,33 @@ namespace FoundriesFrontiers
 
         protected FFVillager Villager => entity as FFVillager;
 
+        private VillageRegistry registryCache;
+
+        /// <summary>
+        /// The village registry, looked up once per task instead of on every access. Null
+        /// on the client, as the lookups it replaces were.
+        /// </summary>
+        protected VillageRegistry CachedRegistry
+            => ModSystemCache.Get(entity.Api as ICoreServerAPI, ref registryCache);
+
+        private SystemTemporalStability stabilityCache;
+        private BlockPos phasePos;
+
+        /// <summary>
+        /// VillageSchedule.PhaseFor(entity.Api, entity.Pos.AsBlockPos), without its two
+        /// costs: the stability system is kept in a field rather than looked up per call,
+        /// and the position is one reused BlockPos filled exactly as AsBlockPos fills a
+        /// new one. The sleep task asks this on every tick all night.
+        /// </summary>
+        protected EnumDayPhase CurrentPhase()
+        {
+            EntityPos p = entity.Pos;
+            phasePos ??= new BlockPos(0, 0, 0, 0);
+            phasePos.Set((int)p.X, (int)p.Y, (int)p.Z);
+            phasePos.dimension = p.Dimension;
+            return VillageSchedule.PhaseFor(entity.Api, phasePos, ref stabilityCache);
+        }
+
         private double lastThoughtAt = double.NegativeInfinity;
         private readonly float stagger;
 
@@ -51,8 +79,19 @@ namespace FoundriesFrontiers
             // and the load stays evenly spread rather than re-clumping.
             stagger = (entity.EntityId % 97) / 97f;
 
+            // One lookup per task per villager, here, so the hot path only ever touches
+            // the timer objects themselves.
+            string name = "ai." + GetType().Name.Replace("AiTaskVillager", "").ToLowerInvariant();
+            thinkTimer = DevStats.Timer(name + ".think");
+            startTimer = DevStats.Timer(name + ".start");
+            tickTimer = DevStats.Timer(name + ".tick");
+
             baseConfig(taskConfig);
         }
+
+        private readonly PerfTimer thinkTimer;
+        private readonly PerfTimer startTimer;
+        private readonly PerfTimer tickTimer;
 
         private void baseConfig(JsonObject cfg)
         {
@@ -65,8 +104,27 @@ namespace FoundriesFrontiers
             if (!entity.Alive) return false;
 
             float interval = ThinkIntervalSec * FFConfig.Current.Performance.ThinkIntervalMultiplier;
+            bool culled = ObservedRangeBlocks > 0;
 
-            if (ObservedRangeBlocks > 0 && !IsObserved())
+            // **The clock before the player search, never after.** The engine asks every
+            // task that could take its slot on every tick, about thirty times a second,
+            // and all but one of those asks end at the interval check below. Asking
+            // NearestPlayer first meant a scan of every connected player, and a Vec3d,
+            // per culled task per villager per tick, for an answer that was then thrown
+            // away. The throttle only ever multiplies the interval, so a call that is
+            // too early for the shortest interval it could have is too early for any of
+            // them, and leaving now gives exactly the answer the full check would. The
+            // Math.Min covers a config that sets the throttle below one, where it would
+            // shorten the interval instead; NaN or a negative falls through to the old
+            // path untouched. Not on the first call, which has to back-date the clock
+            // with the full interval.
+            if (culled && !double.IsNegativeInfinity(lastThoughtAt))
+            {
+                double early = entity.World.ElapsedMilliseconds / 1000.0;
+                if (early - lastThoughtAt < interval * Math.Min(1f, UnobservedThrottle)) return false;
+            }
+
+            if (culled && !IsObserved())
             {
                 interval *= UnobservedThrottle;
             }
@@ -91,7 +149,9 @@ namespace FoundriesFrontiers
             // Not counted here. ShouldExecute is a bid: the engine can still refuse it
             // (an OnShouldExecuteTask veto) and, with the list out of priority order, a
             // task could start and be cancelled the same tick. StartExecute is the start.
-            return ShouldRun();
+            long t0 = thinkTimer.Begin();
+            try { return ShouldRun(); }
+            finally { thinkTimer.End(t0); }
         }
 
         /// <summary>Cheap check for whether any player is close enough for this to matter.</summary>
@@ -99,7 +159,12 @@ namespace FoundriesFrontiers
         {
             IPlayer plr = entity.World.NearestPlayer(entity.Pos.X, entity.Pos.Y, entity.Pos.Z);
             if (plr?.Entity == null) return false;
-            return plr.Entity.Pos.SquareDistanceTo(entity.Pos.XYZ)
+
+            // The same sum EntityPos.SquareDistanceTo(Vec3d) does, written out so it does
+            // not need entity.Pos.XYZ, which allocates a Vec3d every call.
+            EntityPos a = plr.Entity.Pos, b = entity.Pos;
+            double dx = a.X - b.X, dy = a.InternalY - b.InternalY, dz = a.Z - b.Z;
+            return dx * dx + dy * dy + dz * dz
                    <= ObservedRangeBlocks * ObservedRangeBlocks;
         }
 
@@ -107,7 +172,9 @@ namespace FoundriesFrontiers
         {
             DevStats.Bump(DevStats.TasksStarted);
             base.StartExecute();
-            OnStart();
+            long t0 = startTimer.Begin();
+            try { OnStart(); }
+            finally { startTimer.End(t0); }
         }
 
         /// <summary>
@@ -119,7 +186,9 @@ namespace FoundriesFrontiers
 
         public sealed override bool ContinueExecute(float dt)
         {
-            return OnTick(dt);
+            long t0 = tickTimer.Begin();
+            try { return OnTick(dt); }
+            finally { tickTimer.End(t0); }
         }
 
         public sealed override void FinishExecute(bool cancelled)

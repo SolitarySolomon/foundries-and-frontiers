@@ -199,7 +199,16 @@ namespace FoundriesFrontiers
 
         protected ICoreServerAPI Sapi => entity.Api as ICoreServerAPI;
 
-        protected VillageRegistry Registry => Sapi?.ModLoader.GetModSystem<VillageRegistry>();
+        protected VillageRegistry Registry => CachedRegistry;
+
+        private ResourceTable tableCache;
+        private WorldCatalogue catalogueCache;
+
+        /// <summary>The storehouse resource table, looked up once.</summary>
+        protected ResourceTable CachedTable => ModSystemCache.Get(Sapi, ref tableCache);
+
+        /// <summary>The world catalogue, looked up once.</summary>
+        protected WorldCatalogue CachedCatalogue => ModSystemCache.Get(Sapi, ref catalogueCache);
 
         protected Village Home => Registry?.Get(Villager?.VillageId ?? 0);
 
@@ -216,7 +225,7 @@ namespace FoundriesFrontiers
             // Somebody with fuller hands than this is already moving them.
             if (Villager.GotoTarget != null && Step == EnumWorkStep.Choosing) return false;
 
-            if (VillageSchedule.PhaseFor(entity.Api, entity.Pos.AsBlockPos) != EnumDayPhase.Work) return false;
+            if (CurrentPhase() != EnumDayPhase.Work) return false;
 
             Village village = Home;
             if (village == null) return false;
@@ -326,7 +335,10 @@ namespace FoundriesFrontiers
 
             scanTruncated = false;
 
-            BlockPos found = FindWork(village, Plot);
+            long scanStarted = DevStats.WorkScan.Begin();
+            BlockPos found;
+            try { found = FindWork(village, Plot); }
+            finally { DevStats.WorkScan.End(scanStarted); }
             if (found == null)
             {
                 // Nothing to do here today. Not a failure, and not worth walking to the
@@ -647,6 +659,7 @@ namespace FoundriesFrontiers
             double bestDist = double.MaxValue;
             int checkedColumns = 0;
             var probe = new BlockPos(0, 0, 0, 0);
+            var cell = new BlockPos(0, 0, 0, 0);
 
             for (int step = 0; step < totalColumns; step++)
             {
@@ -712,18 +725,27 @@ namespace FoundriesFrontiers
 
                 for (int y = top + VerticalSearch; y >= top - VerticalSearch; y--)
                 {
-                    var pos = new BlockPos(x, y, z, 0);
+                    // One scratch position for the whole scan, copied only when it wins.
+                    // This used to be a new BlockPos for every block looked at, up to
+                    // 13 a column and 400 columns a pass. No IsTarget keeps the position
+                    // it is handed; they read the world at it and return.
+                    var pos = cell.Set(x, y, z);
                     if (IsSkipped(pos)) continue;
 
                     Block block = ba.GetBlock(pos);
                     if (block == null || block.Id == 0) continue;
                     if (!IsTarget(block, pos)) continue;
 
-                    double d = entity.Pos.SquareDistanceTo(pos.ToVec3d().Add(0.5, 0, 0.5));
+                    // EntityPos.SquareDistanceTo(pos.ToVec3d().Add(0.5, 0, 0.5)) written
+                    // out, without the Vec3d. Dimension 0, so the block's InternalY is y.
+                    double ex = entity.Pos.X - (x + 0.5);
+                    double ey = entity.Pos.InternalY - y;
+                    double ez = entity.Pos.Z - (z + 0.5);
+                    double d = ex * ex + ey * ey + ez * ez;
                     if (d >= bestDist) continue;
 
                     bestDist = d;
-                    best = pos;
+                    best = pos.Copy();
                     break;
                 }
             }
@@ -837,7 +859,7 @@ namespace FoundriesFrontiers
         protected bool HoldsTradeTool()
         {
             if (!HoldsToolThatWears()) return false;
-            EnumTool? wants = Sapi?.ModLoader.GetModSystem<WorldCatalogue>()?.ToolFor(Villager.Trade)?.Tool;
+            EnumTool? wants = CachedCatalogue?.ToolFor(Villager.Trade)?.Tool;
             return wants == null || entity.RightHandItemSlot.Itemstack.Collectible.Tool == wants;
         }
 
@@ -953,7 +975,7 @@ namespace FoundriesFrontiers
         {
             if (stack == null || stack.StackSize <= 0) return 0;
 
-            var table = Sapi?.ModLoader.GetModSystem<ResourceTable>();
+            var table = CachedTable;
             if (table != null && table.Classify(stack) == null) return 0;
 
             return Villager.TryCarry(stack);
@@ -971,7 +993,7 @@ namespace FoundriesFrontiers
         {
             if (block == null) return false;
 
-            var table = Sapi?.ModLoader.GetModSystem<ResourceTable>();
+            var table = CachedTable;
             if (table == null) return true;
 
             ItemStack[] drops = block.GetDrops(entity.World, pos, null);
@@ -997,7 +1019,7 @@ namespace FoundriesFrontiers
             ItemStack[] drops = block.GetDrops(entity.World, pos, null);
             if (drops == null || drops.Length == 0) return true;
 
-            var table = Sapi?.ModLoader.GetModSystem<ResourceTable>();
+            var table = CachedTable;
             ItemStack held = Villager.CarriedStack;
 
             bool anythingUseful = false;
@@ -1113,7 +1135,13 @@ namespace FoundriesFrontiers
         {
             if (pos == null) return false;
             double r = reach > 0 ? reach : FFConfig.Current.Work.ReachBlocks;
-            return entity.Pos.SquareDistanceTo(pos.ToVec3d().Add(0.5, 0.5, 0.5)) <= r * r;
+            // EntityPos.SquareDistanceTo(pos.ToVec3d().Add(0.5, 0.5, 0.5)) written out.
+            // The travelling, working and hauling steps ask this every tick, and the
+            // Vec3d it used to build each time was the only allocation on that path.
+            double dx = entity.Pos.X - (pos.X + 0.5);
+            double dy = entity.Pos.InternalY - (pos.InternalY + 0.5);
+            double dz = entity.Pos.Z - (pos.Z + 0.5);
+            return dx * dx + dy * dy + dz * dz <= r * r;
         }
 
         /// <summary>

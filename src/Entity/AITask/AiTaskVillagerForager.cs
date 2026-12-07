@@ -42,6 +42,9 @@ namespace FoundriesFrontiers
         public AiTaskVillagerForager(EntityAgent entity, JsonObject taskConfig, JsonObject aiConfig)
             : base(entity, taskConfig, aiConfig) { }
 
+        private readonly BlockIdCache looseCodes = new BlockIdCache();
+        private readonly BlockIdCache gatherCodes = new BlockIdCache();
+
         /// <summary>
         /// Foragers, and stone workers who have nothing to cut with.
         ///
@@ -75,10 +78,17 @@ namespace FoundriesFrontiers
             //
             // Only what is loose. A forager must never take a bite out of the bedrock:
             // that is the quarrier's job, on ground the village has actually claimed.
-            bool loose = path.StartsWith("loosestones")
-                      || path.StartsWith("looseboulders")
-                      || path.StartsWith("looserubble")
-                      || path.StartsWith("looseores");
+            //
+            // Kept per block id (see BlockIdCache): the test reads nothing but the code,
+            // and this runs for every block of every scan, as four culture-aware
+            // StartsWith calls when it was worked out each time.
+            bool loose = looseCodes.TryGet(block, out bool knownLoose)
+                ? knownLoose
+                : looseCodes.Remember(block,
+                       path.StartsWith("loosestones")
+                    || path.StartsWith("looseboulders")
+                    || path.StartsWith("looserubble")
+                    || path.StartsWith("looseores"));
 
             // A stone worker standing in only gathers stone and ore. Berries and reeds
             // are the forager's, and a quarrier picking mushrooms is not the bootstrap.
@@ -102,13 +112,18 @@ namespace FoundriesFrontiers
             // No tall grass. It used to be listed, but its drop is gated on a knife and
             // GetDrops with no player returns nothing for it, so WorthTaking always said
             // no and the branch never fired.
+            //
+            // Per block id too: the type and the code are all it reads.
             bool candidate = loose
-                          || path.StartsWith("mushroom-")
-                          || path.StartsWith("smallberrybush")
-                          || ((block is BlockPlant || block is BlockSeaweed)
-                              && (path.Contains("flax") || path.Contains("reed")
-                                  || path.Contains("cattail") || path.Contains("papyrus")
-                                  || path.Contains("tule") || path.Contains("sedge")));
+                          || (gatherCodes.TryGet(block, out bool knownGather)
+                              ? knownGather
+                              : gatherCodes.Remember(block,
+                                   path.StartsWith("mushroom-")
+                                || path.StartsWith("smallberrybush")
+                                || ((block is BlockPlant || block is BlockSeaweed)
+                                    && (path.Contains("flax") || path.Contains("reed")
+                                        || path.Contains("cattail") || path.Contains("papyrus")
+                                        || path.Contains("tule") || path.Contains("sedge")))));
 
             // Everything still has to pass the storehouse. Loose ore is on the list above
             // because it lies about in the same places as loose stone, and whether a

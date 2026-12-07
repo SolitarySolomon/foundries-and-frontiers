@@ -290,8 +290,7 @@ namespace FoundriesFrontiers
         }
 
         private Village Home
-            => (entity.Api as ICoreServerAPI)?.ModLoader
-               .GetModSystem<VillageRegistry>()?.Get(Villager.VillageId);
+            => CachedRegistry?.Get(Villager.VillageId);
 
         /// <summary>
         /// Inside the claim, plus a little slack so rounding a corner or stepping over a

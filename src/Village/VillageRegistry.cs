@@ -1014,6 +1014,13 @@ namespace FoundriesFrontiers
 
         private void OnDayCheck(float dt)
         {
+            long t0 = DevStats.DayCheck.Begin();
+            try { OnDayCheckUntimed(); }
+            finally { DevStats.DayCheck.End(t0); }
+        }
+
+        private void OnDayCheckUntimed()
+        {
             int today = (int)sapi.World.Calendar.TotalDays;
 
             // Dead villages first. Every five seconds rather than once a day, because a
@@ -1105,6 +1112,13 @@ namespace FoundriesFrontiers
         /// day: a forced day takes no time, so nobody had a chance to be seen in it.
         /// </param>
         private void SimulateDay(Village v, bool observed, bool reconcileRoster)
+        {
+            long t0 = DevStats.DaySimulate.Begin();
+            try { SimulateDayUntimed(v, observed, reconcileRoster); }
+            finally { DevStats.DaySimulate.End(t0); }
+        }
+
+        private void SimulateDayUntimed(Village v, bool observed, bool reconcileRoster)
         {
             v.Ledger.RollDay(observed);
 
@@ -2184,6 +2198,7 @@ namespace FoundriesFrontiers
 
         private void OnGameWorldSave()
         {
+            long t0 = DevStats.Save.Begin();
             try
             {
                 var data = new SaveData { Version = SaveFormatVersion, NextId = nextId };
@@ -2191,11 +2206,19 @@ namespace FoundriesFrontiers
                 data.Remains.AddRange(remainsPending);
 
                 string json = JsonConvert.SerializeObject(data, Formatting.None);
-                sapi.WorldManager.SaveGame.StoreData(SaveKey, Encoding.UTF8.GetBytes(json));
+                byte[] bytes = Encoding.UTF8.GetBytes(json);
+                sapi.WorldManager.SaveGame.StoreData(SaveKey, bytes);
+
+                // Summed over saves; divided by save.registry's calls it is the size of one.
+                DevStats.Bump("save.registry_bytes", bytes.Length);
             }
             catch (Exception e)
             {
                 sapi.Logger.Error("[F&F] Villages failed to save: {0}", e);
+            }
+            finally
+            {
+                DevStats.Save.End(t0);
             }
         }
     }
