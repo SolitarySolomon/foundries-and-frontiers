@@ -68,6 +68,12 @@ namespace FoundriesFrontiers
             string path = block.Code?.Path;
             if (path == null) return false;
 
+            // The forager works anywhere, not just on the village's plots, so it must never
+            // take anything holding state: a modded mushroom pot or a decorative reed bed is
+            // somebody's. Berry bushes carry a block entity for their growth and are picked,
+            // not broken, so they are the one exception.
+            if (block.EntityClass != null && block is not BlockBerryBush) return false;
+
             // Stone lying loose on the ground. This is where a village's first stone
             // comes from, and until the quarry and the mine exist it is where nearly all
             // of it comes from. Boulders and rubble give five to seven each, which is
@@ -177,7 +183,7 @@ namespace FoundriesFrontiers
             Block empty = EmptyBushFor(bush);
             if (empty == null) return false;
 
-            ItemStack[] drops = bush.GetDrops(entity.World, pos, null);
+            ItemStack[] drops = SafeDrops.Of(bush, entity.World, pos);
             int taken = 0;
             var spill = new System.Collections.Generic.List<ItemStack>();
 
