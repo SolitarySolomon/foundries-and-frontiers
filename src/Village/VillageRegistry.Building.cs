@@ -499,6 +499,32 @@ namespace FoundriesFrontiers
         /// The site cannot place its next block, for a reason that will not go away by
         /// itself. It says why, and after a couple of in-game days of that it is given up.
         /// </summary>
+        private static readonly System.Reflection.MethodInfo DoorUpdateHitBoxes =
+            typeof(BEBehaviorDoor).GetMethod("UpdateHitBoxes",
+                System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
+
+        /// <summary>
+        /// Rebuilds a placed door's collision boxes from the rotation its tree just gave
+        /// it. Decompiled: BEBehaviorDoor builds them in Initialize, which SetBlock runs
+        /// while RotateYRad is still 0, and FromTreeAttributes only rebuilds them on the
+        /// client. So on the server, where villagers collide, a door turned east or west
+        /// kept boxes for a door facing the other way until its chunk reloaded, and its
+        /// open panel sat across the doorway. UpdateHitBoxes is protected, hence the
+        /// reflection; a missing method only means the old behaviour.
+        /// </summary>
+        private void RefreshDoorBoxes(BlockEntity be)
+        {
+            if (DoorUpdateHitBoxes == null) return;
+            BEBehaviorDoor door = be?.GetBehavior<BEBehaviorDoor>();
+            if (door == null) return;
+            try { DoorUpdateHitBoxes.Invoke(door, null); }
+            catch (Exception e)
+            {
+                sapi.Logger.Warning("[F&F] Could not refresh the door at {0}; it may block villagers until its chunk reloads: {1}",
+                    be.Pos, e.Message);
+            }
+        }
+
         private const string UnreachableHoldup = "the builder cannot reach the site";
 
         /// <summary>
@@ -789,6 +815,8 @@ namespace FoundriesFrontiers
                 expected++;
                 BlockEntity be = ba.GetBlockEntity(pos);
                 if (be == null) { missing++; continue; }
+
+                RefreshDoorBoxes(be);
 
                 // A pile of items is nothing but the items, so there is no emptying it:
                 // the pile goes. Otherwise a blueprint with a firewood stack or an ingot
