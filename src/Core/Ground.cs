@@ -210,6 +210,9 @@ namespace FoundriesFrontiers
         /// goal square is traversable by definition, which means a bad answer here does
         /// not fail loudly: it produces a villager standing in a wall.
         /// </summary>
+        private static bool HoldsLiquid(IBlockAccessor ba, int x, int y, int z)
+            => ba.GetBlock(new BlockPos(x, y, z, 0), BlockLayersAccess.Fluid)?.IsLiquid() == true;
+
         public static int StandableIn(IBlockAccessor ba, int x, int z, int slack = 24)
         {
             if (ba == null) return -1;
@@ -232,6 +235,13 @@ namespace FoundriesFrontiers
                 // are a head in a ceiling rather than feet in a floor.
                 probe.Set(x, y + 1, z);
                 if (IsStandable(ba.GetBlock(probe))) continue;
+
+                // **Not under water.** Water is not standable, so it passed as headroom,
+                // and in a lake the ground search stops at the lakebed: the answer was a
+                // spot on the bottom of the pond, and wander, flee and return-home walked
+                // villagers (who breathe) into it. Either block holding liquid in its fluid
+                // layer means there is no dry place to stand in this column.
+                if (HoldsLiquid(ba, x, y, z) || HoldsLiquid(ba, x, y + 1, z)) return -1;
 
                 return y;
             }
