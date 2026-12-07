@@ -1122,6 +1122,17 @@ namespace FoundriesFrontiers
         private const int StorehouseAccess = 1;
 
         /// <summary>
+        /// The gap actually held round the crate, and round the spots it may go to while
+        /// it is missing: the step a hauler stands on, or the gap buildings keep from each
+        /// other if that is wider. It has to be the same gap the crate's own placement
+        /// asks for (<c>StorehouseSpotTaken</c>, which goes through the building sites'
+        /// separation), or a house sited one block clear of an arm makes every spot on
+        /// that arm refuse the crate.
+        /// </summary>
+        private static int StorehouseClearance
+            => Math.Max(StorehouseAccess, Math.Max(0, FFConfig.Current.Build.SeparationBlocks));
+
+        /// <summary>
         /// How far out from the centre PlaceStorehouse looks, along each of the four
         /// directions. Kept equal to the loop there.
         /// </summary>
@@ -1138,8 +1149,8 @@ namespace FoundriesFrontiers
             // the haulers nowhere to stand.
             if (village.HasStorehouse
                 && Overlaps(minX, minZ, maxX, maxZ,
-                            village.StorehouseX - StorehouseAccess, village.StorehouseZ - StorehouseAccess,
-                            village.StorehouseX + StorehouseAccess, village.StorehouseZ + StorehouseAccess)) return true;
+                            village.StorehouseX - StorehouseClearance, village.StorehouseZ - StorehouseClearance,
+                            village.StorehouseX + StorehouseClearance, village.StorehouseZ + StorehouseClearance)) return true;
 
             // **And where they go back.** With a fixture missing, nothing was reserved,
             // siting prefers ground near the centre, and the first house landed on the
@@ -1163,7 +1174,7 @@ namespace FoundriesFrontiers
             if (!village.HasStorehouse)
             {
                 int cx = village.CentreX, cz = village.CentreZ;
-                int reach = StorehouseReach, side = StorehouseAccess;
+                int reach = StorehouseReach, side = StorehouseClearance;
                 if (Overlaps(minX, minZ, maxX, maxZ, cx - reach, cz - side, cx + reach, cz + side)) return true;
                 if (Overlaps(minX, minZ, maxX, maxZ, cx - side, cz - reach, cx + side, cz + reach)) return true;
             }

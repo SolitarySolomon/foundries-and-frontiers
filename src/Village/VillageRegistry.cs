@@ -2164,6 +2164,8 @@ namespace FoundriesFrontiers
                 village.HasStorehouse = false;
             }
 
+            int taken = 0, tried = 0;
+
             // Try a ring of spots around the centre rather than one fixed offset, so a
             // village founded against a wall still gets its stores somewhere sensible.
             foreach (BlockFacing facing in BlockFacing.HORIZONTALS)
@@ -2181,7 +2183,8 @@ namespace FoundriesFrontiers
                     // it among the crops. Asked here, at the one place a crate is placed,
                     // because a reservation at siting cannot cover a building that
                     // predates it or one placed by hand.
-                    if (StorehouseSpotTaken(village, pos.X, pos.Z)) continue;
+                    tried++;
+                    if (StorehouseSpotTaken(village, pos.X, pos.Z)) { taken++; continue; }
 
                     for (int i = 0; i < 8 && !IsFree(ba, pos); i++) pos.Y++;
                     if (!IsFree(ba, pos)) continue;
@@ -2215,22 +2218,31 @@ namespace FoundriesFrontiers
             }
 
             sapi.Logger.Notification("[F&F] No room for {0}'s storehouse near {1}.", village.Name, village.Centre);
-            refusal = "there is no open, dry ground for it two to four blocks out from the centre";
+            refusal = taken == tried
+                ? "every spot two to four blocks out from the centre is inside a building or a field, or right against one"
+                : taken > 0
+                    ? "the spots two to four blocks out from the centre are either built or farmed, or not open, dry ground"
+                    : "there is no open, dry ground for it two to four blocks out from the centre";
             return null;
         }
 
         /// <summary>
-        /// Whether a crate spot, with the step around it a hauler stands on, falls in any
-        /// village's building site (built or waiting) or live plot.
+        /// Whether a crate spot falls in, or too close to, any village's building site
+        /// (built or waiting) or live plot.
+        ///
+        /// The spot alone is asked about. Building sites keep their own separation, the
+        /// same gap <c>CoversAFixture</c> holds round the crate, and plots are kept a step
+        /// off for a hauler. Asking about the step around the spot as well, as this did,
+        /// added the building separation on top of it and refused spots that siting had
+        /// left clear for the crate.
         /// </summary>
         private bool StorehouseSpotTaken(Village village, int x, int z)
         {
-            int a = StorehouseAccess;
-            if (OverlapsASite(village, x - a, z - a, a * 2 + 1, a * 2 + 1)) return true;
+            if (OverlapsASite(village, x, z, 1, 1)) return true;
 
             foreach (Village v in byId.Values)
             {
-                if (OverlappingIn(v, x, z, x, z, a) != null) return true;
+                if (OverlappingIn(v, x, z, x, z, StorehouseAccess) != null) return true;
             }
             return false;
         }
