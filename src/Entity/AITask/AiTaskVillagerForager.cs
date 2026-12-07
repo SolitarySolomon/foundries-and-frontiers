@@ -81,7 +81,11 @@ namespace FoundriesFrontiers
             bool loose = path.StartsWith("loosestones")
                       || path.StartsWith("looseboulders")
                       || path.StartsWith("looserubble")
-                      || path.StartsWith("looseores");
+                      || path.StartsWith("looseores")
+                      // Sticks are wood (0.25 each), and every tool costs 2 wood for its handle.
+                      // Without them a bare-handed lumberjack in a village with no wood could
+                      // never pay for the axe that would bring wood in.
+                      || path.StartsWith("loosestick");
 
             // Never out of a building. The village's own campfire is a ring of loose
             // boulders, and taking them was a broken building and stone for nothing.
