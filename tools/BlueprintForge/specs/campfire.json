@@ -7,13 +7,14 @@
   "manifest": { "name": "Campfire", "need": "Amenity", "cultures": [], "tier": 0, "quality": 1, "maxPerVillage": 1 },
   "palette": {
     "o": "looseboulders-granite-free",
+    "s": { "block": "loosestones-granite-free", "decor": true },
     "F": "firepit-extinct"
   },
   "layers": [
-    [ ".o.o.",
+    [ ".s.s.",
       "o...o",
       "..F..",
       "o...o",
-      ".o.o." ]
+      ".s.s." ]
   ]
 }

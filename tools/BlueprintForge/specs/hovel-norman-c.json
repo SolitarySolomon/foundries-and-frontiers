@@ -1,20 +1,20 @@
 // Bench 11b, tier 1. Build 7 x 7 x 6, inside 5 x 4. Housing, 1 bed.
-// Stone footed: two courses of granite cobble under daub, a clay tile roof, the door off
+// Stone footed: one course of granite cobble under cob, a thatch roof, the door off
 // centre with a plank hood over it. The hood takes the north row, so the house is six
-// deep. Red clay roofing has no species, so the remap leaves it alone. North at the top.
+// deep. Thatch has no species, so the remap leaves it alone. North at the top.
 {
   "code": "hovel-norman-c",
   "manifest": { "name": "Stone Footed House", "need": "Housing", "cultures": ["norman"], "tier": 1, "quality": 2, "maxPerVillage": 0 },
   "palette": {
     "#": "cobblestone-granite",
     "T": "log-placed-oak-ud",
-    "d": "daub-brownlight-normal",
+    "d": "cob-none",
     "h": "plankslab-oak-up-free",
     "D": { "door": "door-solid-oak", "facing": "north" },
     "H": "bed-wood-head-south",
     "f": "bed-wood-feet-south",
-    "S": "slantedroofing-redclay-south-free",
-    "N": "slantedroofing-redclay-north-free"
+    "S": "slantedroofing-thatch-south-free",
+    "N": "slantedroofing-thatch-north-free"
   },
   "layers": [
     [ ".......",
@@ -25,12 +25,12 @@
       "#.....#",
       "#######" ],
     [ ".......",
-      "##D####",
-      "#.....#",
-      "#.....#",
-      "#.....#",
-      "#.....#",
-      "#######" ],
+      "ddDdddd",
+      "d.....d",
+      "d.....d",
+      "d.....d",
+      "d.....d",
+      "ddddddd" ],
     [ ".hhh...",
       "Tddd.dT",
       "d.....d",

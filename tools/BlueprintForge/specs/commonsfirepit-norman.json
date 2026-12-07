@@ -1,12 +1,12 @@
 // Bench 11b, tier 1. Build 7 x 7 x 5. Amenity, a firepit.
-// Half walled: drystone to waist height round three sides and the corners of the fourth,
+// Half walled: cob to waist height round three sides and the corners of the fourth,
 // a thatch canopy on four corner posts, the fire against the north wall under a gap in
 // the ridge. Way in at the middle of the south side. North at the top.
 {
   "code": "commonsfirepit-norman",
   "manifest": { "name": "Fire Yard", "need": "Amenity", "cultures": ["norman"], "tier": 1, "quality": 1, "maxPerVillage": 1 },
   "palette": {
-    "#": "drystone-granite",
+    "#": "cob-none",
     "L": "log-placed-oak-ud",
     "F": "firepit-extinct",
     "E": "slantedroofing-thatch-east-free",

@@ -5,9 +5,9 @@
   "code": "shelter-norman",
   "manifest": { "name": "Cob Stubs", "need": "Housing", "cultures": ["norman"], "tier": 0, "quality": 1, "maxPerVillage": 0 },
   "palette": {
-    "c": "cob-normal",
-    "L": "log-placed-oak-ud",
-    "Z": "log-placed-oak-ns",
+    "c": "cob-none",
+    "L": "woodenfence-oak-empty-free",
+    "Z": "planks-oak-ns",
     "H": "bed-hay-head-south",
     "f": "bed-hay-feet-south"
   },

@@ -6,7 +6,7 @@
   "code": "camplarder",
   "manifest": { "name": "Camp Larder", "need": "Storage", "cultures": [], "tier": 0, "quality": 1, "maxPerVillage": 1 },
   "palette": {
-    "c": "cob-normal",
+    "c": "cob-none",
     "C": "crate"
   },
   "layers": [

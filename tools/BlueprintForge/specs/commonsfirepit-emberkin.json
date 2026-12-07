@@ -1,5 +1,5 @@
 // Bench 11b, tier 1. Build 9 x 9 x 4. Amenity, a firepit. Cooking, not warmth.
-// A mud brick courtyard, walls two high with a gap in the south wall, the north wall four
+// A rammed earth courtyard, walls two high with a gap in the south wall, the north wall four
 // high to carry a reed (thatch) lean-to over the north two rows on two posts.
 // The fire is NOT sunken: the site origin is the lowest ground plus one, so nothing in a
 // schematic can sit below the grass. "slantedroofing-thatch-north" climbs toward the
@@ -8,7 +8,7 @@
   "code": "commonsfirepit-emberkin",
   "manifest": { "name": "Cook Yard", "need": "Amenity", "cultures": ["emberkin"], "tier": 1, "quality": 1, "maxPerVillage": 1 },
   "palette": {
-    "m": "mudbrick-light",
+    "m": "rammed-light-plain",
     "L": "log-placed-oak-ud",
     "F": "firepit-extinct",
     "n": "slantedroofing-thatch-north-free"

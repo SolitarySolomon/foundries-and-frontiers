@@ -1,7 +1,7 @@
 // Bench 11b, tier 1. Build 13 x 13 x 8, inside about 9 x 9. Housing, 1 bed and a firepit.
-// The biggest round house, raised a block on log stilts: a plank floor, wattle walls
-// with the corners cut off to make an octagon, a hipped thatch roof in four courses with
-// a hay cap and a smoke hole over the fire. Up two plank stairs to a landing at the south
+// The biggest round house, raised a block on log stilts: a plank floor, cob walls
+// with the corners cut off to make an octagon, a hipped sod roof in four courses with
+// a cob cap and a smoke hole over the fire. Up two plank stairs to a landing at the south
 // door. The Bench "carved posts" are plain logs.
 // Hip roof corners: a "cornerouter" piece is tall in the quadrant opposite the corner it
 // caps, so the NW corner is "-east", NE "-south", SW "-north", SE "-west". North at the top.
@@ -11,21 +11,21 @@
   "palette": {
     "L": "log-placed-oak-ud",
     "P": "planks-oak-we",
-    "w": "daub-green-wattle",
+    "w": "cob-none",
     "u": "plankstairs-oak-up-east-free",
     "F": "firepit-extinct",
     "D": { "door": "door-solid-oak", "facing": "south" },
     "H": "bed-wood-head-south",
     "f": "bed-wood-feet-south",
-    "h": "hay-normal-ud",
-    "S": "slantedroofing-thatch-south-free",
-    "N": "slantedroofing-thatch-north-free",
-    "E": "slantedroofing-thatch-east-free",
-    "W": "slantedroofing-thatch-west-free",
-    "a": "slantedroofingcornerouter-thatch-east-free",
-    "b": "slantedroofingcornerouter-thatch-south-free",
-    "c": "slantedroofingcornerouter-thatch-north-free",
-    "d": "slantedroofingcornerouter-thatch-west-free"
+    "h": "cob-none",
+    "S": "slantedroofing-sod-south-free",
+    "N": "slantedroofing-sod-north-free",
+    "E": "slantedroofing-sod-east-free",
+    "W": "slantedroofing-sod-west-free",
+    "a": "slantedroofingcornerouter-sod-east-free",
+    "b": "slantedroofingcornerouter-sod-south-free",
+    "c": "slantedroofingcornerouter-sod-north-free",
+    "d": "slantedroofingcornerouter-sod-west-free"
   },
   "layers": [
     [ ".............",

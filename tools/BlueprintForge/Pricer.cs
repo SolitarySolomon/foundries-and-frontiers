@@ -760,6 +760,14 @@ namespace BlueprintForge
                         if (game.Exists(s)) yield return s;
                     }
                 }
+                // NWOrientable (roof ridges) turns between ns and we.
+                if (parts[i] == "ns" || parts[i] == "we")
+                {
+                    string[] c = (string[])parts.Clone();
+                    c[i] = parts[i] == "ns" ? "we" : "ns";
+                    string s = string.Join("-", c);
+                    if (game.Exists(s)) yield return s;
+                }
                 if (parts[i] == "up" || parts[i] == "down")
                 {
                     string[] c = (string[])parts.Clone();

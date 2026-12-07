@@ -1,5 +1,5 @@
 // Bench 11b, tier 1. Build 11 x 9 x 6, inside 9 x 7. Housing, 1 bed and a firepit.
-// Two bays of timber frame and daub under thatch, the door in the middle of the north
+// Two bays of timber frame and cob under thatch, the door in the middle of the north
 // wall with a shutter opening each side of it, a fire in the middle under a gap in the
 // ridge. The Bench cross wing is left out: one range with a single ridge. "thatch-south"
 // climbs toward the south, so it is the NORTH slope. North at the top.
@@ -8,7 +8,7 @@
   "manifest": { "name": "Hall House", "need": "Housing", "cultures": ["norman"], "tier": 1, "quality": 2, "maxPerVillage": 1 },
   "palette": {
     "T": "log-placed-oak-ud",
-    "d": "daub-brownlight-normal",
+    "d": "cob-none",
     "F": "firepit-extinct",
     "D": { "door": "door-solid-oak", "facing": "north" },
     "H": "bed-wood-head-south",
