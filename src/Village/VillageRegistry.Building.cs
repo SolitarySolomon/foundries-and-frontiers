@@ -176,6 +176,17 @@ namespace FoundriesFrontiers
             double now = sapi.World.Calendar.TotalDays;
             double limit = FFConfig.Current.Build.WaitingGiveUpDays;
 
+            // A village that can afford nothing gives a site up every waiting period, and the
+            // records were never let go: dozens a year, each one walked by every gathering
+            // job's InsideABuilding test. Once a waited-out site with nothing built is past
+            // the window the next choice looks back over, it is only an idea that was
+            // dropped, and it goes. Nothing else is pruned: a ruin reserves its ground, and an
+            // unreachable site keeps the next house off the same spot.
+            village.BuildSites.RemoveAll(s =>
+                s.State == EnumBuildState.Abandoned && s.GaveUpWaiting
+                && s.Placed <= 0 && s.PlacedBeforeRestart <= 0
+                && s.AbandonedTotalDays >= 0 && now - s.AbandonedTotalDays > 2 * limit);
+
             foreach (VillageBuildSite s in village.BuildSites)
             {
                 if (s.State != EnumBuildState.Waiting || s.Paid) continue;
@@ -194,19 +205,26 @@ namespace FoundriesFrontiers
                 // Priced the way TryPayFor prices it, fill under the floor included, or a
                 // village that can cover the house but not the fill was never given up.
                 // Ground that is not loaded counts no fill; the builder measures it again.
+                // A fill nothing can price (null) is never affordable.
                 float[] total = null;
+                float[] fill = null;
                 if (plan != null)
                 {
-                    float[] fill = FillCost(village, s, plan, out _);
+                    fill = FillCost(village, s, plan, out _);
                     total = (float[])plan.LedgerCost.Clone();
-                    for (int i = 0; i < total.Length && i < fill.Length; i++) total[i] += fill[i];
-                    if (CanAffordAll(village, total)) continue;
+                    if (fill != null)
+                    {
+                        for (int i = 0; i < total.Length && i < fill.Length; i++) total[i] += fill[i];
+                        if (CanAffordAll(village, total)) continue;
+                    }
                 }
 
                 string why = plan == null
                     ? "its plan no longer exists"
-                    : "the village could not afford it for " + limit.ToString("0.#") + " days (short "
-                      + ShortfallOf(village, total) + ")";
+                    : fill == null
+                        ? "nothing could put a price on the fill its floor needs, for " + limit.ToString("0.#") + " days"
+                        : "the village could not afford it for " + limit.ToString("0.#") + " days (short "
+                          + ShortfallOf(village, total) + ")";
 
                 Abandon(village, s, why);
                 // Only once the abandon really happened: Abandon refuses a site that is not
@@ -342,10 +360,27 @@ namespace FoundriesFrontiers
             // only just afford the house paid, cut its pad, stalled on the fill, gave the
             // site up refunded, and chose the same house again the next day, leaving a new
             // cut pad in its claim every few days and never a house.
+            //
+            // The village's rock is settled first, because the fill is its own cobblestone
+            // and is priced as that. Priced as the authored granite instead, a village whose
+            // rock costs more came up short on the last fill block. The builder is standing
+            // here, so the ground is loaded.
+            EnsureMaterials(village);
+
             float[] fill = FillCost(village, site, plan, out bool unseen);
             if (unseen)
             {
                 site.Holdup = "part of the site is not loaded, so the ground under it cannot be measured yet";
+                return false;
+            }
+
+            // Hollows to fill and nothing to fill them with at a price. Paying anyway cut the
+            // pad, stalled on the first fill and gave the site up, refunded, to choose the same
+            // house again: the loop the reserve exists to close. Wait instead, and let the
+            // waiting time-out choose something else.
+            if (fill == null)
+            {
+                site.Holdup = "nothing could put a price on the fill its floor needs";
                 return false;
             }
 
@@ -429,9 +464,9 @@ namespace FoundriesFrontiers
             if (site.Terraced || site.Placed > 0 || site.PlacedBeforeRestart > 0) return cost;
 
             var layout = plan.LayoutFor(sapi.World, site.Rotation);
-            int floor = FloorOf(layout);
             int w = Math.Max(1, plan.SizeXFor(sapi.World, site.Rotation));
             int d = Math.Max(1, plan.SizeZFor(sapi.World, site.Rotation));
+            int[,] floors = ColumnFloors(layout, w, d);
             int maxFill = Math.Max(1, FFConfig.Current.Build.FlatnessTolerance + 1);
             BlockPos origin = site.Origin;
 
@@ -440,7 +475,7 @@ namespace FoundriesFrontiers
             {
                 for (int dz = 0; dz < d; dz++)
                 {
-                    hollows += HollowDepth(origin.X + dx, origin.Y + floor, origin.Z + dz, maxFill, ref unseen);
+                    hollows += HollowDepth(origin.X + dx, origin.Y + floors[dx, dz], origin.Z + dz, maxFill, ref unseen);
                 }
             }
             if (hollows == 0) return cost;
@@ -448,9 +483,9 @@ namespace FoundriesFrontiers
             Block fill = FillBlock(village);
             if (fill == null || Buildings == null || !Buildings.PriceOf(fill, out EnumVillageResource pool, out float value))
             {
-                // Nothing to price it with: levelling will say so in the holdup when it gets
-                // there, which is more useful than refusing to pay for the house.
-                return cost;
+                // Hollows, and nothing to fill them with at a price. Null, so the caller can
+                // refuse to pay rather than pay for a site that will stall on its first fill.
+                return null;
             }
             cost[(int)pool] = hollows * value;
             return cost;
@@ -465,6 +500,35 @@ namespace FoundriesFrontiers
                 if (b != null && b.Id != 0 && o.Y < floor) floor = o.Y;
             }
             return floor == int.MaxValue ? 0 : floor;
+        }
+
+        /// <summary>
+        /// The floor of each column of the footprint: the lowest block the plan puts in that
+        /// column, or, in a column where it puts none, the building's base course
+        /// (the origin, or the lowest course if the plan starts higher).
+        ///
+        /// Per column rather than one floor for the whole box. With one floor, a plan with a
+        /// single block lower than the rest (a well shaft, a cellar, a sunk post, a stray
+        /// block in a hand export) had the whole footprint dug out to that depth and every
+        /// floor position the plan leaves open turned into a pit.
+        /// </summary>
+        private static int[,] ColumnFloors(List<(BlockPos Offset, Block Block)> layout, int w, int d)
+        {
+            int open = Math.Max(0, FloorOf(layout));
+            var floors = new int[w, d];
+            for (int x = 0; x < w; x++) for (int z = 0; z < d; z++) floors[x, z] = int.MaxValue;
+
+            foreach ((BlockPos o, Block b) in layout)
+            {
+                if (b == null || b.Id == 0) continue;
+                if (o.X < 0 || o.X >= w || o.Z < 0 || o.Z >= d) continue;
+                if (o.Y < floors[o.X, o.Z]) floors[o.X, o.Z] = o.Y;
+            }
+
+            for (int x = 0; x < w; x++)
+                for (int z = 0; z < d; z++)
+                    if (floors[x, z] == int.MaxValue) floors[x, z] = open;
+            return floors;
         }
 
         /// <summary>
@@ -595,7 +659,7 @@ namespace FoundriesFrontiers
             if (!site.Cleared)
             {
                 if (site.Placed > 0) site.Cleared = true;
-                else if (!ClearFootprint(plan, site))
+                else if (!ClearFootprint(village, plan, site))
                 {
                     // Building now would put the house up through whatever is standing in
                     // the part that could not be seen. Wait until it can.
@@ -872,7 +936,7 @@ namespace FoundriesFrontiers
         /// a site would have found the cheapest forestry in the game, and felling trees is
         /// the lumberjack's work and is paid for in axe wear.
         /// </summary>
-        private bool ClearFootprint(BuildingPlan plan, VillageBuildSite site)
+        private bool ClearFootprint(Village village, BuildingPlan plan, VillageBuildSite site)
         {
             // The flag is set at the end, and only if every column could be seen. It used
             // to be the first statement here, so a footprint partly in an unloaded chunk
@@ -890,7 +954,7 @@ namespace FoundriesFrontiers
             var pos = new BlockPos(0, 0, 0, 0);
 
             // The trees first, while their trunks are still standing to be found from.
-            int cut = ClearCanopies(plan, site, w, d, h);
+            int cut = ClearCanopies(village, plan, site, w, d, h);
 
             for (int dx = 0; dx < w; dx++)
             {
@@ -974,6 +1038,7 @@ namespace FoundriesFrontiers
             budget = Math.Max(1, budget);
 
             int floor = FloorOf(layout);
+            int[,] floors = ColumnFloors(layout, w, d);
             var own = new HashSet<(int, int, int)>();
             foreach ((BlockPos o, Block b) in layout)
             {
@@ -997,7 +1062,8 @@ namespace FoundriesFrontiers
                     {
                         for (int dz = 0; dz < d; dz++)
                         {
-                            if (dy == floor && !own.Contains((dx, dy, dz))) continue;
+                            int cf = floors[dx, dz];
+                            if (dy < cf || (dy == cf && !own.Contains((dx, dy, dz)))) continue;
 
                             pos.Set(origin.X + dx, origin.Y + dy, origin.Z + dz);
                             if (!ba.IsValidPos(pos)) continue;
@@ -1033,13 +1099,13 @@ namespace FoundriesFrontiers
                     for (int dz = 0; dz < d; dz++)
                     {
                         // The same count the payment reserved for.
-                        int depth = HollowDepth(origin.X + dx, origin.Y + floor, origin.Z + dz, maxFill, ref unseen);
+                        int depth = HollowDepth(origin.X + dx, origin.Y + floors[dx, dz], origin.Z + dz, maxFill, ref unseen);
 
                         for (int k = depth; k >= 1; k--)
                         {
                             if (worked >= budget) { site.Holdup = LevellingHoldup; return worked; }
 
-                            pos.Set(origin.X + dx, origin.Y + floor - k, origin.Z + dz);
+                            pos.Set(origin.X + dx, origin.Y + floors[dx, dz] - k, origin.Z + dz);
                             if (!TryFill(village, site, pos, ref fill, out string why))
                             {
                                 if (worked == 0) Stuck(village, site, why);
@@ -1136,6 +1202,7 @@ namespace FoundriesFrontiers
             int under = Math.Max(1, FFConfig.Current.Build.FlatnessTolerance + 1) + 1;
 
             int floor = FloorOf(layout);
+            int[,] floors = ColumnFloors(layout, w, d);
             var own = new HashSet<(int, int, int)>();
             foreach ((BlockPos o, Block b) in layout)
             {
@@ -1180,12 +1247,22 @@ namespace FoundriesFrontiers
                             below.Set(pos.X, pos.Y - 1, pos.Z);
                             if (sideways != null) below.Set(sideways.X, sideways.Y - 1, sideways.Z);
 
-                            bool belowIsUnderFloor = below.Y < origin.Y + floor;
                             int bdx = below.X - origin.X, bdy = below.Y - origin.Y, bdz = below.Z - origin.Z;
 
-                            if (belowIsUnderFloor && ba.GetChunkAtBlockPos(below) != null && IsHollow(below))
+                            // The floor of the column the support would be in; a sideways
+                            // slide out of the footprint is judged by the block's own column.
+                            bool belowInside = bdx >= 0 && bdx < w && bdz >= 0 && bdz < d;
+                            int belowFloor = belowInside ? floors[bdx, bdz] : floors[dx, dz];
+                            bool belowIsUnderFloor = bdy < belowFloor;
+
+                            // Under the floor: fill it if it can be filled, and otherwise leave
+                            // it. Never cut it, which would open a hole through the floor down to
+                            // whatever is under it (water, or ground not loaded).
+                            if (belowIsUnderFloor)
                             {
-                                if (TryFill(village, site, below, ref fill, out string why))
+                                string why = "there is water or unloaded ground under it";
+                                if (ba.GetChunkAtBlockPos(below) != null && IsHollow(below)
+                                    && TryFill(village, site, below, ref fill, out why))
                                 {
                                     ledgerMoved = true;
                                 }
@@ -1209,7 +1286,7 @@ namespace FoundriesFrontiers
                             bool ownPlaced = own.Contains((dx, dy, dz))
                                 && (!pending.Contains((dx, dy, dz)) || site.Restarted);
 
-                            if (!ownPlaced && dy >= floor && IsTerraceSpoil(pos, b)
+                            if (!ownPlaced && dy > floors[dx, dz] && IsTerraceSpoil(pos, b)
                                 && !SafeDrops.Throws(b)
                                 && b.GetRequiredMiningTier(sapi.World, pos) <= (builder?.ToolTier ?? 0))
                             {
@@ -1450,7 +1527,7 @@ namespace FoundriesFrontiers
         ///
         /// Nothing drops, for the reason the rest of the clearing drops nothing.
         /// </summary>
-        private int ClearCanopies(BuildingPlan plan, VillageBuildSite site, int w, int d, int h)
+        private int ClearCanopies(Village village, BuildingPlan plan, VillageBuildSite site, int w, int d, int h)
         {
             IBlockAccessor ba = sapi.World.BlockAccessor;
             BlockPos origin = site.Origin;
@@ -1514,6 +1591,10 @@ namespace FoundriesFrontiers
                         // Never anything with a block entity or anything placed: IsGrowth
                         // says no to both.
                         if (!IsGrowth(p, b)) continue;
+
+                        // And never past the claim: a site on the claim edge would otherwise
+                        // reach into ground beyond the village's own, which belongs to the player.
+                        if (!inside && !village.Contains(p)) continue;
 
                         bool leaf = b.BlockMaterial == EnumBlockMaterial.Leaves;
                         bool trunk = MaterialRemap.IsGrownTrunk(b);
