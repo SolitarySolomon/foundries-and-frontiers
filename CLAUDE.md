@@ -185,10 +185,12 @@ locks before and after each command. Use it for every git call; plain `git` will
 
 ## State of play
 
-Version **0.17.0**. Three passes over 0.16.0 (which fixed section B), merged: performance,
+Version **0.18.0**: everything left open at 0.17.0 fixed, plot caps (need plus one, on a grid),
+villagers opening doors, and the blueprint block catalogue in `tools/BlueprintForge`. Before it,
+0.17.0 was three passes over 0.16.0 (which fixed section B), merged: performance,
 mod compatibility and a defect hunt. The top of `docs/HANDOFF.md` lists what each did, what
-was found and left for a decision, and the in-game checks in order. **None of 0.16.0 or
-0.17.0 has been run in game.** Two things from it to keep in mind when writing code:
+was found and left for a decision, and the in-game checks in order. **None of 0.16.0 to
+0.18.0 has been run in game.** Two things from it to keep in mind when writing code:
 
 - **Lists of block and entity codes belong in `config/compat.json`** (read through
   `src/Core/CompatLists.cs`), not in the code, so other mods can extend them with a patch.
@@ -313,3 +315,8 @@ Find it with the Artifact tool's `list` action; it is titled "Schematic Bench".
 **"Foundries & Frontiers Field Manual" is the older artifact and its Part 2 is wrong.** It
 still gives `/we ms` and `/we me`, and still says schematics are placed unrotated. Do not
 send Corey to it and do not copy from it. Either fix it or retire it.
+
+**Blueprint blocks are checked against the game's real shapes.** `tools/BlueprintForge`'s
+block catalogue is read from the assets, and its checker refuses a wall, floor or roof course
+of anything that is not a full solid cube. Peat brick, for one, places as a small brick and
+built a shelter of floating slabs. Look a block up in the catalogue before putting it in a spec.

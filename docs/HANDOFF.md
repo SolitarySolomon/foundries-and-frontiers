@@ -10,7 +10,82 @@ and this file wins on what is broken.
 
 ---
 
-## Status at 0.17.0 (newest; read this first)
+## Status at 0.18.0 (newest; read this first)
+
+0.18.0 fixes everything listed as open at 0.17.0, plus Corey's plot caps and the blueprint
+block catalogue. Seven branches, each with its own adversarial review rounds, merged with
+one more review of the merge. **None of it has been run in game.** Each branch's notes, with
+its full list of in-game checks, are in the side-session notes folder (`economy-018.md`,
+`fix-herder-018.md`, `fix-forager-018.md`, `fix-build-018.md`, `fix-siting-018.md`,
+`fix-doors.md`, `blocks-catalogue.md`).
+
+- **Economy.** The crate charges what an item costs to make, read from the game's recipes
+  (`src/Village/ResourceTable.Recipes.cs`): grid, clay forming, kiln firing, smelting,
+  grinding, baking. Withdrawals pay the higher of weight and recipe cost; deposits earn the
+  lower, so no round trip makes value. `BlockPricer` resolves wildcard and tag ingredients
+  and rotated outputs. Deposits keep their freshness and the shelf no longer rots into the
+  ledger. A refund never exceeds what was taken. A crate copied with WorldEdit is not a
+  second storehouse. An explosion is refused where a pickaxe would be (A13).
+- **Herder.** Walks to the animal before culling, one per trip, and culls so each breed keeps
+  a male and three females, oldest and surplus males first.
+- **Forager.** Never takes loose stones, sticks or bushes a player placed (recorded per
+  position in `src/Core/PlayerPlacements.cs`), or anything on claimed land. Leaves rubble
+  alone (it is ruin decoration with a block entity). Picks ripe wild fruiting bushes the
+  game's own way and never breaks them.
+- **Build.** Terraces a slope before the first course (spoil credited, fill paid for),
+  clears a felled tree's floating canopy, settles sand and gravel under and in the footprint,
+  and gives up an unaffordable waiting site after `Build.WaitingGiveUpDays` (4).
+- **Siting and lifecycle.** Plots are capped at need plus one (fields: population divided by
+  `PeopleFedPerField` (3), plus one; other kinds by `SparePlotsByKind`), surplus plots rest
+  and are reused first, and new plots go on a grid beside plots of their kind. Stale PlotIds
+  are swept on load. The unreadable-save copy is stored only when it changes. A refused cairn
+  says why once and backs off. The reservation without a storehouse is the storehouse's real
+  footprint. `StandableIn` no longer stands villagers on hay, piles or doors. The superflat
+  farmer spam was the walk goal: field workers now walk to the square over the target, and
+  give-ups back off and log once.
+- **Doors.** Villagers open closed doors that are not locked, reinforced or on claimed land,
+  the way a player does, and close them behind them. Fence gates stay shut to villagers.
+- **Blueprints.** `tools/BlueprintForge` now has a block catalogue read from the game's
+  assets (real placed shape, solidity, support, falling) and a gallery
+  (`tools/BlueprintForge/catalogue/gallery.html`). The checker refuses a wall, floor or roof of
+  anything but a full solid cube. `shelter-norse` had used peat brick, which places as a small
+  brick and built floating slabs; its walls are now packed dirt. `docs/vs-engine/` has a page
+  on block shapes.
+
+**Balance changes:** crate prices (expected, not measured: plank about 0.33, cobblestone about
+4.5, fired brick about 4.5, cloth about 8.25; the server log prints the real ones at start);
+the cull is slower; a pasture at one male and three females per breed is never culled;
+levelling a slope credits earth and filling costs stone; an unaffordable site goes after 4
+days; plot counts are capped.
+
+**Open, needs a decision or a later pass:**
+- Rock weighs 1 but a rock block is 2.5 stones; decide which is right.
+- `BlockPricer`'s table rung still charges buildings an item's weight, while the crate
+  charges its recipe cost (cobblestone about 1 versus 4.5). Making buildings pay recipe cost
+  is a big change to construction costs.
+- Barrel recipes, alloys and anvil smithing are not modelled in recipe pricing.
+- Land claims are respected by the forager and by doors only. Plot siting, quarry, digger and
+  lumberjack ignore them.
+- The proper walk-goal fix belongs in the pathfinder (accept the goal column within a block
+  of the goal Y). Targets with something solid on top can still be unreachable.
+- The field cap ignores how many farmers there are, and villagers do not eat yet, so
+  `PeopleFedPerField` is a design knob.
+- A door left open mid-passage by a restart or chunk unload stays open. Generated houses
+  still place doors open; switching them to closed is now possible.
+- The herder holds a partial load below 12 items; a full, idle pasture is still released as
+  "worked out" after four idle looks.
+- `StandableIn` answers the top of a bed in a bed column.
+- The forge README lists block changes from the Schematic Bench for Corey to confirm.
+
+**First things to check in game:** `/ff village build shelter-norse` (packed dirt walls, no
+floating slabs); close a house door and watch a villager open it and shut it behind them; on
+superflat, no "gave up on" spam and a village of six shows at most three fields; read the
+server log for the crate's "takes X to draw out" prices; a herder walks up to the sheep it
+culls.
+
+---
+
+## Status at 0.17.0
 
 0.17.0 is three passes over 0.16.0, each on its own branch with its own adversarial review,
 merged into one tree with one more review of the merge. **None of it has been run in game.**
@@ -31,8 +106,8 @@ merged into one tree with one more review of the merge. **None of it has been ru
   down. Class registrations are namespaced, and `/ff` is only registered if it is free.
 - **Defect hunt.** 27 fixes, nine of them regressions in the first round's fixes that the
   second review caught. The ones that matter most: one bad village record no longer wipes
-  every village at the next autosave; generated houses now have their doors open (villagers
-  cannot open doors, so every house was unreachable); door hit boxes are refreshed on the
+  every village at the next autosave; generated houses now have their doors open (before
+  0.18.0 villagers could not open doors, so every house was unreachable); door hit boxes are refreshed on the
   server for east and west doors; relaying a field actually raises its grade; the tool rack
   no longer mints a duplicate tool every day; a builder who cannot reach a site gives it up
   after `ObstructedGiveUpDays`; quarries and mines only cut natural ground (worked stone,
@@ -44,7 +119,7 @@ merged into one tree with one more review of the merge. **None of it has been ru
 take the defect hunt's rule for vanilla blocks (natural ground by code) and the compat pass's
 rule for modded ones (vouched for by `compat.json` or the rock strata).
 
-**Found and not fixed, needs a decision:**
+**Found and not fixed at 0.17.0 (all fixed in 0.18.0, see above; kept for the record):**
 - **Critical.** The storehouse crate converts materials on the way out. Stone deposited comes
   back as cobblestone, clay as burned brick, one log as 16 planks. A free crafting step, and
   possibly free value. A balance decision.
@@ -127,9 +202,9 @@ review on top.
   a bare-handed quarrier on a gravel or soil pit took stone and earth every shift with
   nothing broken or worn. **Decided (Corey): the first pickaxe comes from a small trickle of
   stone and copper bits off the ground.** A quarrier or miner without one never starts the
-  workings. It forages loose stones, boulders, rubble and loose ore instead, at the
-  forager's priority, until a pickaxe is on the rack. Loose copper is about 2 nuggets at
-  0.2 metal, and a copper pickaxe is 8 metal and 2 wood, so roughly 20 finds. Watch how
+  workings. It forages loose stones, boulders and loose ore instead (never rubble, which is
+  part of ruins), at the forager's priority, until a pickaxe is on the rack. Loose copper is about 2 nuggets at
+  0.2 metal, and a copper pickaxe is 6 metal and 2 wood since 0.17.0, so roughly 15 finds. Watch how
   long that takes in play.
 - **Known gaps in the bootstrap:** with `GiveTradeToolsOnSpawn` off, no tool is ever made,
   so the trickle has nothing to buy. A miner whose pickaxe is too weak for the rock at its

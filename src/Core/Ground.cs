@@ -287,6 +287,10 @@ namespace FoundriesFrontiers
             if (b == null || b.Id == 0 || b.IsLiquid()) return false;
             if (b.Replaceable >= 6000) return false;
             if (b.BlockMaterial == EnumBlockMaterial.Leaves) return false;
+
+            // A door is a way through, not something to stand on: villagers open doors
+            // now, and climbing one answered the roof for every doorway column.
+            if (b.HasBehavior<BlockBehaviorDoor>()) return false;
             return b.CollisionBoxes != null && b.CollisionBoxes.Length > 0;
         }
 

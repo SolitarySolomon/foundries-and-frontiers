@@ -1170,6 +1170,15 @@ namespace FoundriesFrontiers
             Village village, VillageBuildSite site, BuildingPlan plan,
             List<(BlockPos Offset, Block Block)> layout, FFVillager builder)
         {
+            long t0 = DevStats.BuildSettle.Begin();
+            try { SettleFallingUntimed(village, site, plan, layout, builder); }
+            finally { DevStats.BuildSettle.End(t0); }
+        }
+
+        private void SettleFallingUntimed(
+            Village village, VillageBuildSite site, BuildingPlan plan,
+            List<(BlockPos Offset, Block Block)> layout, FFVillager builder)
+        {
             if (!sapi.World.Config.GetBool("allowFallingBlocks")) return;
 
             IBlockAccessor ba = sapi.World.BlockAccessor;

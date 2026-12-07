@@ -405,6 +405,11 @@ namespace FoundriesFrontiers
 
             idleStrikes = 0;
             Target = found;
+            // Retries count for this target only. WalkGoalFor alternates the goal level on
+            // the count, so a count carried over from the last target skipped levels or
+            // gave this one up on its first refusal.
+            failuresHere = 0;
+            nextGotoRetryAt = 0;
             Step = EnumWorkStep.Travelling;
             stepStartedAt = Now;
             Villager.OrderGoto(WalkGoalFor(Target), MoveSpeeds.Walk);
@@ -418,6 +423,8 @@ namespace FoundriesFrontiers
             if (WithinReach(Target))
             {
                 Villager.CancelGoto();
+                failuresHere = 0;
+                nextGotoRetryAt = 0;
                 Step = EnumWorkStep.Working;
                 stepStartedAt = Now;
                 nextActionAt = Now + WorkTimeSec;
@@ -478,8 +485,25 @@ namespace FoundriesFrontiers
         /// and a worker who had not moved alternated between the same two nearest
         /// unreachable targets for good, never trying a reachable one further off.
         /// </summary>
+        /// <summary>
+        /// Whether giving up on this target counts toward the unreachable streak and its
+        /// doubling pause. A moving target (an animal) refuses paths for reasons that say
+        /// nothing about the next target, so a job that chases one can say no.
+        /// </summary>
+        protected virtual bool EscalatesBackoff(BlockPos target) => true;
+
         private void GiveUpOnTarget(string why, string gotoReason)
         {
+            if (Target != null && !EscalatesBackoff(Target))
+            {
+                Note(why);
+                Skip(Target, SkipUnreachableSec);
+                Target = null;
+                failuresHere = 0;
+                Step = EnumWorkStep.Choosing;
+                return;
+            }
+
             unreachableStreak++;
 
             if (unreachableStreak == 1) Note(why);

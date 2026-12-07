@@ -341,6 +341,9 @@ namespace FoundriesFrontiers
 
         // --- culling ---------------------------------------------------------------------
 
+        /// <summary>An animal that will not be reached says nothing about the next trough or nest.</summary>
+        protected override bool EscalatesBackoff(BlockPos target) => !IsCullTarget(target);
+
         /// <summary>Whether this position is the animal the herder is out to cull.</summary>
         private bool IsCullTarget(BlockPos pos)
             => cullId != 0 && cullPos != null && pos != null && pos.Equals(cullPos);

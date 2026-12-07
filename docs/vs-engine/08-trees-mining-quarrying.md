@@ -417,7 +417,7 @@ trader outposts and the story village, never in the wild.
   (`AiTaskVillagerWorkings.cs:150-167`), which report the look as unfinished instead of empty.
 - **B11 (berry pick when the empty variant does not resolve)**: confirmed for the legacy class;
   less relevant than it looks because 1.22 worldgen spawns `fruitingbush`, which the forager
-  never targets (section 9).
+  did not target before 0.18.0 (section 9). Since 0.18.0 it picks ripe wild fruiting bushes.
 - **B12 (digger continues past air)**: confirmed still present (`AiTaskVillagerDigger.cs:102`).
 - **B13 (`IsCuttable` accepts Plant and Soil)**: confirmed, and Stone is wider than the ledger
   says because it is the default material (file 02, section 4).
