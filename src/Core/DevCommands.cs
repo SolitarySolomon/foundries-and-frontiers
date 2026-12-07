@@ -16,10 +16,35 @@ namespace FoundriesFrontiers
     /// </summary>
     public static class DevCommands
     {
+        /// <summary>The long name, always free for us, which /ff is an alias of when it can be.</summary>
+        public const string LongName = "foundriesfrontiers";
+
+        /// <summary>
+        /// The command root: /ff when no other mod has it, /foundriesfrontiers always.
+        ///
+        /// Two letters is a name other mods want too, and the engine's <c>WithName</c>
+        /// throws when the name is taken, which took the whole of this mod system's server
+        /// start down with it. So /ff is only claimed when it is free, and the long name is
+        /// there either way. An alias is not checked by the engine at all and would quietly
+        /// replace the other mod's command, which is why the check is done here.
+        /// </summary>
+        private static IChatCommand CreateRoot(ICoreServerAPI sapi, FoundriesFrontiersMod mod)
+        {
+            if (sapi.ChatCommands.Get("ff") == null)
+            {
+                IChatCommand root = sapi.ChatCommands.Create("ff");
+                if (sapi.ChatCommands.Get(LongName) == null) root.WithAlias(LongName);
+                return root;
+            }
+
+            mod.Warn("Another mod already has the /ff command. Foundries & Frontiers commands are under /{0} "
+                + "instead; wherever a message says /ff, type /{0}.", LongName);
+            return sapi.ChatCommands.Create(LongName);
+        }
+
         public static void Register(ICoreServerAPI sapi, FoundriesFrontiersMod mod)
         {
-            sapi.ChatCommands
-                .Create("ff")
+            CreateRoot(sapi, mod)
                 .WithDescription("Foundries & Frontiers developer commands")
                 .RequiresPrivilege(Privilege.controlserver)
 
