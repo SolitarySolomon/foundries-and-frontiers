@@ -295,10 +295,28 @@ namespace FoundriesFrontiers
             // each nutrient it holds, how long since it was last watered. Swapping it out
             // blind means paying to make an established field worse, which is the exact
             // opposite of what relaying is for.
-            var carried = new TreeAttribute();
+            TreeAttribute carried = null;
             if (entity.World.BlockAccessor.GetBlockEntity(pos) is BlockEntityFarmland was)
             {
+                carried = new TreeAttribute();
                 was.ToTreeAttributes(carried);
+
+                // OnCreatedFromSoil ignores the soil it is given whenever it is handed a
+                // tree: it reloads originalFertility from the tree, and the farmland's
+                // next moisture update exchanges the block back to the grade that number
+                // names. Without this the new tile reverted to the old grade within
+                // seconds and the village paid for the same relay on every pass. So the
+                // better ceiling goes into the tree itself. Max, not overwrite, so a
+                // permanent boost the tile already earned is never taken away.
+                string grade = soil.Variant["fertility"];
+                int ceiling = grade != null && BlockEntitySoilNutrition.Fertilities.TryGetValue(grade, out float f)
+                    ? (int)f
+                    : 25;
+                foreach (string key in new[] { "originalFertilityN", "originalFertilityP", "originalFertilityK" })
+                {
+                    int had = carried.HasAttribute(key) ? carried.GetInt(key) : carried.GetInt("originalFertility");
+                    carried.SetInt(key, Math.Max(ceiling, had));
+                }
             }
 
             // The crop, if any, is the block above and is not touched by this.
@@ -309,7 +327,7 @@ namespace FoundriesFrontiers
                 // Restore what it had, then tell it which soil it is made of now. That
                 // second call is what raises the fertility it recovers toward, so the
                 // field keeps its moisture and its nutrients and gains a better ceiling.
-                now.FromTreeAttributes(carried, entity.World);
+                if (carried != null) now.FromTreeAttributes(carried, entity.World);
                 now.OnCreatedFromSoil(soil, carried);
                 now.MarkDirty(true);
             }
