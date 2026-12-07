@@ -140,10 +140,17 @@ namespace FoundriesFrontiers
         /// first-class job, ahead of reaping, because until it is cleared that square
         /// produces nothing and cannot be sown.
         /// </summary>
-        private static bool IsDeadCrop(Block block)
+        private bool IsDeadCrop(Block block)
         {
-            return block?.Code != null && block.FirstCodePart() == "deadcrop";
+            if (block == null) return false;
+
+            // Per block id: FirstCodePart splits the code into a new string on every
+            // call, and the scan asks this of every solid block it looks at.
+            if (deadCropCodes.TryGet(block, out bool known)) return known;
+            return deadCropCodes.Remember(block, block.Code != null && block.FirstCodePart() == "deadcrop");
         }
+
+        private readonly BlockIdCache deadCropCodes = new BlockIdCache();
 
         private bool ClearDead(BlockPos pos)
         {
