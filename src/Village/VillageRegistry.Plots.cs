@@ -167,7 +167,7 @@ namespace FoundriesFrontiers
             }
 
             village.Plots.Remove(plot);
-            ForgetStubbornWells(village.Id, plot.Id);
+            ForgetWellRecords(village.Id, plot.Id);
             RefreshShownPlots(village.Id);
             return true;
         }
@@ -671,6 +671,18 @@ namespace FoundriesFrontiers
             }
         }
 
+        /// <summary>
+        /// How far around the storehouse crate nothing may be sited, so somebody can walk
+        /// up to it. One block: a hauler stands beside the crate, not on it.
+        /// </summary>
+        private const int StorehouseAccess = 1;
+
+        /// <summary>
+        /// How far out from the centre PlaceStorehouse looks, along each of the four
+        /// directions. Kept equal to the loop there.
+        /// </summary>
+        private const int StorehouseReach = 4;
+
         /// <summary>Keeps plots off the cairn and the storehouse.</summary>
         private static bool CoversAFixture(Village village, int minX, int minZ, int maxX, int maxZ)
         {
@@ -678,25 +690,40 @@ namespace FoundriesFrontiers
                 && village.MarkerX >= minX && village.MarkerX <= maxX
                 && village.MarkerZ >= minZ && village.MarkerZ <= maxZ) return true;
 
+            // The crate and a step around it. A house wall flush against the crate left
+            // the haulers nowhere to stand.
             if (village.HasStorehouse
-                && village.StorehouseX >= minX && village.StorehouseX <= maxX
-                && village.StorehouseZ >= minZ && village.StorehouseZ <= maxZ) return true;
+                && Overlaps(minX, minZ, maxX, maxZ,
+                            village.StorehouseX - StorehouseAccess, village.StorehouseZ - StorehouseAccess,
+                            village.StorehouseX + StorehouseAccess, village.StorehouseZ + StorehouseAccess)) return true;
 
             // **And where they go back.** With a fixture missing, nothing was reserved,
             // siting prefers ground near the centre, and the first house landed on the
             // square. The repair then put the cairn on its roof, or inside it, and the
-            // crate in a wall. A missing cairn holds the centre column and a missing
-            // storehouse holds the ring PlaceStorehouse searches, up to 4 out.
+            // crate in a wall. A missing cairn holds the centre column.
             if (!village.HasMarker
                 && village.CentreX >= minX && village.CentreX <= maxX
                 && village.CentreZ >= minZ && village.CentreZ <= maxZ) return true;
 
-            if (!village.HasStorehouse
-                && village.CentreX + 4 >= minX && village.CentreX - 4 <= maxX
-                && village.CentreZ + 4 >= minZ && village.CentreZ - 4 <= maxZ) return true;
+            // A missing storehouse holds the spots PlaceStorehouse can actually choose,
+            // and the step around each. It searches straight out along the four
+            // directions, not a square, so this is a cross three wide reaching four out,
+            // rather than the whole nine by nine it used to hold: the four corners of
+            // that square were never somewhere the crate could go.
+            if (!village.HasStorehouse)
+            {
+                int cx = village.CentreX, cz = village.CentreZ;
+                int reach = StorehouseReach, side = StorehouseAccess;
+                if (Overlaps(minX, minZ, maxX, maxZ, cx - reach, cz - side, cx + reach, cz + side)) return true;
+                if (Overlaps(minX, minZ, maxX, maxZ, cx - side, cz - reach, cx + side, cz + reach)) return true;
+            }
 
             return false;
         }
+
+        /// <summary>Whether two inclusive rectangles share a column.</summary>
+        private static bool Overlaps(int aMinX, int aMinZ, int aMaxX, int aMaxZ, int bMinX, int bMinZ, int bMaxX, int bMaxZ)
+            => aMinX <= bMaxX && aMaxX >= bMinX && aMinZ <= bMaxZ && aMaxZ >= bMinZ;
 
         // --- whose ground is this ---------------------------------------------------
 

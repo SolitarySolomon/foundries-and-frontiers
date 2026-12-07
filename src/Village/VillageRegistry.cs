@@ -369,7 +369,7 @@ namespace FoundriesFrontiers
             surveyRetryAttempt.Remove(v.Id);
             repairRefusals.Remove((v.Id, RepairCairn));
             repairRefusals.Remove((v.Id, RepairStorehouse));
-            ForgetStubbornWells(v.Id);
+            ForgetWellRecords(v.Id);
         }
 
         /// <summary>
@@ -2051,7 +2051,8 @@ namespace FoundriesFrontiers
         /// same height band as the cairn.
         /// </summary>
         private bool StorehouseGroundLoaded(Village v)
-            => AreaLoaded(v.CentreX - 4, v.CentreY - 9, v.CentreZ - 4, v.CentreX + 4, v.CentreY + 8, v.CentreZ + 4);
+            => AreaLoaded(v.CentreX - StorehouseReach, v.CentreY - 9, v.CentreZ - StorehouseReach,
+                           v.CentreX + StorehouseReach, v.CentreY + 8, v.CentreZ + StorehouseReach);
 
         /// <summary>
         /// Whether the cairn or the crate may go here. Replaceable alone was not enough:
@@ -2135,7 +2136,7 @@ namespace FoundriesFrontiers
             // village founded against a wall still gets its stores somewhere sensible.
             foreach (BlockFacing facing in BlockFacing.HORIZONTALS)
             {
-                for (int dist = 2; dist <= 4; dist++)
+                for (int dist = 2; dist <= StorehouseReach; dist++)
                 {
                     var pos = new BlockPos(
                         village.CentreX + facing.Normali.X * dist,

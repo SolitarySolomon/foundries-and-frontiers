@@ -47,6 +47,36 @@ namespace FoundriesFrontiers
             foreach (var key in gone) stubbornWells.Remove(key);
         }
 
+        /// <summary>
+        /// Founding well columns DigWell refused on the field's last pass: a chest in the
+        /// way, nothing under it, a side that would spill. Kept so the farmer stops holding
+        /// those squares bare for a well that is not coming. Rebuilt on every pass, so a
+        /// column that becomes diggable is dug and one that stops being diggable is let go.
+        /// </summary>
+        private readonly Dictionary<(long Village, int Plot), HashSet<(int X, int Z)>> refusedWellTiles =
+            new Dictionary<(long, int), HashSet<(int, int)>>();
+
+        /// <summary>
+        /// Drops everything the water code remembers about one plot, or about every plot
+        /// of a village: for a plot or a village that is gone. The upgrade's records were
+        /// never dropped at all and simply accumulated.
+        /// </summary>
+        private void ForgetWellRecords(long villageId, int? plotId = null)
+        {
+            ForgetStubbornWells(villageId, plotId);
+            ForgetByPlot(refusedWellTiles, villageId, plotId);
+            ForgetByPlot(refusedUpgradeTiles, villageId, plotId);
+            ForgetByPlot(stubbornUpgrades, villageId, plotId);
+        }
+
+        private static void ForgetByPlot<T>(Dictionary<(long Village, int Plot), T> table, long villageId, int? plotId)
+        {
+            if (plotId.HasValue) { table.Remove((villageId, plotId.Value)); return; }
+            var gone = new List<(long, int)>();
+            foreach (var key in table.Keys) if (key.Village == villageId) gone.Add(key);
+            foreach (var key in gone) table.Remove(key);
+        }
+
 
         /// <summary>
         /// Digs a field's wells, once.
@@ -82,6 +112,7 @@ namespace FoundriesFrontiers
             int dug = 0;
             int unreachable = 0;
             int refused = 0;
+            HashSet<(int, int)> refusedTiles = null;
 
             foreach (var (x, z) in WellTiles(plot))
             {
@@ -89,9 +120,21 @@ namespace FoundriesFrontiers
                 {
                     case EnumWellResult.Dug: dug++; break;
                     case EnumWellResult.Unreachable: unreachable++; break;
-                    case EnumWellResult.Refused: refused++; break;
+                    case EnumWellResult.Refused:
+                        refused++;
+                        (refusedTiles ??= new HashSet<(int, int)>()).Add((x, z));
+                        break;
                 }
             }
+
+            // **A refused column is let go now, not when the whole field latches.** The
+            // farmer holds every founding well column bare until the field is flagged
+            // watered, and the flag waits for every column to be seen, so one column out
+            // of reach kept a refused one reaped and unsown for as long as that took,
+            // possibly for good. DigWell refuses before it touches anything, so the
+            // ground is as it was and the farmer simply goes back to sowing it.
+            if (refusedTiles != null) refusedWellTiles[(village.Id, plot.Id)] = refusedTiles;
+            else refusedWellTiles.Remove((village.Id, plot.Id));
 
             // **Only flag it when every column has been seen.**
             //
@@ -131,6 +174,7 @@ namespace FoundriesFrontiers
             }
 
             ForgetStubbornWells(village.Id, plot.Id);
+            refusedWellTiles.Remove((village.Id, plot.Id));
 
             plot.Irrigated = true;
 
@@ -223,9 +267,12 @@ namespace FoundriesFrontiers
             if (plot.Kind == EnumPlotKind.Field && !plot.Irrigated && plot.IsWorkable
                 && FFConfig.Current.Work.IrrigateFields)
             {
+                refusedWellTiles.TryGetValue((village.Id, plot.Id), out var refusedWells);
                 foreach (var (wx, wz) in WellTiles(plot))
                 {
-                    if (wx == x && wz == z) return true;
+                    if (wx != x || wz != z) continue;
+                    if (refusedWells != null && refusedWells.Contains((x, z))) break;
+                    return true;
                 }
             }
 
@@ -460,21 +507,6 @@ namespace FoundriesFrontiers
                 return EnumWellResult.Refused;
             }
 
-            // **Not under a standing crop.**
-            //
-            // Replacing farmland calls OnBlockRemoved rather than OnBlockBroken, and a
-            // crop block does not react to its farmland going away, so the crop is left
-            // floating over the water with its block entity gone, frozen at whatever
-            // stage it had reached, and nothing will ever target it again: it is not
-            // ripe, not dead, not farmland and not soil. Unreachable rather than Refused,
-            // so the field does not latch as watered with a well missing and the column
-            // is tried again once the farmer has reaped what is on it.
-            Block standing = ba.GetBlock(at.UpCopy());
-            if (standing is BlockCrop || (standing?.Code != null && standing.FirstCodePart() == "deadcrop"))
-            {
-                return EnumWellResult.Unreachable;
-            }
-
             // Something has to hold it up. A well dug over a cave is a hole that drains.
             var below = new BlockPos(x, ground - 1, z, 0);
             Block under = ba.GetBlock(below, BlockLayersAccess.Solid);
@@ -507,6 +539,28 @@ namespace FoundriesFrontiers
                 {
                     return EnumWellResult.Refused;
                 }
+            }
+
+            // **Not under a standing crop.**
+            //
+            // Replacing farmland calls OnBlockRemoved rather than OnBlockBroken, and a
+            // crop block does not react to its farmland going away, so the crop is left
+            // floating over the water with its block entity gone, frozen at whatever
+            // stage it had reached, and nothing will ever target it again: it is not
+            // ripe, not dead, not farmland and not soil. Unreachable rather than Refused,
+            // so the field does not latch as watered with a well missing and the column
+            // is tried again once the farmer has reaped what is on it.
+            //
+            // **Asked last, after every reason to refuse for good.** A refused column is
+            // no longer held bare, so the farmer sows it; asked first, as it was, the
+            // crop then turned that refusal into Unreachable on the next pass, the column
+            // was held bare again, refused again once reaped, sown again, and the field
+            // could never latch. A column that can never hold water says so whatever is
+            // growing on it.
+            Block standing = ba.GetBlock(at.UpCopy());
+            if (standing is BlockCrop || (standing?.Code != null && standing.FirstCodePart() == "deadcrop"))
+            {
+                return EnumWellResult.Unreachable;
             }
 
             // Solid layer emptied, fluid layer filled. Writing water into the solid layer
