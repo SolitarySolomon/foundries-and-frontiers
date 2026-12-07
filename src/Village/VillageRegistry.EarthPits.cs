@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using Vintagestory.API.Common;
 using Vintagestory.API.MathTools;
 
@@ -38,6 +39,16 @@ namespace FoundriesFrontiers
     {
         /// <summary>How many columns the grass look samples at most, on a grid across the claim.</summary>
         private const int GrassSampleColumns = 400;
+
+        /// <summary>
+        /// How long a village leaves terrace ground alone after finding only flat ground
+        /// with nothing to dig, in game days. Not saved: a restart simply looks once more.
+        /// Skipped as soon as a building is short of earth, since that is when a flat
+        /// terrace becomes a pit.
+        /// </summary>
+        private const double FlatTerraceRetryDays = 0.5;
+
+        private readonly Dictionary<long, double> noTerraceUntil = new Dictionary<long, double>();
 
         /// <summary>
         /// Called on a terrace plot just sited. Turns it into an earth pit, sized to the
@@ -102,7 +113,9 @@ namespace FoundriesFrontiers
         {
             foreach (FFVillager v in LoadedMembers(village.Id))
             {
-                if (v.Trade == EnumTrade.Forager) return true;
+                // A forager with no knife cuts no grass, so it is no reason to skip a pit.
+                if (v.Trade == EnumTrade.Forager
+                    && v.RightHandItemSlot?.Itemstack?.Collectible?.Tool == EnumTool.Knife) return true;
             }
             return false;
         }
@@ -127,7 +140,14 @@ namespace FoundriesFrontiers
                     int g = GroundAt(x, z);
                     if (g <= 1) continue;
                     pos.Set(x, g + 1, z);
-                    if (AiTaskVillagerForager.IsCuttableGrassType(sapi.World, ba.GetBlock(pos))) return true;
+                    if (!AiTaskVillagerForager.IsCuttableGrassType(sapi.World, ba.GetBlock(pos))) continue;
+
+                    // Only grass the forager would actually cut: not in a land claim, not
+                    // set down by a player. Counting those would talk the village out of a
+                    // pit for grass nobody may touch.
+                    if (!LandClaims.Allows(village, pos)) continue;
+                    if (PlayerPlacements.Server?.IsPlayerPlaced(pos) == true) continue;
+                    return true;
                 }
             }
             return false;

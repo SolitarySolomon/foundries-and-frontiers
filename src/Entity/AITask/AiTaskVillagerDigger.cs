@@ -97,6 +97,12 @@ namespace FoundriesFrontiers
 
         private readonly BlockIdCache spoilCodes = new BlockIdCache();
 
+        /// <summary>
+        /// An earth pit is left alone, not struck out, while no building waits on earth, so
+        /// the same pit is taken up again next time rather than a new one dug beside it.
+        /// </summary>
+        protected override bool PlotPaused(VillagePlot plot) => plot != null && plot.IsEarthPit && !EarthStillWanted();
+
         private double earthAskedAt = double.NegativeInfinity;
         private bool earthWanted;
 

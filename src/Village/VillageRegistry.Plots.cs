@@ -61,6 +61,15 @@ namespace FoundriesFrontiers
             VillagePlot revived = Revive(village, kind);
             if (revived != null) return revived;
 
+            if (kind == EnumPlotKind.Terrace
+                && noTerraceUntil.TryGetValue(village.Id, out double retryAt)
+                && sapi.World.Calendar.TotalDays < retryAt
+                && ShortOf(village, EnumVillageResource.Earth) <= 0)
+            {
+                error = "Looked for terrace ground lately and found only flat ground with nothing to dig.";
+                return null;
+            }
+
             int half = HalfSizeFor(kind);
             BlockPos site = FindSite(village, kind, half, out int builtOn);
 
@@ -81,7 +90,23 @@ namespace FoundriesFrontiers
             }
 
             VillagePlot placed = PlacePlot(village, kind, site, half);
-            if (placed != null && kind == EnumPlotKind.Terrace) MaybeMakeEarthPit(village, placed);
+            if (placed != null && kind == EnumPlotKind.Terrace)
+            {
+                MaybeMakeEarthPit(village, placed);
+
+                // **A flat terrace that is not a pit is nothing to dig.** Kept, it held
+                // its ground for ever: the digger found no work, the day clock marked it
+                // exhausted, and an exhausted plot still blocks siting. So it is taken
+                // back at once, and the village does not look for terrace ground again
+                // for a while, or every claim would rescan the whole claim for nothing.
+                if (!placed.IsEarthPit && !HasSpoilAbove(placed))
+                {
+                    RemovePlot(village, placed.Id);
+                    noTerraceUntil[village.Id] = sapi.World.Calendar.TotalDays + FlatTerraceRetryDays;
+                    error = "Found only flat ground for a terrace and no reason to dig a pit in it, so there is nothing to dig.";
+                    return null;
+                }
+            }
             return placed;
         }
 
@@ -745,6 +770,17 @@ namespace FoundriesFrontiers
         public void NotePlotEmpty(Village village, VillagePlot plot)
         {
             if (village == null || plot == null) return;
+
+            // A dug-out earth pit is one layer lower and otherwise ordinary ground. Its
+            // record is let go, not kept as worked out: an exhausted plot still holds its
+            // ground and its margin for ever, and pits are dug one after another.
+            if (plot.IsEarthPit)
+            {
+                plot.State = EnumPlotState.Abandoned;
+                plot.QuietUntilTotalDays = -1;
+                Retired(village, plot, "is dug out and its ground is given back");
+                return;
+            }
 
             if (!Regrows(plot.Kind))
             {

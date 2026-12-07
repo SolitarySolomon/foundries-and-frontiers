@@ -268,15 +268,16 @@ namespace FoundriesFrontiers
             if (catalogue == null) return (0, 0);
             from ??= catalogue.Get(planCode);
 
+            // An unknown plan is not cached: (0, 0) remembered for it would hold no room
+            // for the rest of the session even once the catalogue knows the plan.
+            if (from == null) return (0, 0);
+
             int bigW = 0, bigD = 0;
-            if (from != null)
+            foreach (BuildingPlan to in catalogue.EventualUpgradeTargets(culture, from))
             {
-                foreach (BuildingPlan to in catalogue.EventualUpgradeTargets(culture, from))
-                {
-                    int turn = BuildableTurn(to, rotation);
-                    bigW = Math.Max(bigW, to.SizeXFor(sapi.World, turn));
-                    bigD = Math.Max(bigD, to.SizeZFor(sapi.World, turn));
-                }
+                int turn = BuildableTurn(to, rotation);
+                bigW = Math.Max(bigW, to.SizeXFor(sapi.World, turn));
+                bigD = Math.Max(bigD, to.SizeZFor(sapi.World, turn));
             }
             return targetSizes[key] = (bigW, bigD);
         }
