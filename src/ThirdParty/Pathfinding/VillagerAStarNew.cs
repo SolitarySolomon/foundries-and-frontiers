@@ -122,6 +122,10 @@ public class VillagerAStarNew
 	// FindPath invocation which could produce correlated seeds when called in the same ms.
 	private readonly Random _rng = new Random();
 
+	// Stands in for a neighbour when asking the closed set, so a closed one costs no
+	// allocation. Main thread only, like the rest of this instance.
+	private readonly VillagerPathNode closedProbe = new VillagerPathNode(new BlockPos(0), new BlockPos(0), false);
+
 	public VillagerAStarNew(ICachingBlockAccessor blockAccessor, IWorldAccessor world)
 	{
 		this.blockAccessor = blockAccessor;
@@ -209,8 +213,16 @@ public class VillagerAStarNew
 
 			foreach (Cardinal cardinal in Cardinal.ALL)
 			{
+				// CHANGED FROM UPSTREAM: asks the closed set with a reused probe before
+				// building the node. Node equality is its BlockPos (X, Y, Z, dimension), and
+				// the probe carries exactly what the new node's AddCopy would, so the answer
+				// is the same; in the middle of a search most neighbours are closed, and
+				// each of those used to cost a node and a BlockPos for nothing.
+				closedProbe.BlockPos.Set(current.BlockPos.X + cardinal.Normali.X, current.BlockPos.Y + cardinal.Normali.Y, current.BlockPos.Z + cardinal.Normali.Z);
+				closedProbe.BlockPos.dimension = current.BlockPos.dimension;
+				if (closedSet.Contains(closedProbe)) continue;
+
 				VillagerPathNode neighbour = new VillagerPathNode(current, cardinal);
-				if (closedSet.Contains(neighbour)) continue;
 
 				float extraCost = 0f;
 				if (!traversable(neighbour, end, cardinal, ref extraCost)) continue;
@@ -301,7 +313,55 @@ public class VillagerAStarNew
 		}
 	}
 
-	private bool isDoor(Block block)
+	// CHANGED FROM UPSTREAM: what a block is, for pathing, worked out once per block id.
+	//
+	// isDoor, the traversable-code test and IsNarrowBarrier depend only on the block's
+	// code and attributes, never on where it stands, and upstream answered them afresh
+	// for every neighbour of every expansion: up to fifteen substring searches, a closure
+	// for List.Exists and a JsonObject wrapper for the isFence lookup, per neighbour, and
+	// a refused search considers up to 96,000 neighbours. The answers are kept here by
+	// block id instead. Block ids belong to one world and this instance is built per
+	// server start (PathfindingSystem), so the table never outlives its world.
+	// traversableCodes and doorCodes are read once per id: nothing changes them after
+	// construction, and anything that did would need to clear this.
+	private const byte FlagKnown = 1;
+	private const byte FlagDoor = 2;
+	private const byte FlagTraversable = 4;
+	private const byte FlagNarrow = 8;
+	private byte[] blockFlags = new byte[4096];
+
+	private byte FlagsOf(Block block)
+	{
+		if (block == null) return FlagKnown;
+		int id = block.Id;
+		if (id < 0) return ClassifyUncached(block);
+		if (id >= blockFlags.Length)
+		{
+			Array.Resize(ref blockFlags, Math.Max(id + 1, blockFlags.Length * 2));
+		}
+		byte flags = blockFlags[id];
+		if (flags == 0)
+		{
+			flags = ClassifyUncached(block);
+			blockFlags[id] = flags;
+		}
+		return flags;
+	}
+
+	private byte ClassifyUncached(Block block)
+	{
+		byte flags = FlagKnown;
+		if (isDoorUncached(block)) flags |= FlagDoor;
+		if (block.Code != null && traversableCodes.Exists((string c) => block.Code.Path.Contains(c))) flags |= FlagTraversable;
+		if (IsNarrowBarrierUncached(block)) flags |= FlagNarrow;
+		return flags;
+	}
+
+	private bool isDoor(Block block) => (FlagsOf(block) & FlagDoor) != 0;
+
+	private bool IsNarrowBarrier(Block block) => (FlagsOf(block) & FlagNarrow) != 0;
+
+	private bool isDoorUncached(Block block)
 	{
 		bool result;
 		if (block == null || block.Code == null)
@@ -359,9 +419,11 @@ public class VillagerAStarNew
 	}
 
 	// True if the block is a narrow barrier (fence/post/handrail/glasspane) that slips past the AABB probe. Gates and doors are allowed.
-	protected bool IsNarrowBarrier(BlockPos pos)
+	protected bool IsNarrowBarrier(BlockPos pos) => IsNarrowBarrier(blockAccessor.GetBlock(pos));
+
+	// The test itself, asked once per block id by FlagsOf.
+	private static bool IsNarrowBarrierUncached(Block b)
 	{
-		Block b = blockAccessor.GetBlock(pos);
 		string path = b?.Code?.Path;
 		if (path == null) return false;
 
@@ -406,7 +468,9 @@ public class VillagerAStarNew
 			// centerOffset or which branch below would have run.  (The block
 			// above is already covered by the entity's 1.8-tall AABB in
 			// CollisionTester.IsColliding, so no need to check it explicitly.)
-			if (IsNarrowBarrier(tmpPos)) return false;
+			// CHANGED FROM UPSTREAM: asks about nodeBlock, read from this same position
+			// one line up, instead of reading the block a second time.
+			if (IsNarrowBarrier(nodeBlock)) return false;
 
 			// HARD BLOCK 2: diagonal moves must not cut across a fence corner.
 			// Without this, two fences meeting at a post can be slipped through
@@ -417,7 +481,7 @@ public class VillagerAStarNew
 				return false;
 			}
 
-			bool forceTraversable = nodeBlock != null && nodeBlock.Code != null && traversableCodes.Exists((string c) => nodeBlock.Code.Path.Contains(c));
+			bool forceTraversable = (FlagsOf(nodeBlock) & FlagTraversable) != 0;
 
 			// Locked doors/gates are impassable; villagers route around player padlocks.
 			// reinforcement?. handles "no reinforcement mod loaded"; GetReinforcment?. handles "no entry for this pos".
@@ -493,12 +557,15 @@ public class VillagerAStarNew
 			else
 			{
 				tmpPos.Set(node.BlockPos.X, node.BlockPos.Y, node.BlockPos.Z);
-				Block block3 = blockAccessor.GetBlock(tmpPos);
+				// CHANGED FROM UPSTREAM: the same position nodeBlock was read from at the
+				// top, with nothing written since, so it is reused rather than read twice
+				// more (once here, once in the barrier test).
+				Block block3 = nodeBlock;
 				if (!block3.CanStep)
 				{
 					result = false;
 				}
-				else if (IsNarrowBarrier(tmpPos))
+				else if (IsNarrowBarrier(block3))
 				{
 					// Never step up onto a narrow barrier.
 					result = false;
