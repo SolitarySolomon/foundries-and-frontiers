@@ -213,15 +213,55 @@ namespace FoundriesFrontiers
         /// hundred and sixty-nine times. Only the first in a spell says anything, and the
         /// field's crop is dropped so the next sowing has to choose again rather than
         /// putting the same plant back into the ground that just killed it.
+        ///
+        /// **Not a death the game's own rule could not have produced.** The engine kills
+        /// a crop when a damage counter on the farmland passes 48 hours
+        /// (BlockEntityFarmland.updateCropDamage, decompiled 1.22.7). A crop of a kind
+        /// this field began sowing less than 48 game hours ago cannot have earned that,
+        /// so its death says nothing about the climate and is not written down.
+        ///
+        /// That is not hypothetical. The counter lives on the farmland, not the crop, and
+        /// only breaking a *living* crop resets it (BlockCrop.OnBlockBroken calls
+        /// OnCropBlockBroken; BlockEntityDeadCrop.OnBlockBroken is empty). A dead crop
+        /// cleared and re-sown before the farmland's next three to four hour update left
+        /// the counter above 48, and the new crop died on that update whatever it was.
+        /// Each such death switched the field to its next hardiest crop, which died the
+        /// same way, and Denvers's field #1 ran through all seven of its crops inside a
+        /// third of a game hour. The farmer now resets the counter itself (ClearDead and
+        /// Sow); this check is the backstop if anything else clears a dead crop.
+        ///
+        /// Answers whether the death was recorded.
         /// </summary>
-        public void RecordCropDeath(Village village, VillagePlot plot, string seedCode)
+        public bool RecordCropDeath(Village village, VillagePlot plot, string seedCode)
         {
-            if (village == null || plot == null || seedCode == null) return;
+            if (village == null || plot == null || seedCode == null) return false;
 
             plot.CropDeaths ??= new Dictionary<string, double>();
+            plot.CropSownSince ??= new Dictionary<string, double>();
+
+            double now = sapi.World.Calendar.TotalDays;
 
             bool fresh = !DiedHereRecently(plot, seedCode);
-            plot.CropDeaths[seedCode] = sapi.World.Calendar.TotalDays;
+
+            // Only a crop not already on the field's record. One that is has had its
+            // verdict, and a field re-sowing it as a last resort starts a new run, so
+            // without this the older squares the same snap killed would be "refused" for
+            // the next two days, which changes nothing and logs nonsense.
+            if (fresh
+                && plot.CropSownSince.TryGetValue(seedCode, out double since)
+                && (now - since) * sapi.World.Calendar.HoursPerDay <= SoonestCropDeathHours)
+            {
+                sapi.Logger.VerboseDebug(
+                    "[F&F] A {0} in {1}'s field #{2} died {3:0.0} hours after the field began sowing it, "
+                    + "sooner than the game's own {4:0}-hour rule allows. Not counted against the climate.",
+                    seedCode, village.Name, plot.Id, (now - since) * sapi.World.Calendar.HoursPerDay,
+                    EngineCropDeathHours);
+                return false;
+            }
+            plot.CropDeaths[seedCode] = now;
+
+            // The run that ended. The next sowing of this crop starts a new one.
+            plot.CropSownSince.Remove(seedCode);
 
             if (plot.CropCode == seedCode) plot.CropCode = null;
 
@@ -232,6 +272,94 @@ namespace FoundriesFrontiers
                     "[F&F] The {0} in {1}'s field #{2} died of the weather. For {3:0} days that field will "
                     + "sow the hardiest other crop it holds, and this one only if nothing else is left.",
                     name, village.Name, plot.Id, DeadCropMemoryDays());
+            }
+
+            return true;
+        }
+
+        /// <summary>
+        /// The game's own threshold: BlockEntityFarmland.updateCropDamage turns a crop
+        /// into a dead crop when any damage counter is above 48 hours. Hardcoded in the
+        /// engine (1.22.7) rather than read from config or the crop, so it is written
+        /// here once with its source rather than guessed.
+        /// </summary>
+        private const double EngineCropDeathHours = 48.0;
+
+        /// <summary>
+        /// The soonest after sowing a crop can genuinely die. The farmland's first update
+        /// after planting charges a whole interval that may have begun before the seed
+        /// went in, and that interval is 3 plus a random fraction of an hour, under 4
+        /// (BlockEntityFastForwardGrowth.Update). So up to four hours of a real death can
+        /// predate the crop, and the guard allows for them.
+        /// </summary>
+        private const double SoonestCropDeathHours = EngineCropDeathHours - 4.0;
+
+        /// <summary>
+        /// Notes that this field has just sown a crop. Starts a new run of it when there is
+        /// no entry or when the last crop this field actually sowed was something else
+        /// (after a death, a rotation, or running out), so an entry is never years stale.
+        /// Compared against CropRunCode, which only a successful sowing writes, rather than
+        /// CropCode, which is written before the seed is taken or planted.
+        /// Called by the farmer after a seed has actually gone into the ground.
+        /// </summary>
+        public void NoteCropSown(VillagePlot plot, string seedCode)
+        {
+            if (plot == null || seedCode == null) return;
+            plot.CropSownSince ??= new Dictionary<string, double>();
+            if (plot.CropRunCode != seedCode || !plot.CropSownSince.ContainsKey(seedCode))
+            {
+                plot.CropSownSince[seedCode] = sapi.World.Calendar.TotalDays;
+            }
+            plot.CropRunCode = seedCode;
+        }
+
+        /// <summary>
+        /// One-off repair for fields poisoned by the counter bug, run on the first load
+        /// of a village saved before the fix and never again (Village.CropDeathsRepaired).
+        ///
+        /// Before this fix a field that lost one crop then "lost" every other crop it was
+        /// switched to within hours, and wrote each down for a year. Denvers's field #1
+        /// has seven crops dated inside a third of a game hour. Left alone, that field
+        /// sows its oldest-dead crop for a year and ignores rotation.
+        ///
+        /// Two different crops cannot both genuinely die in one field within the game's
+        /// 48 hours unless both were standing at once, and since 0.14 a field holds one
+        /// crop, give or take a field changing crop. So in each spell of deaths closer
+        /// than that, only the earliest is kept. Once only, because that premise is loose
+        /// enough that it must never be run over deaths the fixed code recorded.
+        /// </summary>
+        private void ForgetCascadeDeaths(Village village)
+        {
+            if (village == null || village.CropDeathsRepaired) return;
+            village.CropDeathsRepaired = true;
+            if (village.Plots == null) return;
+
+            double hoursPerDay = sapi?.World?.Calendar?.HoursPerDay ?? 24f;
+            if (hoursPerDay <= 0) hoursPerDay = 24;
+            double window = EngineCropDeathHours / hoursPerDay;
+
+            foreach (VillagePlot plot in village.Plots)
+            {
+                if (plot?.CropDeaths == null || plot.CropDeaths.Count < 2) continue;
+
+                var byTime = new List<KeyValuePair<string, double>>(plot.CropDeaths);
+                byTime.Sort((a, b) => a.Value.CompareTo(b.Value));
+
+                double anchor = double.NegativeInfinity;
+                var dropped = new List<string>();
+                foreach (var kv in byTime)
+                {
+                    if (kv.Value - anchor < window) { dropped.Add(kv.Key); continue; }
+                    anchor = kv.Value;
+                }
+
+                if (dropped.Count == 0) continue;
+
+                foreach (string code in dropped) plot.CropDeaths.Remove(code);
+                sapi.Logger.Notification(
+                    "[F&F] {0}'s field #{1}: forgot {2} crop death(s) recorded within {3:0} hours of an earlier one "
+                    + "({4}). Those were the damage-counter bug, not the weather.",
+                    village.Name, plot.Id, dropped.Count, EngineCropDeathHours, string.Join(", ", dropped));
             }
         }
 

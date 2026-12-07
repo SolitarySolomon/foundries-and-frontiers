@@ -233,6 +233,8 @@ Carrot, fennel, licorice, parsnip and rye set `damageGrowthStuntMul: 0.75`, `col
 - Salt: added by the water search (section 3), no decay while a crop stands.
 - Any counter `> 48f` (and world config `allowCropDeath`, `GetBool("allowCropDeath", true)`): `SetBlock(deadcrop)` above, the dead crop's inventory slot 0 gets `new ItemStack(cropBlock)` (the crop block at its current stage), `deathReason = (EnumCropStressType)index`.
 - With no crop, all flags and counters reset to zero.
+- **The counter that killed a crop outlives it.** `damageAccum` is a field of `BlockEntitySoilNutrition` (the farmland), not of the crop, and the loop `break`s right after placing the dead crop, so the counter is left above 48. It is zeroed only by `OnCropBlockBroken` (called from `BlockCrop.OnBlockBroken`, i.e. breaking a *living* crop) or by a later update interval that finds no crop, 3 to 4 game hours on. `BlockEntityDeadCrop.OnBlockBroken` is empty and `SetBlock` calls neither. A dead crop cleared and re-sown inside that window kills the new crop on the next update, with the old death reason, whatever the new crop is. The farmer calls `OnCropBlockBroken()` after clearing a dead crop and before every sowing for this reason (Denvers, December 2026: one field ran through seven crops in a third of a game hour).
+- `damageAccum` is not saved (only `saltExposed` is), so a restart also clears it.
 
 So "48 accumulated hours" is net: an hour outside the band adds 1, an hour inside takes off 0.1. A crop that is 6 hours too cold every night and fine for 18 hours nets 4.2 hours a day and dies on about the twelfth night (computed). Ripe crops never die of cold.
 
