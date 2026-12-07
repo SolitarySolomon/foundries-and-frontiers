@@ -211,6 +211,95 @@ namespace FoundriesFrontiers
 
         // --- the recursion ------------------------------------------------------------
 
+        /// <summary>Everything each thing can be made from, through any route at any depth.</summary>
+        private readonly Dictionary<CollectibleObject, HashSet<CollectibleObject>> madeFrom =
+            new Dictionary<CollectibleObject, HashSet<CollectibleObject>>(ReferenceEqualityComparer.Instance);
+
+        /// <summary>
+        /// Whether a settled price for this thing might not hold for the recursion running now,
+        /// because something it can be made from is still being priced further up.
+        ///
+        /// A settled price is the cheapest route with nothing excluded. Inside a recursion the
+        /// thing in progress is excluded, so a route through it is not open, and reusing the
+        /// settled price walks through it anyway. That made prices depend on the order they
+        /// were asked in: priced first, dry grass has no recipe price and a hay bed costs 12;
+        /// priced after the bed, dry grass costs the bed over the 18 grass pulling it apart
+        /// gives, the bale four of them make costs 5.33, and the same bed 16. A thing that
+        /// cannot be made from anything in progress has no such route, and its settled price
+        /// is the answer.
+        /// </summary>
+        private bool MayNeedInProgress(CollectibleObject obj)
+            => making.Count > 0 && MadeFrom(obj).Overlaps(making);
+
+        private HashSet<CollectibleObject> MadeFrom(CollectibleObject obj)
+        {
+            if (madeFrom.TryGetValue(obj, out HashSet<CollectibleObject> known)) return known;
+
+            HashSet<CollectibleObject> all = NewSet();
+            var todo = new Stack<CollectibleObject>();
+            todo.Push(obj);
+            while (todo.Count > 0)
+            {
+                CollectibleObject o = todo.Pop();
+                if (!ReferenceEquals(o, obj) && madeFrom.TryGetValue(o, out HashSet<CollectibleObject> done))
+                {
+                    all.UnionWith(done);
+                    continue;
+                }
+                foreach (CollectibleObject input in DirectInputs(o))
+                {
+                    if (all.Add(input)) todo.Push(input);
+                }
+            }
+            madeFrom[obj] = all;
+            return all;
+        }
+
+        /// <summary>What any one route to this thing takes in, one level down, fuel included.</summary>
+        private IEnumerable<CollectibleObject> DirectInputs(CollectibleObject obj)
+        {
+            if (gridByOutput.TryGetValue(obj, out List<GridRecipe> grids))
+            {
+                foreach (GridRecipe recipe in grids)
+                {
+                    if (recipe?.ResolvedIngredients == null) continue;
+                    foreach (CraftingRecipeIngredient ing in recipe.ResolvedIngredients)
+                    {
+                        if (ing == null || ing.IsTool || !ing.Consume || ing.ReturnedStack != null) continue;
+                        foreach (CollectibleObject c in Candidates(ing)) yield return c;
+                    }
+                }
+            }
+
+            if (clayByOutput.TryGetValue(obj, out List<ClayFormingRecipe> clays))
+            {
+                foreach (ClayFormingRecipe recipe in clays)
+                {
+                    if (recipe?.Ingredient == null) continue;
+                    foreach (CollectibleObject c in Candidates(recipe.Ingredient)) yield return c;
+                }
+            }
+
+            if (transformsByOutput.TryGetValue(obj, out List<Transform> transforms))
+            {
+                foreach (Transform t in transforms)
+                {
+                    if (t.Input == null) continue;
+                    yield return t.Input;
+                    if (!t.KilnFired || !TryKilnStages(t.Input, out JArray stages, out JObject mats)) continue;
+                    foreach (JToken stage in stages)
+                    {
+                        if (mats[stage?.ToString() ?? ""] is not JArray options) continue;
+                        foreach (JToken opt in options)
+                        {
+                            CollectibleObject fuel = Resolve(opt?["type"]?.ToString(), opt?["code"]?.ToString());
+                            if (fuel != null) yield return fuel;
+                        }
+                    }
+                }
+            }
+        }
+
         /// <summary>
         /// The cheapest route to one of these. <paramref name="leaned"/> collects anything
         /// in progress further up that this answer depended on through a loop or the depth
@@ -219,7 +308,7 @@ namespace FoundriesFrontiers
         private float? Make(CollectibleObject obj, Pricing mode, int depth, HashSet<CollectibleObject> leaned)
         {
             Dictionary<CollectibleObject, float?> memo = madeCost[(int)mode];
-            if (memo.TryGetValue(obj, out float? known)) return known;
+            if (memo.TryGetValue(obj, out float? known) && !MayNeedInProgress(obj)) return known;
 
             if (depth > RecipeDepthLimit || making.Contains(obj))
             {
@@ -444,24 +533,7 @@ namespace FoundriesFrontiers
             int load = KilnLoad(input);
             if (load <= 0) return null;
 
-            if (!pitKilnLooked)
-            {
-                pitKilnLooked = true;
-                pitKiln = api.World.GetBlock(new AssetLocation("game", "pitkiln"));
-            }
-            if (pitKiln?.Attributes == null) return null;
-
-            if (pitKiln.Attributes["modelConfigs"]?.Token is not JObject configs) return null;
-            if (pitKiln.Attributes["buildMats"]?.Token is not JObject mats) return null;
-
-            // The same choice BlockPitkiln makes: the first model config whose key matches
-            // the item's code, in the order the file lists them.
-            JToken config = null;
-            foreach (JProperty p in configs.Properties())
-            {
-                if (WildcardUtil.Match(new AssetLocation(p.Name), input.Code)) { config = p.Value; break; }
-            }
-            if (config?["buildMatCodes"] is not JArray stages || stages.Count == 0) return null;
+            if (!TryKilnStages(input, out JArray stages, out JObject mats)) return null;
 
             float total = 0;
             foreach (JToken stage in stages)
@@ -484,6 +556,35 @@ namespace FoundriesFrontiers
             }
 
             return total / load;
+        }
+
+        /// <summary>
+        /// The pit kiln's build stages for this item and the fuel options per stage, the same
+        /// choice BlockPitkiln makes: the first model config whose key matches the item's code,
+        /// in the order the file lists them.
+        /// </summary>
+        private bool TryKilnStages(CollectibleObject input, out JArray stages, out JObject mats)
+        {
+            stages = null;
+            mats = null;
+            if (!pitKilnLooked)
+            {
+                pitKilnLooked = true;
+                pitKiln = api.World.GetBlock(new AssetLocation("game", "pitkiln"));
+            }
+            if (pitKiln?.Attributes == null) return false;
+
+            if (pitKiln.Attributes["modelConfigs"]?.Token is not JObject configs) return false;
+            mats = pitKiln.Attributes["buildMats"]?.Token as JObject;
+            if (mats == null) return false;
+
+            JToken config = null;
+            foreach (JProperty p in configs.Properties())
+            {
+                if (WildcardUtil.Match(new AssetLocation(p.Name), input.Code)) { config = p.Value; break; }
+            }
+            stages = config?["buildMatCodes"] as JArray;
+            return stages != null && stages.Count > 0;
         }
 
         /// <summary>How many of this one ground storage pile holds, which is one pit kiln load.</summary>

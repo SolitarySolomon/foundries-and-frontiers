@@ -225,9 +225,79 @@ namespace BlueprintForge
             return cost;
         }
 
+        // ResourceTable.MayNeedInProgress: a settled price is reused inside a recursion only
+        // when nothing it can be made from is still being priced, or prices depend on the
+        // order they were asked in (a hay bed came out at 12 earth or 16).
+        private readonly Dictionary<Obj, HashSet<Obj>> madeFrom = new();
+
+        private bool MayNeedInProgress(Obj o) => making.Count > 0 && MadeFrom(o).Overlaps(making);
+
+        private HashSet<Obj> MadeFrom(Obj o)
+        {
+            if (madeFrom.TryGetValue(o, out var known)) return known;
+            var all = new HashSet<Obj>();
+            var todo = new Stack<Obj>();
+            todo.Push(o);
+            while (todo.Count > 0)
+            {
+                Obj x = todo.Pop();
+                if (!x.Equals(o) && madeFrom.TryGetValue(x, out var done)) { all.UnionWith(done); continue; }
+                foreach (Obj input in DirectInputs(x)) if (all.Add(input)) todo.Push(input);
+            }
+            madeFrom[o] = all;
+            return all;
+        }
+
+        private IEnumerable<Obj> DirectInputs(Obj o)
+        {
+            foreach (var (_, recipe, names) in GridRecipesMaking(o))
+            {
+                if (recipe["ingredients"] is not JObject ings) continue;
+                foreach (var (key, _) in PatternCounts(recipe))
+                {
+                    if (ings[key] is not JObject ing || !Consumed(ing)) continue;
+                    foreach (Obj c in Candidates(ing, names)) yield return c;
+                }
+            }
+            foreach (var (recipe, names) in ClayRecipesMaking(o))
+            {
+                if (recipe["ingredient"] is not JObject ing) continue;
+                foreach (Obj c in Candidates(ing, names)) yield return c;
+            }
+            foreach (Transform t in TransformsMaking(o))
+            {
+                yield return t.Input;
+                if (t.KilnLoad <= 0) continue;
+                foreach (Obj fuel in KilnFuelOptions(t.Input)) yield return fuel;
+            }
+        }
+
+        private IEnumerable<Obj> KilnFuelOptions(Obj input)
+        {
+            if (!game.Resolve("pitkiln", out JObject kiln, out _)) yield break;
+            if (kiln["attributes"]?["modelConfigs"] is not JObject configs) yield break;
+            if (kiln["attributes"]?["buildMats"] is not JObject mats) yield break;
+            JToken config = null;
+            foreach (JProperty p in configs.Properties())
+            {
+                if (GameAssets.WildcardMatch(GameAssets.StripDomain(p.Name), input.Code)) { config = p.Value; break; }
+            }
+            if (config?["buildMatCodes"] is not JArray stages) yield break;
+            foreach (JToken stage in stages)
+            {
+                if (mats[(string)stage] is not JArray options) continue;
+                foreach (JObject opt in options.OfType<JObject>())
+                {
+                    bool isItem = string.Equals((string)opt["type"] ?? "block", "item", StringComparison.OrdinalIgnoreCase);
+                    var fuel = new Obj(isItem, GameAssets.StripDomain((string)opt["code"]));
+                    if ((isItem ? items : game).Exists(fuel.Code)) yield return fuel;
+                }
+            }
+        }
+
         private float? Make(Obj o, int depth, HashSet<Obj> leaned)
         {
-            if (honest.TryGetValue(o, out float? known)) return known;
+            if (honest.TryGetValue(o, out float? known) && !MayNeedInProgress(o)) return known;
             if (depth > DepthLimit || making.Contains(o)) { leaned.Add(o); return null; }
 
             making.Add(o);
