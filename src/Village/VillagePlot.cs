@@ -139,6 +139,19 @@ namespace FoundriesFrontiers
         /// </summary>
         [JsonProperty] public float EarthShare = -1f;
 
+        /// <summary>
+        /// How much of a clay pit's own walls turned out to be raw clay, as a share of the
+        /// diggable ground in them. Negative means nobody has looked yet.
+        ///
+        /// Same survey as the quarry's overburden, read off the ground beside the pit, and
+        /// for the same reason: a shift at the face gives what the pit is actually cut
+        /// through, clay at this share and the soil around it the rest of the time.
+        /// </summary>
+        [JsonProperty] public float ClayShare = -1f;
+
+        /// <summary>The raw clay block the pit's walls mostly hold, sampled for its drop.</summary>
+        [JsonProperty] public string ClayBlock;
+
         /// <summary>The block code of whatever the overburden mostly is, if any.</summary>
         [JsonProperty] public string OverburdenBlock;
 
@@ -289,7 +302,8 @@ namespace FoundriesFrontiers
              + ", t" + Tier + ", " + State.ToString().ToLowerInvariant()
              + ", " + WorkerIds.Count + "/" + WorkerCap + " working"
              + (SeamRichness >= 0 ? ", " + SeamGrade + " seam" : "")
-             + (EarthShare >= 0 ? ", " + (EarthShare * 100f).ToString("0") + "% earth" : "");
+             + (EarthShare >= 0 ? ", " + (EarthShare * 100f).ToString("0") + "% earth" : "")
+             + (ClayShare >= 0 ? ", " + (ClayShare * 100f).ToString("0") + "% clay" : "");
 
         /// <summary>The survey in one word, which is what anybody actually wants to know.</summary>
         [JsonIgnore] public string SeamGrade

@@ -589,6 +589,29 @@ namespace FoundriesFrontiers
             [JsonProperty] public int QuarryStonePerTurn = 2;
 
             /// <summary>
+            /// How deep the middle of a clay pit is cut, in blocks. Same stepped shape as
+            /// a quarry, shallower, because worldgen lays clay as a surface band a few
+            /// blocks thick and a pit that cuts through it into rock is a potter standing
+            /// on stone with a shovel. Cut once; after that the potter works the face.
+            /// </summary>
+            [JsonProperty] public int ClayPitDepthBlocks = 2;
+
+            /// <summary>
+            /// How much one turn at a clay pit face gives, as a multiplier on the ground's
+            /// own drop. A raw clay block drops about 4.5 clay (1.22.7 blocktypes/soil/
+            /// clay.json), so 1 is one block's worth a shift: already more than a quarry
+            /// shift is worth to the ledger, which is why this is not 2 like the quarry.
+            /// </summary>
+            [JsonProperty] public int ClayPitPerTurn = 1;
+
+            /// <summary>
+            /// The least share of clay in a clay pit's walls worth working. Below it the
+            /// pit is given up and the village looks for clay elsewhere. A judgement, not
+            /// a measurement: under a quarter, the potter is mostly digging earth.
+            /// </summary>
+            [JsonProperty] public float ClayPitMinShare = 0.25f;
+
+            /// <summary>
             /// How deep a mine mouth is cut. Same stepped shape as a quarry, smaller.
             ///
             /// Everything below it is surveyed rather than dug, so this number is about

@@ -1079,7 +1079,7 @@ namespace FoundriesFrontiers
                 case "site":
                 {
                     if (!ParseKind(what, out EnumPlotKind kind)) return UnknownKind(what);
-                    VillagePlot plot = reg.SitePlot(v, kind, out string error);
+                    VillagePlot plot = reg.SitePlot(v, kind, out string error, byCommand: true);
                     if (plot == null) return TextCommandResult.Error(error ?? "Could not site it.");
                     reg.ShowPlots(player, v);
                     return TextCommandResult.Success(
@@ -1851,7 +1851,7 @@ namespace FoundriesFrontiers
             {
                 EnumTrade.Lumberjack, EnumTrade.Farmer, EnumTrade.Herder,
                 EnumTrade.Forager, EnumTrade.Builder,
-                EnumTrade.Quarrier, EnumTrade.Miner
+                EnumTrade.Quarrier, EnumTrade.Miner, EnumTrade.Potter
             };
 
             var sb = new System.Text.StringBuilder();

@@ -271,10 +271,13 @@ namespace FoundriesFrontiers
 
             at ??= entity.World.BlockAccessor.GetBlock(face);
             entity.Api.Logger.Notification(
-                "[F&F] {0} cannot open the face of plot #{1}: {2} is in the way and will not be cut. "
-                + "Usually the rock needs a better pickaxe than tier {3}.",
-                Label(), plot.Id, at?.Code?.ToString() ?? "something", Villager?.ToolTier ?? 0);
+                "[F&F] {0} cannot open the face of plot #{1}: {2} is in the way and will not be cut. {3}",
+                Label(), plot.Id, at?.Code?.ToString() ?? "something", BlockedFaceHint);
         }
+
+        /// <summary>The likely reason a face will not open, said after the block in the way.</summary>
+        protected virtual string BlockedFaceHint
+            => "Usually the rock needs a better pickaxe than tier " + (Villager?.ToolTier ?? 0) + ".";
 
         /// <summary>
         /// Anything the job wants done once, the first time the face is ready. The mine

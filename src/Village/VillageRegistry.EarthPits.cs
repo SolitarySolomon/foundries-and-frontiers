@@ -51,6 +51,34 @@ namespace FoundriesFrontiers
         private readonly Dictionary<long, double> noTerraceUntil = new Dictionary<long, double>();
 
         /// <summary>
+        /// How long a village leaves clay ground alone after finding none in its claim, in
+        /// game days. Not saved, like the terrace stamp. A claim's clay does not appear
+        /// overnight, but the claim can grow, and a day is cheap.
+        /// </summary>
+        private const double NoClayRetryDays = 1.0;
+
+        private readonly Dictionary<long, double> noClayUntil = new Dictionary<long, double>();
+
+        /// <summary>
+        /// Whether this village has no clay pit to give a potter: its culture refuses the
+        /// ground, or it looked lately and found no clay. A potter in such a village
+        /// forages instead of standing at the storehouse.
+        /// </summary>
+        public void NoteNoClay(Village village)
+        {
+            if (village == null) return;
+            noClayUntil[village.Id] = sapi.World.Calendar.TotalDays + NoClayRetryDays;
+        }
+
+        public bool NoClayGround(Village village)
+        {
+            if (village == null) return false;
+            if (Refuses(village, EnumPlotKind.ClayPit, out string _)) return true;
+            return noClayUntil.TryGetValue(village.Id, out double until)
+                && sapi.World.Calendar.TotalDays < until;
+        }
+
+        /// <summary>
         /// Called on a terrace plot just sited. Turns it into an earth pit, sized to the
         /// shortfall, when that is the only way the village will get its earth; otherwise
         /// leaves it an ordinary terrace.

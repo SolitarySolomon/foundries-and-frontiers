@@ -27,6 +27,11 @@
   "Forager":        "Knife",
   "Builder":        "Shovel",
 
+  // Digs the clay pit until the potter has a wheel and a kiln (BUILD_ORDER E7). Raw
+  // clay comes up by hand in the game, but the face breaks no block, so the shovel is
+  // what the work wears down instead.
+  "Potter":         "Shovel",
+
   // Stone and metal
   "Miner":          "Pickaxe",
   "Quarrier":       "Pickaxe",
@@ -46,6 +51,6 @@
   "Swordsman":      "Sword",
   "Archer":         "Bow"
 
-  // No entry, and none wanted: Headman, FireTender, Potter, Miller, Baker, Healer,
+  // No entry, and none wanted: Headman, FireTender, Miller, Baker, Healer,
   // Trader. Their work is a workstation or a conversation rather than something held.
 }

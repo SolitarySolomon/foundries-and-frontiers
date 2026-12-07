@@ -29,7 +29,7 @@ namespace FoundriesFrontiers
         /// </summary>
         /// <param name="claimants">Workers asking for this plot who do not hold one of its
         /// kind yet. One for a worker's claim and for the dev command.</param>
-        public VillagePlot SitePlot(Village village, EnumPlotKind kind, out string error, int claimants = 1)
+        public VillagePlot SitePlot(Village village, EnumPlotKind kind, out string error, int claimants = 1, bool byCommand = false)
         {
             error = null;
             if (village == null) { error = "No village."; return null; }
@@ -70,11 +70,27 @@ namespace FoundriesFrontiers
                 return null;
             }
 
+            if (kind == EnumPlotKind.ClayPit && !byCommand && NoClayGround(village))
+            {
+                error = "Looked for clay lately and found none in the claim.";
+                return null;
+            }
+
             int half = HalfSizeFor(kind);
             BlockPos site = FindSite(village, kind, half, out int builtOn);
 
             if (site == null)
             {
+                // **No clay is an answer that holds for a while.** Most claims have none
+                // (worldgen lays clay rarely, and only where it rains), and without this
+                // every potter re-read the whole claim every thirty seconds for ever.
+                // Only when the ground said no: a site refused because something is built
+                // on it is a crowded claim, not a claim without clay.
+                if (kind == EnumPlotKind.ClayPit && builtOn == 0)
+                {
+                    noClayUntil[village.Id] = sapi.World.Calendar.TotalDays + NoClayRetryDays;
+                }
+
                 error = "Found no ground in the claim flat and clear enough for a "
                       + kind.ToString().ToLowerInvariant() + ".";
 
@@ -1139,6 +1155,15 @@ namespace FoundriesFrontiers
             // A quarter of the plot underwater is a lake, whatever the height map says.
             if (wet * 4 > counted) return 0;
 
+            // **A clay pit needs clay.** Every other kind prefers its ground and makes do
+            // without it, which is right for a woodlot a village can plant. Clay cannot be
+            // planted, so a pit sited where the sample found none is a hole for nothing.
+            //
+            // And a real band of it, not a fleck: a quarter of the samples. One clay column
+            // in twenty-five let a pit be sited on the rim of a deposit, cut where there
+            // was none, and give soil nearly every shift.
+            if (kind == EnumPlotKind.ClayPit && (wanted == 0 || wanted * 4 < counted)) return 0;
+
             usable = true;
 
             float flatness = 1f - (maxY - minY) / (float)Math.Max(1, cfg.FlatnessTolerance);
@@ -1174,7 +1199,12 @@ namespace FoundriesFrontiers
                     return g.StartsWith("rock") || g.StartsWith("stone") || g.Contains("gravel");
 
                 case EnumPlotKind.ClayPit:
-                    return g.Contains("clay") || g.StartsWith("sand") || g.Contains("peat");
+                    // Raw clay at the surface, and nothing else. Sand and peat used to
+                    // count, which sited clay pits on beaches: a pit with no clay in it is
+                    // a potter digging sand for ever. Worldgen lays clay deposits as the
+                    // top layer, grass and all (rawclay-*-verysparse), so the surface is
+                    // where to look.
+                    return g.StartsWith("rawclay-");
 
                 default:
                     return true;

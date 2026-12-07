@@ -428,6 +428,12 @@
 						priorityForCancel: 1.7
 					},
 					{
+						// The clay pit, the potter's until there is a wheel and a kiln.
+						code: "ffclaypit",
+						priority: 1.7,
+						priorityForCancel: 1.7
+					},
+					{
 						// Below the rest: foraging is what a villager does when their real
 						// trade has nothing for them, and it is the one job that always
 						// has somewhere to go.

@@ -246,7 +246,7 @@ namespace FoundriesFrontiers
         /// Material and grade, dropping whatever comes after: soil-medium-normal and
         /// soil-medium-none group together, gravel-granite stays its own thing.
         /// </summary>
-        private static string Grouped(AssetLocation code)
+        internal static string Grouped(AssetLocation code)
         {
             string path = code?.Path ?? "";
             int first = path.IndexOf('-');

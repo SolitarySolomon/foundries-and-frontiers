@@ -720,6 +720,11 @@ Nothing in Phase D can place a building until this exists.
       `GenDeposits.Deposits` in `Vintagestory.ServerMods` exposes the deposit variants the
       prospecting pick uses, so mine-head yields really can be seeded from local geology.
       8–12% floor so nowhere is bricked; scales with tier.
+      *0.21.0: the clay pit exists.* The potter cuts a shallow pit into a surface clay
+      deposit and works its face at the clay share surveyed from its walls. Quarry and mine
+      head were already in place from B13. Still open here: tier scaling, and the "nowhere
+      is bricked" floor, which clay deliberately does not have: a claim with no clay has
+      none, and that is a reason to trade.
 - [ ] **E6 · The craft chain:** *the tier gate on item forms already exists in
       `config/resources.json`: each pool lists the shapes its value can take and the tier
       that unlocks each. Planks at tier 2, fired brick at 3, iron at 4. This step is what

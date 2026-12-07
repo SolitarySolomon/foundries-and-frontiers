@@ -71,7 +71,17 @@ namespace FoundriesFrontiers
         }
 
         private bool IsStoneWorkerWithoutPick(EnumTrade trade)
-            => ((trade == EnumTrade.Quarrier || trade == EnumTrade.Miner) && !HoldsTradeTool())
+            => ((trade == EnumTrade.Quarrier || trade == EnumTrade.Miner
+                 // A potter with no shovel cannot open a clay pit, and a stone shovel is
+                 // paid for in stone and wood, which is what foraging brings in.
+                 || trade == EnumTrade.Potter) && !HoldsTradeTool())
+               // A potter in a village with no clay, or whose culture will not dig it, has
+               // no pit to go to, shovel or not. Picking stone beats standing about.
+               // The pause is village-wide, so a potter with a good pit of their own is left
+               // to it: one potter failing to site a pit is no reason to send the other one
+               // picking pebbles between shifts.
+               || (trade == EnumTrade.Potter && Registry != null && Registry.NoClayGround(Home)
+                   && Registry.WorkablePlotOf(Home, entity.EntityId, EnumPlotKind.ClayPit) == null)
                // A lumberjack with no axe cannot fell anything either, and a stone axe is
                // paid for in stone, which is what foraging brings in.
                || (trade == EnumTrade.Lumberjack && entity.RightHandItemSlot?.Itemstack?.Collectible is not ItemAxe);
