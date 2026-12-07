@@ -185,12 +185,14 @@ locks before and after each command. Use it for every git call; plain `git` will
 
 ## State of play
 
-Version **0.18.0**: everything left open at 0.17.0 fixed, plot caps (need plus one, on a grid),
+Version **0.19.0**: land claims respected by every village activity, buildings that level up
+with the village, blueprints and stone prices sized to each tier (`docs/TIER_BUDGET.md`), and
+the crop-death cascade fixed. Before it, 0.18.0: everything left open at 0.17.0 fixed, plot caps (need plus one, on a grid),
 villagers opening doors, and the blueprint block catalogue in `tools/BlueprintForge`. Before it,
 0.17.0 was three passes over 0.16.0 (which fixed section B), merged: performance,
 mod compatibility and a defect hunt. The top of `docs/HANDOFF.md` lists what each did, what
 was found and left for a decision, and the in-game checks in order. **None of 0.16.0 to
-0.18.0 has been run in game.** Two things from it to keep in mind when writing code:
+0.19.0 has been run in game.** Two things from it to keep in mind when writing code:
 
 - **Lists of block and entity codes belong in `config/compat.json`** (read through
   `src/Core/CompatLists.cs`), not in the code, so other mods can extend them with a patch.

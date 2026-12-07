@@ -252,9 +252,9 @@ namespace FoundriesFrontiers
         {
             var cfg = FFConfig.Current.Build;
 
-            // Claimed land is the claimant's, for an upgrade as for a new building. The check
-            // covers the footprint plus the one block levelling may cut or fill round it.
-            if (!LandClaims.AreaAllows(village, x - 1, z - 1, x + w, z + d)) return "it would reach onto claimed land";
+            // Claimed land is the claimant's, for an upgrade as for a new building: the same
+            // bare footprint FindBuildSite, PlaceSlice and the claim release check.
+            if (!LandClaims.AreaAllows(village, x, z, x + w - 1, z + d - 1)) return "it would reach onto claimed land";
             if (Overlapping(village, x, z, x + w - 1, z + d - 1) != null) return "it would cover a plot";
             if (OverlapsASite(village, x, z, w, d, old, self)) return "it would come too close to another building";
             if (CoversAFixture(village, x, z, x + w - 1, z + d - 1)) return "it would cover the cairn or the storehouse";
@@ -585,6 +585,15 @@ namespace FoundriesFrontiers
                 if ((ba.GetBlock(at, layer)?.BlockId ?? -1) != there.BlockId) continue;
 
                 if (taken >= budget) { more = true; break; }
+
+                // The old building is the village's, but a part of it outside the new footprint
+                // is not covered by PlaceSlice's claim check. Ask per block.
+                if (!LandClaims.Allows(village, at))
+                {
+                    Stuck(village, site, "the old " + there.Code?.ToShortString() + " at " + at + " stands on claimed land");
+                    FinishSalvage(village, credited);
+                    return taken;
+                }
 
                 // Siting and payment both refuse a building with anything stored in it, so this
                 // is something put there since the money moved, and the building is already

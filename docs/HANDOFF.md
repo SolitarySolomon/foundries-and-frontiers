@@ -10,7 +10,67 @@ and this file wins on what is broken.
 
 ---
 
-## Status at 0.18.0 (newest; read this first)
+## Status at 0.19.0 (newest; read this first)
+
+Three branches on 0.18.0, each with its own two review rounds, merged with one more review
+of the merge. **None of it has been run in game.** Full notes, in-game checks included, are
+in the side-session notes folder (`crop-death.md`, `land-claims.md`, `blueprints-tiers.md`).
+
+- **Crop deaths.** The engine keeps a crop's weather damage on the farmland and resets it
+  only when a crop block is broken the normal way or on a later empty update. The farmer
+  cleared dead crops with `SetBlock` and re-sowed at once, so every new crop inherited a
+  counter already past 48 hours and died, and the field ran through its whole seed list.
+  The farmer now calls the engine's own reset, a first death inside 44 game hours of sowing
+  is refused, and saves from before the fix have the cascade of false deaths forgotten on
+  load. The four Turf Shelters in Corey's log came from `/ff village build`; the cap holds.
+- **Land claims.** Every village activity respects player claims (`src/Core/LandClaims.cs`):
+  founding, plots, sites, building, terracing, canopy clearing, irrigation, every job's work,
+  felling (a tree is left if any block of it is claimed), culling, doors, beds and
+  workstations. A plot or open site later claimed is let go (sites refunded, crops left
+  standing). Claims never stop walking; the engine has none. **The founder's own claims do
+  not stop their village** (`LandClaims.FounderClaimsOpen`, default true). Villages made
+  before 0.19.0 have no founder: run `/ff village founder me <id>` on them.
+- **Stone and prices.** A loose stone is 0.5 stone; a rock block is priced by its drops
+  (1.25). Buildings pay the crate's withdraw price per block, so building and the crate
+  agree. Recipe pricing no longer depends on the order it is asked in.
+- **Blueprints and tier costs.** `docs/TIER_BUDGET.md` sets what a village has at each tier.
+  Tier 0 buildings cost 13 to 36, hovels 102 to 216, headman's huts 161 to 356; no clay at
+  tier 0 or 1, because no job earns clay.
+- **Buildings level up with the village** (`src/Village/VillageRegistry.Upgrades.cs`,
+  `upgradesTo` in `config/buildings.json`). At tier 1 shelters become the culture's hovels
+  and the campfire becomes the commons firepit. The builder takes the old building down
+  roof first, crediting salvage, and builds the new one on the same spot; the village pays
+  the difference. `/ff village build upgrade` forces one.
+
+**Open, needs a decision or a later pass:**
+- **A village on flat ground can never house anyone.** Every bed costs earth, and earth only
+  comes from levelling slopes. Suggested: a forager with a knife cuts tall grass for dry
+  grass, as a player does. The most important follow-up.
+- **No job earns clay**, so no clay building can be afforded without a player.
+- **No tier 2 or higher buildings exist**, so nothing upgrades past tier 1, and the camp
+  larder has no tier 1 store to become.
+- **Upgrades in a tightly laid village may never happen.** Upgrade siting applies the full
+  plot margin and building separation (2 blocks each) to the grown footprint, and a hovel is
+  1 to 3 blocks wider a side than a shelter. A shelter with neighbours at the minimum gap on
+  opposite sides can never be upgraded, and stands for ever beside new hovels. Fix: measure
+  separation against the old footprint plus its growth, or reserve growth room when siting
+  tier 0 buildings. Found by the 0.19.0 merge review; not measured in game.
+- **A claim laid beside an upgrade mid-demolition leaves a ruin.** If a claim reaches only
+  the ring an upgrade grows into, the release gives the site up and the half-demolished old
+  building becomes a ruin on the village's own ground that nothing reuses. Fix: finish the
+  demolition (salvage credited) before giving the new site up, or re-site the upgrade.
+- Salvage needs the right tool: a builder with no axe gets nothing back for logs.
+- `planks-*-ns` has no recipe; harmless.
+- Everything still open from 0.18.0 below, apart from land claims, which are done.
+
+**First things to check in game:** `/ff village founder me <id>` on Denvers; `/ff buildings`
+against `docs/TIER_BUDGET.md`; a field after a crop dies re-sows and the new crop lives; claim
+land beside the village and see nothing cut, felled, tilled or built inside it;
+`/ff village tier 1` and watch a shelter come down and a hovel go up in its place.
+
+---
+
+## Status at 0.18.0
 
 0.18.0 fixes everything listed as open at 0.17.0, plus Corey's plot caps and the blueprint
 block catalogue. Seven branches, each with its own adversarial review rounds, merged with
