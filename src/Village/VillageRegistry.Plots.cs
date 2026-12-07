@@ -705,12 +705,16 @@ namespace FoundriesFrontiers
                 && village.CentreX >= minX && village.CentreX <= maxX
                 && village.CentreZ >= minZ && village.CentreZ <= maxZ) return true;
 
-            // A missing storehouse holds the spots PlaceStorehouse can actually choose,
-            // and the step around each. It searches straight out along the four
-            // directions, not a square, so this is a cross three wide reaching four out,
-            // rather than the whole nine by nine it used to hold: the four corners of
-            // that square were never somewhere the crate could go.
-            if (!village.HasStorehouse)
+            // The spots PlaceStorehouse can choose, and the step around each. It searches
+            // straight out along the four directions, not a square, so this is a cross
+            // three wide reaching four out, rather than the nine by nine it used to hold
+            // while the crate was missing: the corners of that square were never
+            // somewhere the crate could go.
+            //
+            // **Held whether or not the crate is standing.** Held only while it was
+            // missing, a house could go up across an arm while the crate stood, and when
+            // the crate was later lost the repair walked that arm, found the air in the
+            // house's room free, and put the crate on its floor or its roof.
             {
                 int cx = village.CentreX, cz = village.CentreZ;
                 int reach = StorehouseReach, side = StorehouseAccess;

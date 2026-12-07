@@ -112,13 +112,19 @@ namespace FoundriesFrontiers
             int dug = 0;
             int unreachable = 0;
             int refused = 0;
-            HashSet<(int, int)> refusedTiles = null;
+
+            // Merged into what earlier passes found, not replaced: a pass that cannot see
+            // a column (the day clock runs over unloaded villages too) says nothing about
+            // it, and dropping its refusal then held it bare again until somebody looked.
+            var wellKey = (village.Id, plot.Id);
+            refusedWellTiles.TryGetValue(wellKey, out HashSet<(int, int)> refusedTiles);
 
             foreach (var (x, z) in WellTiles(plot))
             {
                 switch (DigWell(ba, water, x, z))
                 {
-                    case EnumWellResult.Dug: dug++; break;
+                    case EnumWellResult.Dug: dug++; refusedTiles?.Remove((x, z)); break;
+                    case EnumWellResult.AlreadyWet: refusedTiles?.Remove((x, z)); break;
                     case EnumWellResult.Unreachable: unreachable++; break;
                     case EnumWellResult.Refused:
                         refused++;
@@ -133,8 +139,8 @@ namespace FoundriesFrontiers
             // of reach kept a refused one reaped and unsown for as long as that took,
             // possibly for good. DigWell refuses before it touches anything, so the
             // ground is as it was and the farmer simply goes back to sowing it.
-            if (refusedTiles != null) refusedWellTiles[(village.Id, plot.Id)] = refusedTiles;
-            else refusedWellTiles.Remove((village.Id, plot.Id));
+            if (refusedTiles != null && refusedTiles.Count > 0) refusedWellTiles[wellKey] = refusedTiles;
+            else refusedWellTiles.Remove(wellKey);
 
             // **Only flag it when every column has been seen.**
             //

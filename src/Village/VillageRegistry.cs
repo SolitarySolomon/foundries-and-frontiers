@@ -680,7 +680,7 @@ namespace FoundriesFrontiers
 
             // Whatever plot they held was the old village's. ReleasePlot only clears it
             // when the old village is still on the books.
-            villager.ClearPlot();
+            if (villager.PlotId != 0) villager.ClearPlot();
             villager.VillageId = 0;
             villager.RefreshNameTag();
         }
@@ -719,7 +719,7 @@ namespace FoundriesFrontiers
                 // the design says orphans look for a new home rather than vanishing.
                 // Its plot went with the village.
                 villager.VillageId = 0;
-                villager.ClearPlot();
+                if (villager.PlotId != 0) villager.ClearPlot();
                 villager.RefreshNameTag();
                 return;
             }
@@ -1310,9 +1310,37 @@ namespace FoundriesFrontiers
         private readonly Dictionary<(long Village, string Part), RepairRefusal> repairRefusals =
             new Dictionary<(long, string), RepairRefusal>();
 
+        /// <summary>
+        /// Whether a refused repair is still waiting out its backoff. While it waits, a
+        /// reason nobody near has heard yet is offered again, so a player who arrives
+        /// halfway through an eight day wait learns why the cairn is missing, and the
+        /// skip is logged at debug level so a test that sees nothing happen can find out.
+        /// </summary>
         private bool RepairWaiting(Village v, string part)
-            => repairRefusals.TryGetValue((v.Id, part), out RepairRefusal r)
-               && sapi.World.Calendar.TotalDays < r.NotBefore;
+        {
+            if (!repairRefusals.TryGetValue((v.Id, part), out RepairRefusal r)) return false;
+            if (sapi.World.Calendar.TotalDays >= r.NotBefore) return false;
+
+            if (!r.Told && r.Reason != null && TellNear(v, v.Name + " cannot put its " + part + " back: " + r.Reason + ".") > 0)
+            {
+                r.Told = true;
+            }
+
+            sapi.Logger.VerboseDebug("[F&F] {0} is not trying its {1} again until day {2:0.#}: {3}",
+                v.Name, part, r.NotBefore, r.Reason);
+            return true;
+        }
+
+        /// <summary>
+        /// Forgets the backoff on a village's repairs. A forced day is somebody asking for
+        /// the repair to run now, and the calendar does not move for one, so without this
+        /// every forced day after a refusal skipped the repair in silence.
+        /// </summary>
+        private void ResetRepairBackoff(Village v)
+        {
+            repairRefusals.Remove((v.Id, RepairCairn));
+            repairRefusals.Remove((v.Id, RepairStorehouse));
+        }
 
         /// <summary>
         /// **A refused repair says why, once, and then asks less often.**
@@ -1439,6 +1467,7 @@ namespace FoundriesFrontiers
         public void ForceDay(Village v)
         {
             if (v == null || !byId.ContainsKey(v.Id)) return;
+            ResetRepairBackoff(v);
             SimulateDay(v, true, false);
         }
 
@@ -2323,6 +2352,9 @@ namespace FoundriesFrontiers
 
         private bool warnedNotSaving;
 
+        /// <summary>Set once this load has kept, or found, its copy of unreadable data. One per load at most.</summary>
+        private bool keptUnreadable;
+
         private void OnSaveGameLoaded()
         {
             byId.Clear();
@@ -2332,6 +2364,7 @@ namespace FoundriesFrontiers
             unreadRemains = null;
             saveUnreadable = false;
             warnedNotSaving = false;
+            keptUnreadable = false;
             nextId = 1;
 
             // Only set when everything below was read. Setting it regardless, as this did,
@@ -2497,7 +2530,7 @@ namespace FoundriesFrontiers
         /// </summary>
         private void KeepUnreadable(byte[] raw, string fingerprint)
         {
-            if (raw == null || raw.Length == 0) return;
+            if (raw == null || raw.Length == 0 || keptUnreadable) return;
             try
             {
                 string key = SaveKey + "-unreadable-" + (fingerprint ?? Fingerprint(raw));
@@ -2505,11 +2538,13 @@ namespace FoundriesFrontiers
                 if (had != null && had.Length > 0)
                 {
                     sapi.Logger.Warning("[F&F] The unreadable village data is already kept in the save under '{0}'.", key);
+                    keptUnreadable = true;
                     return;
                 }
 
                 sapi.WorldManager.SaveGame.StoreData(key, raw);
                 sapi.Logger.Warning("[F&F] Kept a copy of the unreadable village data in the save under '{0}'.", key);
+                keptUnreadable = true;
             }
             catch (Exception e)
             {
