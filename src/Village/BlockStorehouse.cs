@@ -28,6 +28,49 @@ namespace FoundriesFrontiers
             return text.Length > 0 ? text : base.GetPlacedBlockInfo(world, pos, forPlayer);
         }
 
+        /// <summary>
+        /// A blast obeys the same rules as a pickaxe.
+        ///
+        /// The break refusal hangs off the player break event, and an explosion never
+        /// raises it: ServerMain.CreateExplosion calls OnBlockExploded on every block its
+        /// rays reach, and the default removes the block, drops it, and then calls the
+        /// block entity's OnBlockBroken. So a bomb next to a living village's crate dropped
+        /// a free storehouse block, and the safety net then put the crate back, leaving a
+        /// spare in the world. Refusing here works the way the game's own reinforcement
+        /// does, by not running the default at all.
+        ///
+        /// A crate that is not the one on record (a copy) goes quietly: no drop, and its
+        /// shelf copy is emptied rather than spilled. A ruin or a crate nobody owns is an
+        /// ordinary box and explodes like one.
+        /// </summary>
+        public override void OnBlockExploded(IWorldAccessor world, BlockPos pos, BlockPos explosionCenter,
+                                             EnumBlastType blastType, string ignitedByPlayerUid)
+        {
+            if (world.Side == EnumAppSide.Server
+                && world.BlockAccessor.GetBlockEntity(pos) is BlockEntityStorehouse be
+                && !be.Abandoned && be.VillageId != 0)
+            {
+                var registry = world.Api.ModLoader.GetModSystem<VillageRegistry>();
+                if (registry != null)
+                {
+                    if (registry.Get(be.VillageId) != null)
+                    {
+                        if (!registry.IsUnrecordedStorehouse(be)) return;
+
+                        be.Inventory?.Clear();
+                        world.BulkBlockAccessor.SetBlock(0, pos);
+                        return;
+                    }
+
+                    // A dead village's crate waiting to be settled is held, as it is against
+                    // a pickaxe: its shelves are a ledger copy, not anybody's goods.
+                    if (registry.MustHoldCrateOf(be.VillageId)) return;
+                }
+            }
+
+            base.OnBlockExploded(world, pos, explosionCenter, blastType, ignitedByPlayerUid);
+        }
+
         public override bool OnBlockInteractStart(IWorldAccessor world, IPlayer byPlayer, BlockSelection blockSel)
         {
             var be = world.BlockAccessor.GetBlockEntity(blockSel.Position) as BlockEntityStorehouse;
