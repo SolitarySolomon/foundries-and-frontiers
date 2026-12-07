@@ -272,7 +272,11 @@ namespace FoundriesFrontiers
 
             if (taken && World?.Side == EnumAppSide.Server && damage > 0)
             {
-                Entity from = damageSource?.SourceEntity ?? damageSource?.CauseEntity;
+                // The cause, not the source. For an arrow the source is the arrow itself and
+                // the cause is whoever fired it; reading the source first set the arrow as
+                // the threat, which usually died on impact, so a villager stood and was
+                // shot to death. GetCauseEntity is what the engine's own Die reads.
+                Entity from = damageSource?.GetCauseEntity();
                 if (from != null && from != this) NoteThreat(from);
             }
 
