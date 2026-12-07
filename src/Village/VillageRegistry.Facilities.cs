@@ -301,7 +301,7 @@ namespace FoundriesFrontiers
 
                 // A bed or workstation on a player's land claim is theirs to use, not the
                 // village's, unless the claim lets everyone use what is in it.
-                if (!LandClaims.Allows(v, x, y, z, ClaimAccess.Use)) return;
+                if (!LandClaims.Allows(v, x, y, z, ClaimAccess.Use)) { v.FacilitiesHeldByClaim = true; return; }
 
                 var facility = new VillageFacility
                 {
@@ -456,7 +456,7 @@ namespace FoundriesFrontiers
             Village home = VillageAt(pos);
             if (home == null || FacilityAt(home, pos) != null) return;
             if (!InFacilityBand(home, pos.X, pos.Y, pos.Z)) return;
-            if (!LandClaims.Allows(home, pos, ClaimAccess.Use)) return;
+            if (!LandClaims.Allows(home, pos, ClaimAccess.Use)) { home.FacilitiesHeldByClaim = true; return; }
 
             var facility = new VillageFacility
             {
@@ -504,7 +504,7 @@ namespace FoundriesFrontiers
                 if (f == null) continue;
 
                 // Claimed since it was filed. No need for the chunk: claims are in memory.
-                if (!LandClaims.Allows(v, f.X, f.Y, f.Z, ClaimAccess.Use)) { gone.Add(f); continue; }
+                if (!LandClaims.Allows(v, f.X, f.Y, f.Z, ClaimAccess.Use)) { gone.Add(f); v.FacilitiesHeldByClaim = true; continue; }
 
                 if (!IsChunkLoaded(f.X, f.Y, f.Z)) continue;
 

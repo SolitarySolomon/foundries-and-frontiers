@@ -41,7 +41,22 @@ namespace FoundriesFrontiers
 
             // Copied: a release does not add or remove villages, but nothing below should
             // have to know that.
-            foreach (Village v in new List<Village>(byId.Values)) ReleaseClaimedGround(v);
+            foreach (Village v in new List<Village>(byId.Values))
+            {
+                ReleaseClaimedGround(v);
+
+                // Beds and workstations held back by a claim come back when it goes, or
+                // shrinks off them. Nothing else would file them again short of a new
+                // building or a tier change. Only where the ground is loaded, because that
+                // is all a scan can see; the flag waits for a later change otherwise. The
+                // scan sets the flag again for anything a claim still covers.
+                if (v.FacilitiesHeldByClaim && IsLoaded(v))
+                {
+                    v.FacilitiesHeldByClaim = false;
+                    ScanFacilities(v);
+                    AssignBeds(v);
+                }
+            }
         }
 
         /// <summary>
@@ -79,10 +94,12 @@ namespace FoundriesFrontiers
                     if (claim == null) continue;
 
                     string why = "the ground is now land claimed by " + LandClaims.OwnerName(claim);
-                    bool paid = site.Paid;
+                    // What Abandon will actually do, not what it is meant to: with no record of
+                    // the payment and no plan left, it refunds nothing and logs a loss.
+                    bool refunded = site.Paid && (site.PaidCost != null || Buildings?.Get(site.PlanCode)?.LedgerCost != null);
                     Abandon(village, site, why);
                     lines.Add("the " + site.PlanCode + " going up at " + site.X + ", " + site.Z
-                              + (paid ? " (the unbuilt share of its cost refunded)" : "")
+                              + (refunded ? " (what was paid for the part never built refunded)" : "")
                               + ", now land claimed by " + LandClaims.OwnerName(claim));
                 }
             }
@@ -98,6 +115,7 @@ namespace FoundriesFrontiers
                     LandClaim claim = LandClaims.BlockingAt(village, f.X, f.Y, f.Z, ClaimAccess.Use);
                     if (claim == null) continue;
                     DropFacility(village, f);
+                    village.FacilitiesHeldByClaim = true;
                     lines.Add("the " + f.Kind.ToString().ToLowerInvariant() + " at " + f.X + ", " + f.Y + ", " + f.Z
                               + ", now land claimed by " + LandClaims.OwnerName(claim));
                 }

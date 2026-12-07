@@ -43,6 +43,13 @@ namespace FoundriesFrontiers
         [JsonProperty] public string FounderName;
 
         /// <summary>
+        /// Set when a bed or workstation was left unfiled, or dropped, because a land claim
+        /// covered it. While set, every change to the claims rescans the facilities, so they
+        /// come back when the claim goes. Saved, so that still happens after a restart.
+        /// </summary>
+        [JsonProperty] public bool FacilitiesHeldByClaim;
+
+        /// <summary>
         /// The wood the trees round here are made of, and the rock underneath.
         ///
         /// Every blueprint is hand-built in oak and granite and these are what it gets
