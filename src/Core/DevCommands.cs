@@ -1364,7 +1364,23 @@ namespace FoundriesFrontiers
 
                     VillageBuildSite site = reg.StartBuild(v, plan, out string error);
                     if (site == null) return TextCommandResult.Error(error ?? "Could not site it.");
-                    return TextCommandResult.Success("Sited " + site + ", costing " + plan.CostLine() + ".");
+
+                    // **This command skips the cap on purpose**, and the culture and tier
+                    // checks with it, so any building can be tested on demand. Say so when
+                    // it has, because a village with four shelters against a cap of two
+                    // otherwise reads as the village ignoring its own manifest. The count
+                    // is every site not abandoned, the same one the village's own choice
+                    // (RankFor) refuses at.
+                    string over = "";
+                    int count = VillageRegistry.CountBuilt(v, plan);
+                    int max = plan.Manifest?.MaxPerVillage ?? 0;
+                    if (max > 0 && count > max)
+                    {
+                        over = " That makes " + count + " against its cap of " + max
+                             + ": the command skips the cap, and " + v.Name + " would not have chosen it.";
+                    }
+
+                    return TextCommandResult.Success("Sited " + site + ", costing " + plan.CostLine() + "." + over);
                 }
             }
         }

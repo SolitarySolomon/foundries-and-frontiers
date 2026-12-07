@@ -200,6 +200,25 @@ namespace FoundriesFrontiers
         [JsonProperty] public Dictionary<string, double> CropDeaths = new Dictionary<string, double>();
 
         /// <summary>
+        /// When this field began its current run of each crop, by seed code, in game
+        /// days. Set by the first sowing of a crop with no entry, and removed when a death
+        /// of that crop is recorded, so the next sowing starts a new run.
+        ///
+        /// It is what lets a recorded death be checked against the game's own rule. The
+        /// engine kills a crop only after more than 48 net hours outside its temperature
+        /// band, so a crop that "died" sooner than that after the field first sowed it
+        /// was not killed by the weather, whatever the dead crop block says. See
+        /// VillageRegistry.RecordCropDeath for the one way that happened.
+        /// </summary>
+        [JsonProperty] public Dictionary<string, double> CropSownSince = new Dictionary<string, double>();
+
+        /// <summary>
+        /// The crop whose run CropSownSince was last stamped for. Compared against on each
+        /// successful sowing, so a switch is noticed even when the first sowing of the new
+        /// crop failed after CropCode had already been written.
+        /// </summary>
+        [JsonProperty] public string CropRunCode;
+        /// <summary>
         /// Game day after which this plot is worth looking at again, or negative if it
         /// never went quiet.
         ///

@@ -227,6 +227,14 @@ namespace FoundriesFrontiers
             Block now = ba.GetBlock(pos);
             if (now != null && now.Id != 0 && IsDeadCrop(now)) return false;
 
+            // **Reset the farmland's damage counters, as breaking a living crop does.**
+            // They live on the farmland, not the crop, and the one that killed this crop
+            // is still above 48. BlockCrop.OnBlockBroken resets them; a dead crop's break
+            // does not, and SetBlock calls neither. Left alone, whatever is sown here
+            // next dies on the farmland's next update, which is how one field ran
+            // through every crop it held in a few seconds.
+            ResetCropDamage(pos);
+
             // Written down after the clear succeeded, not before. The field now knows
             // this crop dies here and will choose something hardier for this square.
             //
@@ -234,7 +242,7 @@ namespace FoundriesFrontiers
             // crop too (ConsumeOnePortion, death reason Eaten), and one rabbit banning a
             // crop from a field for a year is not the climate saying anything.
             Village village = Home;
-            if (weather && village != null && Plot != null) Registry.RecordCropDeath(village, Plot, died);
+            if (weather && village != null && Plot != null && died != null) Registry.RecordCropDeath(village, Plot, died);
 
             if (ReservedForWater(pos)) TryUpgradeWater();
 
@@ -293,6 +301,20 @@ namespace FoundriesFrontiers
             }
 
             return Plot?.CropCode;
+        }
+
+        /// <summary>
+        /// Zeroes the damage counters on the farmland under a crop square, through the
+        /// engine's own reset (BlockEntitySoilNutrition.OnCropBlockBroken, which
+        /// BlockEntityFarmland extends to clear its damage flags too). Safe to call on a
+        /// square with no crop: with no crop the farmland's next update zeroes them anyway.
+        /// </summary>
+        private void ResetCropDamage(BlockPos cropPos)
+        {
+            if (entity.World.BlockAccessor.GetBlockEntity(cropPos.DownCopy()) is BlockEntityFarmland farm)
+            {
+                farm.OnCropBlockBroken();
+            }
         }
 
         // --- relaying ----------------------------------------------------------------
@@ -499,7 +521,24 @@ namespace FoundriesFrontiers
             // clears a frozen field and sows the same thing straight back. So for as long
             // as the field remembers the death it sows the hardiest crop it holds, read
             // at the field itself, and the one that died only if nothing else is left.
-            if (Registry.FieldHasRecentDeath(plot)) return Registry.HardiestSeedFor(village, plot);
+            //
+            // **Once chosen, it sticks.** A death drops the field's crop, the next sowing
+            // asks for the hardiest and writes it down, and every square after that sows
+            // the same thing for as long as there is seed and it has not died here too.
+            // Asking the hardiest question afresh on every square let the unmeasured
+            // fallback, which ranks by seed count, flip between two crops as each sowing
+            // took a seed, and the field came up in stripes.
+            if (Registry.FieldHasRecentDeath(plot))
+            {
+                if (chosen != null
+                    && Registry.SeedCount(village, chosen) > 0
+                    && !Registry.DiedHereRecently(plot, chosen)
+                    && !Exhausted(chosen, farm))
+                {
+                    return chosen;
+                }
+                return Registry.HardiestSeedFor(village, plot);
+            }
 
             if (chosen != null
                 && Registry.SeedCount(village, chosen) > 0
@@ -648,6 +687,15 @@ namespace FoundriesFrontiers
             // village has actually got, which is the bug this replaced.
             if (!Registry.TakeSeed(village, seedCode)) return false;
 
+            // **A new crop starts with clean counters.** NeedsSowing has already asked
+            // CanPlant, so nothing is standing here and the counters belong to whatever
+            // stood here last. If that died and was cleared by anything other than this
+            // farmer (a player, another mod, a builder), the counter that killed it is
+            // still above 48 and would kill this one on the farmland's next update. With
+            // no crop the engine would zero them on that update anyway; this only makes
+            // sure it happens before the seed goes in rather than after.
+            farm.OnCropBlockBroken();
+
             var slot = new DummySlot(new ItemStack(seed));
             var selection = new BlockSelection
             {
@@ -675,6 +723,9 @@ namespace FoundriesFrontiers
                 Registry.AddSeed(village, seedCode, 1);
                 return false;
             }
+
+            // After the seed is in the ground, never before.
+            Registry.NoteCropSown(Plot, seedCode);
 
             return true;
         }

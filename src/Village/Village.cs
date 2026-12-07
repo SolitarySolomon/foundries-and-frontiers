@@ -69,6 +69,14 @@ namespace FoundriesFrontiers
         [JsonProperty] public bool SeedKitGranted;
 
         /// <summary>
+        /// Whether the one-off repair of crop deaths written down by the damage-counter
+        /// bug has run (VillageRegistry.ForgetCascadeDeaths). Saved, so the repair never
+        /// runs over deaths the fixed code recorded. A village founded by the fixed code
+        /// starts with it set.
+        /// </summary>
+        [JsonProperty] public bool CropDeathsRepaired;
+
+        /// <summary>
         /// The seed codes whose crops survive a year here, worked out once from the
         /// crops' own temperature limits and the local climate. Empty until measured.
         /// </summary>

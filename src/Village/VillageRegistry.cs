@@ -215,6 +215,7 @@ namespace FoundriesFrontiers
                 CultureCode = cultureCode,
                 Name = chosen,
                 Tier = 0,
+                CropDeathsRepaired = true,
                 FoundedTotalDays = sapi.World.Calendar.TotalDays,
                 CentreX = centre.X,
                 CentreY = centre.Y,
@@ -2524,6 +2525,7 @@ namespace FoundriesFrontiers
                         v = t.ToObject<Village>();
                         if (v == null || v.Id <= 0) continue;
                         Normalise(v);
+                        ForgetCascadeDeaths(v);
                         byId[v.Id] = v;
                         loadedMembers[v.Id] = new List<FFVillager>();
                         RegisterFacilities(v);
