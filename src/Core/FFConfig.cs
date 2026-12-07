@@ -610,6 +610,14 @@ namespace FoundriesFrontiers
             /// that one stray block does not hold the village's only build slot for good.
             /// </summary>
             [JsonProperty] public double ObstructedGiveUpDays = 2.0;
+
+            /// <summary>
+            /// How many in-game days a site may wait for the village to afford it before the
+            /// village gives it up and chooses something it can pay for. Without a limit a
+            /// village that wanted a building it could not afford waited for it forever, and
+            /// held its only build slot the whole time. Counted from when the site was sited.
+            /// </summary>
+            [JsonProperty] public double WaitingGiveUpDays = 4.0;
         }
 
         // --- loading ---------------------------------------------------------------
@@ -649,6 +657,15 @@ namespace FoundriesFrontiers
             {
                 api.Logger.Warning("[F&F] Build.ObstructedGiveUpDays {0} is not usable. Using 0.1 days at the least.", giveUp);
                 Build.ObstructedGiveUpDays = double.IsNaN(giveUp) || double.IsPositiveInfinity(giveUp) ? 2.0 : 0.1;
+            }
+
+            // The same guard for the same reasons: zero abandons every site the day it is
+            // sited, before anyone could have paid for it, and NaN never gives up at all.
+            double wait = Build.WaitingGiveUpDays;
+            if (double.IsNaN(wait) || double.IsInfinity(wait) || wait < 0.1)
+            {
+                api.Logger.Warning("[F&F] Build.WaitingGiveUpDays {0} is not usable. Using 0.1 days at the least.", wait);
+                Build.WaitingGiveUpDays = double.IsNaN(wait) || double.IsPositiveInfinity(wait) ? 4.0 : 0.1;
             }
 
             if (fixedUp.Count > 0)

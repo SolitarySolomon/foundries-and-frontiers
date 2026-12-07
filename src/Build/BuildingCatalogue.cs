@@ -337,6 +337,13 @@ namespace FoundriesFrontiers
 
         public IEnumerable<BuildingPlan> All => plans.Values;
 
+        /// <summary>
+        /// What one block costs the village, priced the way every schematic block is. For
+        /// material a site uses beyond its plan, such as fill under a floor.
+        /// </summary>
+        public bool PriceOf(Block block, out EnumVillageResource pool, out float value)
+            => pricer.PriceOf(block, out pool, out value);
+
         public int Count => plans.Count;
 
         public IReadOnlyList<string> Complaints => complaints;

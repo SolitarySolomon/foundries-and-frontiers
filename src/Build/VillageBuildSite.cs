@@ -111,6 +111,24 @@ namespace FoundriesFrontiers
         /// </summary>
         [JsonProperty] public bool Cleared;
 
+        /// <summary>
+        /// Whether the ground inside the footprint has been levelled to the floor and the
+        /// gaps under the floor filled. Set only once a pass finds nothing left to cut or
+        /// fill and nothing it could not see. A site that already had blocks down when this
+        /// was added counts as levelled, for the same reason it counts as cleared.
+        /// </summary>
+        [JsonProperty] public bool Terraced;
+
+        /// <summary>
+        /// What was set aside at payment for the fill under the floor, per resource, and
+        /// not yet used. Counted from the hollows actually under the footprint when the site
+        /// was paid for, so a village that could only just afford the house does not pay,
+        /// cut its pad, stall on the fill and give up, over and over. Fill draws on this
+        /// first. What is left is handed back when the site finishes or is given up. Null on
+        /// a site with nothing set aside.
+        /// </summary>
+        [JsonProperty] public float[] FillReserve;
+
         [JsonProperty] public double StartedTotalDays;
 
         /// <summary>
@@ -132,6 +150,16 @@ namespace FoundriesFrontiers
 
         /// <summary>Still inside the stretch the first attempt had already built.</summary>
         [JsonIgnore] public bool Restarted => Placed < PlacedBeforeRestart;
+
+        /// <summary>When it was given up, in total days, or -1 if it never was.</summary>
+        [JsonProperty] public double AbandonedTotalDays = -1;
+
+        /// <summary>
+        /// Given up because the village could not afford it in time. The next choice then
+        /// puts what the village can pay for first, so it does not site the same thing and
+        /// wait on it all over again.
+        /// </summary>
+        [JsonProperty] public bool GaveUpWaiting;
 
         /// <summary>Who is working on it, or 0 for nobody.</summary>
         [JsonProperty] public long BuilderEntityId;
