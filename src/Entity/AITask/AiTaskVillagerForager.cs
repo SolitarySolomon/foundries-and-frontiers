@@ -83,6 +83,10 @@ namespace FoundriesFrontiers
                       || path.StartsWith("looserubble")
                       || path.StartsWith("looseores");
 
+            // Never out of a building. The village's own campfire is a ring of loose
+            // boulders, and taking them was a broken building and stone for nothing.
+            if (loose && Registry != null && Registry.InsideABuilding(pos.X, pos.Z)) return false;
+
             // A stone worker standing in only gathers stone and ore. Berries and reeds
             // are the forager's, and a quarrier picking mushrooms is not the bootstrap.
             if (Villager != null && Villager.Trade != EnumTrade.Forager)

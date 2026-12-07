@@ -1173,6 +1173,28 @@ namespace FoundriesFrontiers
             "seashell", "bonyremains", "termitemound", "stalagsection", "meteorite"
         };
 
+        /// <summary>
+        /// Whether this column is inside the footprint of anything any village has put
+        /// blocks down for: a building going up, a finished one, or a ruin. The gathering
+        /// jobs ask this so they do not take a building apart for its materials; the
+        /// campfire is eight loose boulders round a firepit, and a forager picked it up
+        /// as free stone.
+        /// </summary>
+        public bool InsideABuilding(int x, int z)
+        {
+            foreach (Village v in byId.Values)
+            {
+                if (v.BuildSites == null) continue;
+                foreach (VillageBuildSite s in v.BuildSites)
+                {
+                    if (s.Placed <= 0 && s.State != EnumBuildState.Done) continue;
+                    int w = Math.Max(1, s.SizeX), d = Math.Max(1, s.SizeZ);
+                    if (x >= s.X && x < s.X + w && z >= s.Z && z < s.Z + d) return true;
+                }
+            }
+            return false;
+        }
+
         private bool OverlapsASite(Village village, int x, int z, int w, int d)
         {
             foreach (VillageBuildSite s in village.BuildSites)
