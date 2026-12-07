@@ -82,6 +82,32 @@ namespace FoundriesFrontiers
             : base(entity, taskConfig, aiConfig) { }
 
         /// <summary>
+        /// **No axe, no felling.** Logs need mining tier 1, so a bare-handed swing never
+        /// passes ToolIsGoodEnough and takes nothing. A lumberjack without an axe walked
+        /// to every tree in turn, skipped each, ran out of targets, and gave a full
+        /// woodlot up as empty, which then aged out and sent the village looking for
+        /// another. Without an axe the forager takes them instead, and FetchTool sends
+        /// them to the rack once one is made.
+        /// </summary>
+        protected override bool ShouldRun()
+        {
+            if (AxeSlot() == null) return false;
+            return base.ShouldRun();
+        }
+
+        protected override BlockPos FindWork(Village village, VillagePlot plot)
+        {
+            // The axe broke partway through a run. An unfinished look, not an empty plot,
+            // so the woodlot is kept for when the next axe comes.
+            if (AxeSlot() == null)
+            {
+                scanTruncated = true;
+                return null;
+            }
+            return base.FindWork(village, plot);
+        }
+
+        /// <summary>
         /// A fresh run starts with no tree in progress.
         ///
         /// A lumberjack is interrupted constantly, by sleep, by fetching a tool, by a

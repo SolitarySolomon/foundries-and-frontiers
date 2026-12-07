@@ -59,7 +59,10 @@ namespace FoundriesFrontiers
         }
 
         private bool IsStoneWorkerWithoutPick(EnumTrade trade)
-            => (trade == EnumTrade.Quarrier || trade == EnumTrade.Miner) && !HoldsTradeTool();
+            => ((trade == EnumTrade.Quarrier || trade == EnumTrade.Miner) && !HoldsTradeTool())
+               // A lumberjack with no axe cannot fell anything either, and a stone axe is
+               // paid for in stone, which is what foraging brings in.
+               || (trade == EnumTrade.Lumberjack && entity.RightHandItemSlot?.Itemstack?.Collectible is not ItemAxe);
 
         protected override bool IsTarget(Block block, BlockPos pos)
         {
