@@ -60,7 +60,7 @@ namespace FoundriesFrontiers
 
             // A field still missing a founding well gets the whole pass, which digs the
             // missing column now that it is bare and takes the upgrade along with it.
-            if (!Plot.Irrigated) { Registry.Irrigate(village, Plot); return; }
+            if (!Plot.Irrigated) { Registry.Irrigate(village, Plot, countTry: false); return; }
 
             if (Registry.UpgradeDue(village, Plot)) Registry.UpgradeIrrigation(village, Plot);
         }
@@ -309,6 +309,10 @@ namespace FoundriesFrontiers
             // not worth two earth apiece.
             Block over = entity.World.BlockAccessor.GetBlock(pos.UpCopy());
             if (over != null && over.IsLiquid()) return false;
+
+            // Not a square about to become water. Two earth for soil that is dug out
+            // for a well the next time it is bare.
+            if (ReservedForWater(pos)) return false;
 
             int have = WorldCatalogue.GradeOfFarmland(block);
             int want = WorldCatalogue.GradeForTier(village.Tier);

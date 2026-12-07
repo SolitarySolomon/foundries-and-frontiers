@@ -55,7 +55,7 @@ namespace FoundriesFrontiers
         /// them, and for a world with no water block, which is not a thing that happens
         /// but is not worth crashing over either.
         /// </summary>
-        public bool Irrigate(Village village, VillagePlot plot)
+        public bool Irrigate(Village village, VillagePlot plot, bool countTry = true)
         {
             if (village == null || plot == null) return false;
             if (plot.Kind != EnumPlotKind.Field) return false;
@@ -112,6 +112,10 @@ namespace FoundriesFrontiers
                 // one of its columns sits in a chunk nobody loads or under a crop nobody
                 // reaps, is invisible otherwise, and "why is this field dry" is exactly
                 // the question the log should be able to answer.
+                // Counted once a day. The farmer also retries after every reap and on
+                // every start, and counting those fired the warning within minutes.
+                if (!countTry) return dug > 0 || upgraded;
+
                 stubbornWells.TryGetValue((village.Id, plot.Id), out int tries);
                 stubbornWells[(village.Id, plot.Id)] = tries + 1;
 
