@@ -475,7 +475,7 @@ namespace FoundriesFrontiers
             if (stack == null) return 0;
             EnumVillageResource? r = Classify(stack);
             if (r == null) return 0;
-            float life = Math.Clamp(lifeLeft, 0f, 1f);
+            float life = float.IsFinite(lifeLeft) ? Math.Clamp(lifeLeft, 0f, 1f) : 0f;
 
             float servings = ServingsIn(stack);
             if (servings > 0) return MealServingValue * servings * stack.StackSize * life;
@@ -523,7 +523,8 @@ namespace FoundriesFrontiers
 
                 float total = fresh[k] + span[k];
                 if (!(total > 0)) return 1f;
-                return Math.Clamp((total - done[k]) / total, 0f, 1f);
+                float left = (total - done[k]) / total;
+                return float.IsFinite(left) ? Math.Clamp(left, 0f, 1f) : 0f;
             }
             catch (Exception)
             {

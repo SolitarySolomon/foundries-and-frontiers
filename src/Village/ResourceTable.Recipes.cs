@@ -136,7 +136,7 @@ namespace FoundriesFrontiers
         {
             float w = UnitValue(stack, pool);
             float? made = CostToMake(stack?.Collectible);
-            return made is float m && m > w ? m : w;
+            return Finite(made is float m && m > w ? m : w);
         }
 
         /// <summary>
@@ -148,8 +148,11 @@ namespace FoundriesFrontiers
         {
             float w = UnitValue(stack, pool);
             float? made = LeastCostToMake(stack?.Collectible);
-            return made is float m && m < w ? m : w;
+            return Finite(made is float m && m < w ? m : w);
         }
+
+        /// <summary>A price that cannot poison the ledger: NaN, infinite or negative reads as zero.</summary>
+        private static float Finite(float x) => float.IsFinite(x) && x > 0 ? x : 0;
 
         /// <summary>
         /// The cheapest real thing that satisfies this ingredient, priced at the higher of
@@ -270,7 +273,7 @@ namespace FoundriesFrontiers
         /// <summary>
         /// One candidate input, priced by <paramref name="mode"/> from its weight and its
         /// own cost to make. Null, and nothing added to <paramref name="leaned"/>, when
-        /// pricing it went back through <paramref name="forWhat"/>: that input is only
+        /// its only routes go back through <paramref name="forWhat"/>: that input is only
         /// reachable by recycling the thing being made.
         /// </summary>
         private float? Have(CollectibleObject c, CollectibleObject forWhat, Pricing mode, int depth, HashSet<CollectibleObject> leaned)
@@ -279,7 +282,13 @@ namespace FoundriesFrontiers
 
             HashSet<CollectibleObject> l = NewSet();
             float? r = Make(c, mode, depth + 1, l);
-            if (l.Contains(forWhat)) return null;
+            // A route through forWhat came back null inside Make, because forWhat is in
+            // progress, so r is already the cost by every other route. Only when there is
+            // no other route is the input purely a product of recycling forWhat, and then
+            // its weight must not stand in for it. Refusing whenever forWhat was touched at
+            // all left a planks block unpriced: the plank leans on the block through sawing
+            // the block back down, though its own cost comes from the log.
+            if (r == null && l.Contains(forWhat)) return null;
 
             leaned.UnionWith(l);
             float? w = WeightOf(c);

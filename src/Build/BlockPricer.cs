@@ -167,7 +167,7 @@ namespace FoundriesFrontiers
         /// four planks costs four planks' worth rather than four blocks'.
         ///
         /// The recipe is read one level deep here, and each ingredient is priced by the
-        /// resource table at the lower of its weight and what the game says it costs to
+        /// resource table at the higher of its weight and what the game says it costs to
         /// make, which walks further down where it has to and stops on a loop.
         /// </summary>
         private bool FromRecipeOf(Block block, out EnumVillageResource pool, out float value)
@@ -177,16 +177,23 @@ namespace FoundriesFrontiers
 
             // The cheapest recipe that prices, the same rule the storehouse uses. The
             // first one found used to win, which made the answer depend on file order.
-            bool found = false;
+            //
+            // A recipe priced in full beats one with a gap in it, whatever the figures say.
+            // A recipe missing its main ingredient adds up to almost nothing, and taking the
+            // cheapest would always pick it.
+            bool found = false, foundComplete = false;
             foreach (GridRecipe recipe in RecipesFor(block))
             {
-                if (!PriceRecipe(recipe, block, out EnumVillageResource p, out float v)) continue;
-                if (!found || v < value)
-                {
-                    found = true;
-                    pool = p;
-                    value = v;
-                }
+                if (!PriceRecipe(recipe, block, out EnumVillageResource p, out float v, out bool complete)) continue;
+                bool better = !found
+                    || (complete && !foundComplete)
+                    || (complete == foundComplete && v < value);
+                if (!better) continue;
+
+                found = true;
+                foundComplete = complete;
+                pool = p;
+                value = v;
             }
             return found;
         }
@@ -197,10 +204,12 @@ namespace FoundriesFrontiers
         /// building needs some price for a block more than it needs a perfect one, and
         /// the material rung below is a rougher guess than most partial recipes.
         /// </summary>
-        private bool PriceRecipe(GridRecipe recipe, Block block, out EnumVillageResource pool, out float value)
+        private bool PriceRecipe(GridRecipe recipe, Block block, out EnumVillageResource pool, out float value,
+                                 out bool complete)
         {
             pool = default;
             value = 0;
+            complete = true;
             if (recipe?.ResolvedIngredients == null) return false;
 
             var totals = new float[VillageResources.Count];
@@ -215,11 +224,14 @@ namespace FoundriesFrontiers
                 // A bucket of water: the bucket is not used up and the water has no price.
                 if (ing.RecipeAttributes?["requiresContent"]?.Exists == true) continue;
 
-                if (!PriceIngredient(ing, out EnumVillageResource? r, out float per)) continue;
-
-                // A negative weight would subtract from the recipe's total, and a zero one
-                // adds nothing: neither is a price to add up.
-                if (!(per > 0) || float.IsInfinity(per)) continue;
+                if (!PriceIngredient(ing, out EnumVillageResource? r, out float per)
+                    || !(per > 0) || float.IsInfinity(per))
+                {
+                    // A negative weight would subtract from the total, and a zero or missing
+                    // one adds nothing: neither is a price, and the recipe now has a gap.
+                    complete = false;
+                    continue;
+                }
 
                 float cost = per * Math.Max(1, ing.Quantity);
                 if (r is EnumVillageResource known) totals[(int)known] += cost;
@@ -263,7 +275,7 @@ namespace FoundriesFrontiers
         ///
         /// A wildcard or a tag has no resolved stack, and used to be skipped as if free,
         /// which made linen, planks, mudbrick and cob far too cheap. The resource table
-        /// now finds the cheapest real thing that satisfies it, priced at the lower of its
+        /// now finds the cheapest real thing that satisfies it, priced at the higher of its
         /// weight and what the game says it costs to make. Only when nothing can price it
         /// does a block fall back to what it is made of.
         /// </summary>

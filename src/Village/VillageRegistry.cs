@@ -560,7 +560,12 @@ namespace FoundriesFrontiers
         {
             if (crate == null || crate.Abandoned || crate.VillageId == 0 || crate.Pos == null) return false;
             Village v = Get(crate.VillageId);
-            if (v == null || !v.HasStorehouse) return false;
+            if (v == null) return false;
+
+            // A village with no storehouse on record has no crate at all, so anything
+            // carrying its id is not it. Read the other way, a copy left standing after the
+            // real crate went could be put back as the record by the break safety net.
+            if (!v.HasStorehouse) return true;
             return v.StorehouseX != crate.Pos.X || v.StorehouseY != crate.Pos.Y || v.StorehouseZ != crate.Pos.Z;
         }
 
@@ -575,6 +580,7 @@ namespace FoundriesFrontiers
         {
             if (!IsUnrecordedStorehouse(crate)) return false;
             Village v = Get(crate.VillageId);
+            if (!v.HasStorehouse) return false;
             if (!IsChunkLoaded(v.StorehouseX, v.StorehouseY, v.StorehouseZ)) return false;
 
             var at = new BlockPos(v.StorehouseX, v.StorehouseY, v.StorehouseZ, 0);
@@ -2069,13 +2075,15 @@ namespace FoundriesFrontiers
                     }
 
                     be.VillageId = village.Id;
-                    be.RebuildFromLedger();
-                    be.MarkDirty(true);
-
                     village.StorehouseX = pos.X;
                     village.StorehouseY = pos.Y;
                     village.StorehouseZ = pos.Z;
                     village.HasStorehouse = true;
+
+                    // Filled after it is on record: a crate that is not the recorded one
+                    // shows nothing (see BlockEntityStorehouse.RebuildFromLedger).
+                    be.RebuildFromLedger();
+                    be.MarkDirty(true);
                     return pos;
                 }
             }
@@ -2101,17 +2109,18 @@ namespace FoundriesFrontiers
             IBlockAccessor ba = sapi.World.BlockAccessor;
             ba.SetBlock(crate.BlockId, pos);
 
+            village.StorehouseX = pos.X;
+            village.StorehouseY = pos.Y;
+            village.StorehouseZ = pos.Z;
+            village.HasStorehouse = true;
+
+            // On record first, then filled: an unrecorded crate shows nothing.
             if (ba.GetBlockEntity(pos) is BlockEntityStorehouse be)
             {
                 be.VillageId = village.Id;
                 be.RebuildFromLedger();
                 be.MarkDirty(true);
             }
-
-            village.StorehouseX = pos.X;
-            village.StorehouseY = pos.Y;
-            village.StorehouseZ = pos.Z;
-            village.HasStorehouse = true;
             return true;
         }
 

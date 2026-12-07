@@ -270,7 +270,7 @@ namespace FoundriesFrontiers
         /// </summary>
         /// <remarks>
         /// A refund never returns more than was taken. Whatever Withdraw let the pool off
-        /// under its tolerance is kept back out of the next refund to the same pool,
+        /// under its tolerance that day is kept back out of the next refund to the same pool,
         /// because callers refund the cost they asked for, not the slightly smaller
         /// amount that actually left the pool.
         /// </remarks>
@@ -331,6 +331,11 @@ namespace FoundriesFrontiers
                 net[i] = inToday[i] - outToday[i];
                 inToday[i] = 0;
                 outToday[i] = 0;
+
+                // A tolerance shortfall is held against a refund for the same job, which
+                // comes the same day or not at all in practice. Carried for ever it piled up
+                // from withdrawals nobody refunded and docked unrelated refunds days later.
+                forgiven[i] = 0;
             }
 
             samplesToday = 0;

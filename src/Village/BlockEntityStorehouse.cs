@@ -78,7 +78,7 @@ namespace FoundriesFrontiers
         /// by what was actually paid, so it can never credit more than it debited, and in
         /// memory only: a reload forgets it, which errs towards the village.
         /// </summary>
-        private readonly Dictionary<string, int> returnable = new Dictionary<string, int>();
+        private readonly Dictionary<string, float> returnable = new Dictionary<string, float>();
 
         private static Dictionary<string, int>[] NewShelves()
         {
@@ -178,6 +178,16 @@ namespace FoundriesFrontiers
         {
             Village v = Village;
             if (v == null || Abandoned || Api?.Side != EnumAppSide.Server) return;
+
+            // Not the crate on record: a copy, or one left behind when the record moved.
+            // It is not a door into the stores, so it shows nothing and gives nothing.
+            // Without this a copy pasted far from its original, whose ground is unloaded
+            // so it cannot be proven a copy, was a working window onto the ledger.
+            if (Registry?.IsUnrecordedStorehouse(this) == true)
+            {
+                ShowNothing();
+                return;
+            }
 
             rebuilding = true;
             try
@@ -309,6 +319,10 @@ namespace FoundriesFrontiers
             Village v = Village;
             if (v == null) return;
 
+            // Only the crate on record trades with the ledger. Its shelves were emptied by
+            // RebuildFromLedger, so nothing here was ever the village's to pay for.
+            if (Registry?.IsUnrecordedStorehouse(this) == true) return;
+
             EnumVillageResource pool = StorehouseInventory.PoolForSlot(slotId);
             var table = Api.ModLoader.GetModSystem<ResourceTable>();
             if (table == null) return;
@@ -317,7 +331,6 @@ namespace FoundriesFrontiers
             // as a fresh deposit. Every slot holds only shelf goods straight after a
             // rebuild, so anything that is not one arrived since.
             Dictionary<string, int> had = shelved[(int)pool];
-            var now = new Dictionary<string, int>();
             var sampleOf = new Dictionary<string, ItemStack>();
             var lifeIn = new Dictionary<string, float>();
             float credit = 0;
@@ -333,8 +346,6 @@ namespace FoundriesFrontiers
 
                 if (code != null && had.ContainsKey(code))
                 {
-                    now.TryGetValue(code, out int n);
-                    now[code] = n + stack.StackSize;
                     sampleOf.TryAdd(code, stack);
                     lifeIn.TryGetValue(code, out float l);
                     lifeIn[code] = l + table.LifeLeft(stack) * stack.StackSize;
@@ -346,18 +357,27 @@ namespace FoundriesFrontiers
                 newArrivals = true;
             }
 
-            // Shelf shapes that moved. Taken ones are paid for at the shelf price. Ones
-            // put back come back at that price, up to what was paid for; any more than
-            // that are a deposit like any other and are worth what a deposit is worth.
+            // Shelf shapes that moved, counted in fresh loaves rather than loaves. The
+            // shelf's own goods do not age (see StorehouseInventory), so every unit the
+            // rebuild put there is worth exactly one; anything that has aged arrived since.
+            // Counting by number alone let a player click a stack of nearly rotten bread
+            // onto a full shelf stack, which the engine answers by swapping the two, and
+            // walk off with the fresh one for nothing: same code, same count, no change.
+            // Perishables merge into the shelf stack and average their state, so newcomers
+            // cannot be told apart one by one; this reads the row as a whole.
+            //
+            // A fall is paid for at the shelf price. A rise comes back at that price up to
+            // what was paid for; beyond that it is a deposit like any other.
             float debit = 0;
             bool moved = false;
-            var drawn = new Dictionary<string, int>();
-            var returned = new Dictionary<string, int>();
+            var drawn = new Dictionary<string, float>();
+            var returned = new Dictionary<string, float>();
             foreach (var kv in had)
             {
-                now.TryGetValue(kv.Key, out int count);
-                int change = count - kv.Value;
-                if (change == 0) continue;
+                lifeIn.TryGetValue(kv.Key, out float lifeNow);
+                float change = lifeNow - kv.Value;
+                if (!float.IsFinite(change)) change = -kv.Value;   // unreadable: treat the row as taken
+                if (Math.Abs(change) < 1e-3f) continue;
                 moved = true;
 
                 float price = shelfPrice.TryGetValue(kv.Key, out float p) ? p : 0;
@@ -368,28 +388,20 @@ namespace FoundriesFrontiers
                     continue;
                 }
 
-                // How much life the arrivals brought with them. The shelf's own goods do
-                // not age (see StorehouseInventory), so they count as whole and whatever
-                // the row holds beyond that is the newcomers'. Perishables merge into the
-                // shelf stack and average their state, so the newcomers cannot be told apart
-                // one by one; this reads them as a group.
-                lifeIn.TryGetValue(kv.Key, out float lifeNow);
-                float life = Math.Clamp((lifeNow - kv.Value) / change, 0f, 1f);
-
-                returnable.TryGetValue(kv.Key, out int owed);
-                int back = Math.Min(change, owed);
+                returnable.TryGetValue(kv.Key, out float owed);
+                float back = Math.Min(change, owed);
                 if (back > 0)
                 {
-                    credit += back * price * life;
+                    credit += back * price;
                     returned[kv.Key] = back;
                 }
 
-                int extra = change - back;
+                float extra = change - back;
                 if (extra > 0 && sampleOf.TryGetValue(kv.Key, out ItemStack sample))
                 {
                     ItemStack one = sample.Clone();
-                    one.StackSize = extra;
-                    credit += table.ValueOf(one, life);
+                    one.StackSize = 1;
+                    credit += table.ValueOf(one, 1f) * extra;
                 }
                 newestCode ??= kv.Key;
             }
@@ -459,11 +471,11 @@ namespace FoundriesFrontiers
         }
 
         /// <summary>Records shelf goods paid for at the shelf price, so they may come back at it.</summary>
-        private void OweReturns(Dictionary<string, int> drawn)
+        private void OweReturns(Dictionary<string, float> drawn)
         {
             foreach (var kv in drawn)
             {
-                returnable.TryGetValue(kv.Key, out int owed);
+                returnable.TryGetValue(kv.Key, out float owed);
                 returnable[kv.Key] = owed + kv.Value;
             }
         }
@@ -560,6 +572,18 @@ namespace FoundriesFrontiers
                     Api.Logger.Warning("[F&F] Unlinked a copy of {0}'s storehouse at {1}.", owner, Pos);
                     return;
                 }
+
+                // Not the crate on record, but the one on record cannot be seen from here
+                // to prove it. Kept shut and left linked: if it is a copy it opens nothing,
+                // and if the record is the thing that is wrong, nothing has been lost.
+                if (Registry?.IsUnrecordedStorehouse(this) == true)
+                {
+                    ShowNothing();
+                    (player as IServerPlayer)?.SendMessage(GlobalConstants.GeneralChatGroup,
+                        "This is not " + (Village?.Name ?? "its village") + "'s storehouse on record. It stays shut.",
+                        EnumChatType.Notification);
+                    return;
+                }
                 RebuildFromLedger();
             }
 
@@ -642,19 +666,9 @@ namespace FoundriesFrontiers
             return placed;
         }
 
-        /// <summary>
-        /// Cuts this crate loose from a village it only claims to belong to: a copy made
-        /// with WorldEdit carries the village id along with the block.
-        ///
-        /// Its shelves are a copy of the ledger, not goods, so they are emptied rather than
-        /// left behind as loot, and it becomes an ordinary empty crate. Nothing is taken
-        /// from the ledger: the slot changes happen with the crate already unlinked, and the
-        /// rebuilding flag keeps OnSlotModified out of it either way.
-        /// </summary>
-        public void Unbind()
+        /// <summary>Empties the shelves and forgets what they showed, without touching the ledger.</summary>
+        private void ShowNothing()
         {
-            VillageId = 0;
-            VillageName = "";
             rebuilding = true;
             try
             {
@@ -670,6 +684,22 @@ namespace FoundriesFrontiers
             for (int i = 0; i < displayTotals.Length; i++) displayTotals[i] = "";
             Array.Clear(shownValue);
             MarkDirty(true);
+        }
+
+        /// <summary>
+        /// Cuts this crate loose from a village it only claims to belong to: a copy made
+        /// with WorldEdit carries the village id along with the block.
+        ///
+        /// Its shelves are a copy of the ledger, not goods, so they are emptied rather than
+        /// left behind as loot, and it becomes an ordinary empty crate. Nothing is taken
+        /// from the ledger: the slot changes happen with the crate already unlinked, and the
+        /// rebuilding flag keeps OnSlotModified out of it either way.
+        /// </summary>
+        public void Unbind()
+        {
+            VillageId = 0;
+            VillageName = "";
+            ShowNothing();
         }
 
         /// <summary>
@@ -824,6 +854,14 @@ namespace FoundriesFrontiers
             {
                 Inventory?.Clear();
                 return;
+            }
+
+            // A dead village's crate not yet settled holds a whole ledger copy. Settle it
+            // first, so what spills is a ruin's share (or nothing, for a copy) rather than
+            // everything the village had on its shelves.
+            if (VillageId != 0 && registry != null)
+            {
+                registry.SettleOrphan(this);
             }
 
             // Nobody's crate: a leftover whose village is gone with no instructions, or

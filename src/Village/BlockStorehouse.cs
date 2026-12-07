@@ -65,6 +65,13 @@ namespace FoundriesFrontiers
                     // A dead village's crate waiting to be settled is held, as it is against
                     // a pickaxe: its shelves are a ledger copy, not anybody's goods.
                     if (registry.MustHoldCrateOf(be.VillageId)) return;
+
+                    // A dead village's crate with no instructions is settled on load by a
+                    // queued task. A blast that lands first would spill the whole ledger copy
+                    // rather than the share a ruin keeps, so settle it now and blow up what
+                    // that leaves.
+                    registry.SettleOrphan(be);
+                    if (world.BlockAccessor.GetBlockEntity(pos) is not BlockEntityStorehouse) return;
                 }
             }
 
