@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Text;
 using Newtonsoft.Json;
+using Newtonsoft.Json.Linq;
 using Vintagestory.API.Common;
 using Vintagestory.API.Common.Entities;
 using Vintagestory.API.MathTools;
@@ -137,6 +138,14 @@ namespace FoundriesFrontiers
             error = null;
 
             if (centre == null) { error = "No position given."; return null; }
+
+            // A new id handed out now could be one the unread data already uses, and it
+            // would go onto a crate, a cairn and villagers that outlive the session.
+            if (saveUnreadable)
+            {
+                error = "The village save data did not load, so no village can be founded until it is fixed. The log says why.";
+                return null;
+            }
 
             var cultures = sapi.ModLoader.GetModSystem<CultureSystem>();
             if (!cultures.Has(cultureCode))
@@ -683,6 +692,11 @@ namespace FoundriesFrontiers
             Village village = Get(id);
             if (village == null)
             {
+                // Only an orphan if the data says so. While the save is not trusted the
+                // village may be alive in the part that did not read, and clearing the id
+                // here is saved with the entity, so the villager could never rejoin it.
+                if (!villagesTrusted) return;
+
                 // The village this villager remembers is gone. That is an orphan, and
                 // the design says orphans look for a new home rather than vanishing.
                 villager.VillageId = 0;
@@ -2026,11 +2040,33 @@ namespace FoundriesFrontiers
             [JsonProperty] public List<VillageRemains> Remains = new List<VillageRemains>();
         }
 
+        /// <summary>
+        /// Set when the save could not be read as a whole: not parseable at all, no
+        /// village list in it, or remains that would not read. The world still opens, but
+        /// nothing this session knows is complete, so the save key is never written over
+        /// and no village is founded (its id could collide with one in the lost data, and
+        /// crates and villagers in the world carry those ids).
+        /// </summary>
+        private bool saveUnreadable;
+
+        /// <summary>
+        /// Village records that did not read, kept exactly as they were in the save and
+        /// written back on every save. Dropping them meant the next autosave deleted
+        /// those villages for good, and the session after that called every one of their
+        /// crates an orphan and ruined it.
+        /// </summary>
+        private readonly List<JToken> unreadVillages = new List<JToken>();
+
+        private bool warnedNotSaving;
+
         private void OnSaveGameLoaded()
         {
             byId.Clear();
             loadedMembers.Clear();
             remainsPending.Clear();
+            unreadVillages.Clear();
+            saveUnreadable = false;
+            warnedNotSaving = false;
             nextId = 1;
 
             // Only set when everything below was read. Setting it regardless, as this did,
@@ -2050,32 +2086,40 @@ namespace FoundriesFrontiers
                     return;
                 }
 
-                SaveData data = JsonConvert.DeserializeObject<SaveData>(Encoding.UTF8.GetString(raw));
-                if (data?.Villages == null)
+                // Read as a tree first and each village on its own. Deserialising the whole
+                // SaveData in one call meant a single record with a field of the wrong type
+                // threw for the entire file, and the per-village catch below never ran.
+                JObject root = JObject.Parse(Encoding.UTF8.GetString(raw));
+                if (root["Villages"] is not JArray list)
                 {
+                    saveUnreadable = true;
                     KeepUnreadable(raw);
-                    sapi.Logger.Warning("[F&F] Village save data was unreadable. Starting empty.");
+                    sapi.Logger.Warning("[F&F] Village save data was unreadable. Starting empty, and not saving villages this session.");
                     return;
                 }
 
-                if (data.Version > SaveFormatVersion)
+                int version = ReadOr(root["Version"], SaveFormatVersion);
+                if (version > SaveFormatVersion)
                 {
                     sapi.Logger.Warning(
                         "[F&F] Village save data is version {0}, this build understands {1}. " +
                         "Loading anyway; anything newer will be ignored.",
-                        data.Version, SaveFormatVersion);
+                        version, SaveFormatVersion);
                 }
 
                 // One village at a time, so one bad record costs that record and not the
-                // world's every village. A throw used to land in the catch below with half
-                // the list loaded, and the next world save then wrote that half over the
-                // whole.
+                // world's every village.
                 bool lostAny = false;
-                foreach (Village v in data.Villages)
+                long highestUnread = 0;
+                foreach (JToken t in list)
                 {
-                    if (v == null || v.Id <= 0) continue;
+                    if (t == null || t.Type == JTokenType.Null) continue;
+
+                    Village v = null;
                     try
                     {
+                        v = t.ToObject<Village>();
+                        if (v == null || v.Id <= 0) continue;
                         Normalise(v);
                         byId[v.Id] = v;
                         loadedMembers[v.Id] = new List<FFVillager>();
@@ -2084,25 +2128,50 @@ namespace FoundriesFrontiers
                     catch (Exception e)
                     {
                         lostAny = true;
-                        byId.Remove(v.Id);
-                        loadedMembers.Remove(v.Id);
-                        sapi.Logger.Error("[F&F] Village #{0} could not be loaded and is left out: {1}", v.Id, e);
+                        if (v != null)
+                        {
+                            byId.Remove(v.Id);
+                            loadedMembers.Remove(v.Id);
+                        }
+                        unreadVillages.Add(t.DeepClone());
+                        long tid = t is JObject o ? ReadOr(o["Id"], 0L) : 0L;
+                        if (tid > highestUnread) highestUnread = tid;
+                        sapi.Logger.Error(
+                            "[F&F] Village #{0} could not be loaded and is left out, but kept in the save as it was: {1}",
+                            tid, e);
                     }
                 }
                 if (lostAny) KeepUnreadable(raw);
 
-                if (data.Remains != null)
+                List<VillageRemains> remains = null;
+                try
                 {
-                    foreach (VillageRemains r in data.Remains)
+                    remains = root["Remains"]?.ToObject<List<VillageRemains>>();
+                }
+                catch (Exception e)
+                {
+                    // Remains are instructions for crates and cairns that have not run yet.
+                    // Writing the save without them would leave those crates looking like
+                    // living stores forever, so treat this like a file that did not read.
+                    saveUnreadable = true;
+                    lostAny = true;
+                    KeepUnreadable(raw);
+                    sapi.Logger.Error("[F&F] Village remains could not be read; not saving villages this session: {0}", e);
+                }
+                if (remains != null)
+                {
+                    foreach (VillageRemains r in remains)
                     {
                         if (r != null && r.Pending && !byId.ContainsKey(r.VillageId)) remainsPending.Add(r);
                     }
                 }
 
-                // Never trust a saved counter over the data itself.
-                nextId = Math.Max(data.NextId, 1);
+                // Never trust a saved counter over the data itself, including the records
+                // that did not read: their ids are still on crates, cairns and villagers.
+                nextId = Math.Max(ReadOr(root["NextId"], 1L), 1);
                 foreach (long id in byId.Keys) if (id >= nextId) nextId = id + 1;
                 foreach (VillageRemains r in remainsPending) if (r.VillageId >= nextId) nextId = r.VillageId + 1;
+                if (highestUnread >= nextId) nextId = highestUnread + 1;
 
                 sapi.Logger.Notification("[F&F] Loaded {0} village(s).", byId.Count);
 
@@ -2119,10 +2188,21 @@ namespace FoundriesFrontiers
             }
             catch (Exception e)
             {
+                // Nothing usable came out of the file, so nothing this session holds may be
+                // written over it. The next save used to replace every village with an
+                // empty list.
+                saveUnreadable = true;
                 KeepUnreadable(raw);
                 sapi.Logger.Error("[F&F] Village save data failed to load: {0}", e);
-                sapi.Logger.Error("[F&F] Continuing with the {0} village(s) read so far so the world still opens.", byId.Count);
+                sapi.Logger.Error("[F&F] Continuing with the {0} village(s) read so far so the world still opens. Villages will not be saved this session.", byId.Count);
             }
+        }
+
+        private static T ReadOr<T>(JToken token, T fallback)
+        {
+            if (token == null || token.Type == JTokenType.Null) return fallback;
+            try { return token.ToObject<T>(); }
+            catch { return fallback; }
         }
 
         /// <summary>
@@ -2184,13 +2264,38 @@ namespace FoundriesFrontiers
 
         private void OnGameWorldSave()
         {
+            // The file on disk is the only complete copy there is. Writing what this
+            // session holds over it would replace every village with what little loaded.
+            if (saveUnreadable)
+            {
+                if (!warnedNotSaving)
+                {
+                    warnedNotSaving = true;
+                    sapi.Logger.Warning("[F&F] Village data did not load, so it is not being saved over. Fix or remove it and reload.");
+                }
+                return;
+            }
+
             try
             {
                 var data = new SaveData { Version = SaveFormatVersion, NextId = nextId };
                 data.Villages.AddRange(byId.Values);
                 data.Remains.AddRange(remainsPending);
 
-                string json = JsonConvert.SerializeObject(data, Formatting.None);
+                string json;
+                if (unreadVillages.Count == 0)
+                {
+                    json = JsonConvert.SerializeObject(data, Formatting.None);
+                }
+                else
+                {
+                    // The records that did not read go back exactly as they came, so the
+                    // villages in them are still there once the data is fixed.
+                    JObject root = JObject.FromObject(data);
+                    var list = (JArray)root["Villages"];
+                    foreach (JToken t in unreadVillages) list.Add(t.DeepClone());
+                    json = root.ToString(Formatting.None);
+                }
                 sapi.WorldManager.SaveGame.StoreData(SaveKey, Encoding.UTF8.GetBytes(json));
             }
             catch (Exception e)
