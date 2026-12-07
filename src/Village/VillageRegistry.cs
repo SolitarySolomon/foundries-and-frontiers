@@ -1690,6 +1690,7 @@ namespace FoundriesFrontiers
 
             // Then back down onto whatever is under it, so it never floats.
             for (int i = 0; i < 8 && IsFree(ba, pos.DownCopy()); i++) pos.Y--;
+            if (OverLiquid(ba, pos)) return null;
 
             ba.SetBlock(cairn.BlockId, pos);
 
@@ -1825,10 +1826,31 @@ namespace FoundriesFrontiers
         private bool StorehouseGroundLoaded(Village v)
             => AreaLoaded(v.CentreX - 4, v.CentreY - 9, v.CentreZ - 4, v.CentreX + 4, v.CentreY + 8, v.CentreZ + 4);
 
+        /// <summary>
+        /// Whether the cairn or the crate may go here. Replaceable alone was not enough:
+        /// water (9500), lava (9000), a pumpkin vine (6001) and a knapping surface (6500,
+        /// with a block entity holding the player's flint) all pass it. The surface was
+        /// deleted outright, and on a shore the descent sank both blocks to the lakebed.
+        /// </summary>
         private static bool IsFree(IBlockAccessor ba, BlockPos pos)
         {
             Block b = ba.GetBlock(pos);
-            return b == null || b.BlockId == 0 || b.Replaceable >= 6000;
+            if (b != null && b.BlockId != 0)
+            {
+                if (b.Replaceable < 6000 || b.EntityClass != null || b.IsLiquid()) return false;
+            }
+
+            // A water plant sits in the solid layer with the water in the fluid layer.
+            Block fluid = ba.GetBlock(pos, BlockLayersAccess.Fluid);
+            return fluid == null || !fluid.IsLiquid();
+        }
+
+        /// <summary>Whether what is under this spot is liquid, so a block put here would float on it.</summary>
+        private static bool OverLiquid(IBlockAccessor ba, BlockPos pos)
+        {
+            BlockPos below = pos.DownCopy();
+            return ba.GetBlock(below)?.IsLiquid() == true
+                || ba.GetBlock(below, BlockLayersAccess.Fluid)?.IsLiquid() == true;
         }
 
         /// <summary>
@@ -1888,6 +1910,7 @@ namespace FoundriesFrontiers
                     for (int i = 0; i < 8 && !IsFree(ba, pos); i++) pos.Y++;
                     if (!IsFree(ba, pos)) continue;
                     for (int i = 0; i < 8 && IsFree(ba, pos.DownCopy()); i++) pos.Y--;
+                    if (OverLiquid(ba, pos)) continue;
 
                     ba.SetBlock(crate.BlockId, pos);
 
