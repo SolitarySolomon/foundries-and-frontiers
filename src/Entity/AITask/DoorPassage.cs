@@ -25,6 +25,12 @@ namespace FoundriesFrontiers
         /// <summary>A fence gate or a legacy door, or null. Read for whether it is open; never toggled.</summary>
         public BlockBaseDoor Gate;
 
+        /// <summary>
+        /// True when the cell asked about is one of a wide door's back cells, where its
+        /// wings swing to, rather than the doorway. Never opened or closed through.
+        /// </summary>
+        public bool SwingCell;
+
         public bool IsOpen => Door != null ? Door.Opened : Gate != null && Gate.IsOpened();
     }
 
@@ -87,7 +93,10 @@ namespace FoundriesFrontiers
                 // to, and a path running along the wall through them does not go through
                 // the door; treating them as door cells charged that path for a door and
                 // had the walker open a gate it was never going to use.
-                if (door != null && !InFrontRow(door, pos)) return null;
+                if (door != null && door.Pos != null && !InFrontRow(door, pos))
+                {
+                    return new DoorRef { Pos = door.Pos.Copy(), Door = door, SwingCell = true };
+                }
             }
             if (door == null || door.Pos == null) return null;
             return new DoorRef { Pos = door.Pos.Copy(), Door = door };
@@ -119,7 +128,7 @@ namespace FoundriesFrontiers
             // player's animals in a pen, and even a gate shut again a moment later is open
             // long enough for a sheep to follow the villager out; the village builds none
             // of its own. An open one is still walked through, as a player could.
-            if (d.Door == null) return false;
+            if (d.Door == null || d.SwingCell) return false;
 
             if (!DoorFree(world, reinforcement, d.Door)) return false;
 
@@ -176,6 +185,16 @@ namespace FoundriesFrontiers
         /// the two doors' widths, at most four blocks along the wall, so every chunk that
         /// close must be loaded before they are called.
         /// </summary>
+        /// <summary>
+        /// Whether this door's pair can be looked up without the engine forgetting it. When
+        /// it cannot, MayOpen says no for a reason that will pass, which the closer has to
+        /// tell apart from a lock.
+        /// </summary>
+        public static bool PairLookupSafe(IWorldAccessor world, DoorRef d)
+        {
+            return d?.Door == null || TryPartner(world, d.Door, out _);
+        }
+
         private static bool TryPartner(IWorldAccessor world, BEBehaviorDoor door, out BEBehaviorDoor pair)
         {
             pair = null;
@@ -202,8 +221,8 @@ namespace FoundriesFrontiers
         {
             if (world == null || d == null) return false;
 
-            // Gates are never toggled; see MayOpen.
-            if (d.Door == null) return false;
+            // Gates and swing cells are never toggled; see MayOpen.
+            if (d.Door == null || d.SwingCell) return false;
 
             if (d.Door.Opened != open)
             {

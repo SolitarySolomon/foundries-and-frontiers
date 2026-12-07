@@ -123,6 +123,8 @@ namespace FoundriesFrontiers
             if (!p.Passed && age < NeverPassedMs) return false;
 
             // Asked again: a door locked or claimed since it was opened is not touched.
+            // A neighbouring chunk not loaded yet is a reason to wait, not a lock.
+            if (!DoorPassage.PairLookupSafe(world, d)) return false;
             if (!DoorPassage.MayOpen(world, reinforcement, d)) return true;
 
             if (!DoorPassage.SetOpen(world, d, false, opener))

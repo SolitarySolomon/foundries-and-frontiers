@@ -55,6 +55,11 @@ public class VillagerAStarNew
 	private const byte DoorOpen = 2;
 	private const byte DoorOpenable = 3;
 	private const byte DoorShut = 4;
+	// A wide door's back cell (where its wings swing to) while the door stands open.
+	// Decompiled getColSelBoxes: the open wing's boxes sit in the hinge column's back
+	// cell, which the 0.8 probe hits though the walker's body clears it. Without this an
+	// open 2x2 gate lost half its routes that the same gate shut still had.
+	private const byte DoorSwingOpen = 5;
 	private readonly Dictionary<(int, int, int, int), byte> doorVerdicts = new Dictionary<(int, int, int, int), byte>();
 
 	// CHANGED FROM UPSTREAM: upstream kept the pathfinding entity in a field and set it
@@ -405,7 +410,9 @@ public class VillagerAStarNew
 	private bool IsDoorCell(BlockPos pos)
 	{
 		Block block = blockAccessor.GetBlock(pos);
-		return isDoor(block) && DoorVerdictAt(pos, block) != DoorNone;
+		if (!isDoor(block)) return false;
+		byte verdict = DoorVerdictAt(pos, block);
+		return verdict == DoorOpen || verdict == DoorOpenable || verdict == DoorShut;
 	}
 
 	private byte DoorVerdictAt(BlockPos pos, Block block)
@@ -416,6 +423,7 @@ public class VillagerAStarNew
 		byte verdict;
 		DoorRef door = DoorPassage.Resolve(blockAccessor, pos, block);
 		if (door == null) verdict = DoorNone;
+		else if (door.SwingCell) verdict = door.IsOpen ? DoorSwingOpen : DoorNone;
 		else if (door.IsOpen) verdict = DoorOpen;
 		else if (DoorPassage.MayOpen(world, reinforcement, door)) verdict = DoorOpenable;
 		else verdict = DoorShut;
@@ -520,7 +528,11 @@ public class VillagerAStarNew
 		bool result;
 		if (target.Equals(node.BlockPos))
 		{
-			result = true;
+			// CHANGED FROM UPSTREAM: the goal was always accepted, so a goal standing in a
+			// door the walker may not open was planned into and failed at the door on every
+			// retry. Anything else about the goal is still taken on trust, as upstream did.
+			Block goalBlock = blockAccessor.GetBlock(node.BlockPos);
+			result = !isDoor(goalBlock) || DoorVerdictAt(node.BlockPos, goalBlock) != DoorShut;
 		}
 		else
 		{
@@ -559,7 +571,7 @@ public class VillagerAStarNew
 			{
 				byte verdict = DoorVerdictAt(node.BlockPos, nodeBlock);
 				if (verdict == DoorShut) return false;
-				if (verdict == DoorOpen || verdict == DoorOpenable)
+				if (verdict == DoorOpen || verdict == DoorOpenable || verdict == DoorSwingOpen)
 				{
 					forceTraversable = true;
 					if (verdict == DoorOpenable) extraCost += ClosedDoorPathPenalty;
