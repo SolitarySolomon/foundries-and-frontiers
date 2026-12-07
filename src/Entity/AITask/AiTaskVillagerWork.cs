@@ -243,7 +243,7 @@ namespace FoundriesFrontiers
             if (!NeedsPlot) return true;
 
             // Already have somewhere to work: cheap, and the common case.
-            if (Registry.PlotOf(village, entity.EntityId) is VillagePlot held && held.IsWorkable) return true;
+            if (Registry.WorkablePlotOf(village, entity.EntityId, PlotKind) != null) return true;
 
             // Siting a new plot scans a good deal of world, so a village with nowhere
             // left to put a woodlot must not try again every second. Failing to find
@@ -262,7 +262,7 @@ namespace FoundriesFrontiers
             // until a quarrier with a broken pickaxe started foraging: the forager then
             // searched only the quarry pit, found nothing, struck four times, and
             // retired the quarry for good as "worked out".
-            Plot = village == null || !NeedsPlot ? null : Registry.PlotOf(village, entity.EntityId);
+            Plot = village == null || !NeedsPlot ? null : Registry.WorkablePlotOf(village, entity.EntityId, PlotKind);
 
             stepStartedAt = Now;
             failuresHere = 0;
@@ -314,7 +314,7 @@ namespace FoundriesFrontiers
 
             if (NeedsPlot)
             {
-                Plot = Registry.PlotOf(village, entity.EntityId)
+                Plot = Registry.WorkablePlotOf(village, entity.EntityId, PlotKind)
                     ?? Registry.ClaimPlot(village, Villager, PlotKind);
 
                 if (Plot == null)

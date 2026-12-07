@@ -280,7 +280,14 @@ namespace FoundriesFrontiers
             // it. Without this a quarry made by the dev command, or one left standing
             // after somebody edited the culture file, would be picked up and worked by the
             // next quarrier along, and the refusal would mean nothing.
-            if (Refuses(village, kind, out string _)) return null;
+            // A worker already on such a plot is taken off it too, or their id stays on
+            // the plot and keeps it from ever ageing out.
+            if (Refuses(village, kind, out string _))
+            {
+                VillagePlot refused = PlotOf(village, villager.EntityId);
+                if (refused != null && refused.Kind == kind) ReleasePlot(village, villager.EntityId);
+                return null;
+            }
 
             // Already assigned somewhere valid.
             VillagePlot held = PlotOf(village, villager.EntityId);
@@ -332,6 +339,19 @@ namespace FoundriesFrontiers
             if (best.State == EnumPlotState.Planned) best.State = EnumPlotState.Active;
             villager.SetPlot(best.Id);
             return best;
+        }
+
+        /// <summary>
+        /// The plot this villager holds, if it is one this job may go on working: the
+        /// right kind, still workable, and not ground the culture refuses. The work task
+        /// asked PlotOf alone, so a quarrier already holding a quarry never reached the
+        /// refusal in ClaimPlot and worked it forever after the culture file changed.
+        /// </summary>
+        public VillagePlot WorkablePlotOf(Village village, long entityId, EnumPlotKind kind)
+        {
+            VillagePlot held = PlotOf(village, entityId);
+            if (held == null || held.Kind != kind || !held.IsWorkable) return null;
+            return Refuses(village, kind, out string _) ? null : held;
         }
 
         public VillagePlot PlotOf(Village village, long entityId)
