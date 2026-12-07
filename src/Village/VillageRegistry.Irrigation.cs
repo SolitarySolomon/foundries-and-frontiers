@@ -91,6 +91,11 @@ namespace FoundriesFrontiers
             if (plot.Kind != EnumPlotKind.Field) return false;
             if (!FFConfig.Current.Work.IrrigateFields) return false;
 
+            // Every well and channel is inside the plot, so a plot no claim reaches into
+            // is ground no well can dig into a claim. One claimed since it was sited is
+            // let go by the day check; until then nothing is dug in it.
+            if (!PlotUnclaimed(village, plot)) return false;
+
             // A field sited in a village that has already earned the better water gets
             // it now, while the ground is bare and nothing is standing on it. Fields
             // that were already there get theirs from the farmer working them, because
@@ -386,6 +391,7 @@ namespace FoundriesFrontiers
         public bool UpgradeIrrigation(Village village, VillagePlot plot)
         {
             if (!UpgradeDue(village, plot)) return false;
+            if (!PlotUnclaimed(village, plot)) return false;
 
             Block water = sapi.World.GetBlock(new AssetLocation("game", "water-still-7"));
             if (water == null) return false;

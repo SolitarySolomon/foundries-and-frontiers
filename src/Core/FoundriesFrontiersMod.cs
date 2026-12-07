@@ -125,6 +125,7 @@ namespace FoundriesFrontiers
             // second one's houses.
             MaterialRemap.Reset();
             SafeDrops.Reset();
+            LandClaims.Start(sapi);
             this.sapi = sapi;
 
             Log("Foundries & Frontiers {0} starting (game {1})",
@@ -133,6 +134,14 @@ namespace FoundriesFrontiers
             DevCommands.Register(sapi, this);
 
             Log("Ready. /ff status, /ff spawn, /ff trades registered.");
+        }
+
+        public override void Dispose()
+        {
+            // The claim snapshot holds the last world's claims. A player who leaves to the
+            // menu and loads another world must not have the first world's claims answer.
+            if (sapi != null) LandClaims.Stop();
+            base.Dispose();
         }
     }
 }

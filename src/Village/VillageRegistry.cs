@@ -134,7 +134,7 @@ namespace FoundriesFrontiers
         /// Founds a village. Returns null with a reason if the site is not usable, which
         /// is deliberately the only way to fail: callers should never have to pre-check.
         /// </summary>
-        public Village Create(BlockPos centre, string cultureCode, string name, out string error)
+        public Village Create(BlockPos centre, string cultureCode, string name, out string error, IPlayer founder = null)
         {
             error = null;
 
@@ -202,6 +202,19 @@ namespace FoundriesFrontiers
                 return null;
             }
 
+            // **Not on somebody else's land.** The cairn and the storehouse go up at the
+            // centre, and a village founded inside a player's claim would put both on
+            // ground that player has said is theirs. The founder's own claim is fine when
+            // the config says so, which is why the check needs to know who is founding.
+            LandClaim inClaim = LandClaims.BlockingAt(new Village { FounderUid = founder?.PlayerUID },
+                centre.X, centre.Y, centre.Z, ClaimAccess.Build);
+            if (inClaim != null)
+            {
+                error = "That is inside land claimed by " + LandClaims.OwnerName(inClaim) + ". A village is not founded on claimed land.";
+                sapi.Logger.Notification("[F&F] Refused a village at {0}: {1}", centre, error);
+                return null;
+            }
+
             // The id is fixed before the name is picked. Object initialisers run in source
             // order, so with Id = nextId++ first, the fallback name read an id that had
             // already moved on and village #5 was called "Settlement 6".
@@ -217,6 +230,8 @@ namespace FoundriesFrontiers
                 Tier = 0,
                 CropDeathsRepaired = true,
                 FoundedTotalDays = sapi.World.Calendar.TotalDays,
+                FounderUid = founder?.PlayerUID,
+                FounderName = founder?.PlayerName,
                 CentreX = centre.X,
                 CentreY = centre.Y,
                 CentreZ = centre.Z,
@@ -999,7 +1014,9 @@ namespace FoundriesFrontiers
             // in an unloaded chunk used to forget the old cairn and put up a second one.
             if ((StageForTier(tier) != wasStage || !village.HasMarker) && MarkerGroundLoaded(village))
             {
-                if (ClearMarker(village)) PlaceMarker(village);
+                // Never on claimed ground: clearing is a block change in the claim, and the
+                // new one would then be refused, leaving no cairn at all. The old one stands.
+                if (MarkerUnclaimed(village) && ClearMarker(village)) PlaceMarker(village);
             }
 
             RefreshShownClaims(village.Id);
@@ -1131,6 +1148,10 @@ namespace FoundriesFrontiers
             // morning to stop being lootable.
             SettleRemains();
 
+            // Claims laid over ground the village is using. Every five seconds, but it
+            // only does anything when the claims changed.
+            WatchClaims();
+
             // Copied because a day handler is allowed to found or remove a village, and
             // the brain hanging off OnNewDay later will certainly want to.
             var todays = new List<Village>(byId.Values);
@@ -1243,6 +1264,8 @@ namespace FoundriesFrontiers
             // no-op every day after the first.
             EnsureFoundingSeed(v);
 
+            ReleaseClaimedGround(v);
+            RecheckHeldFacilities(v);
             PruneFacilities(v);
             AssignBeds(v);
             AgePlots(v);
@@ -1504,7 +1527,7 @@ namespace FoundriesFrontiers
                         // A restage, not a repair, so it costs nothing, the same as when
                         // SetTier does it. If the new one will not stand, the flag drops
                         // and the paid repair below takes over.
-                        if (ClearMarker(v)) PlaceMarker(v);
+                        if (MarkerUnclaimed(v) && ClearMarker(v)) PlaceMarker(v);
                     }
                 }
             }
@@ -2007,6 +2030,15 @@ namespace FoundriesFrontiers
                 return null;
             }
 
+            // The centre was not claimed when the village was founded, but a player may
+            // have claimed it since. A cairn is never put up on claimed land.
+            LandClaim claimed = LandClaims.BlockingAt(village, pos.X, pos.Y, pos.Z, ClaimAccess.Build);
+            if (claimed != null)
+            {
+                refusal = "the centre of the village is now on land claimed by " + LandClaims.OwnerName(claimed);
+                return null;
+            }
+
             ba.SetBlock(cairn.BlockId, pos);
 
             // Read it back rather than trusting the write. Only a cairn that is standing
@@ -2204,12 +2236,33 @@ namespace FoundriesFrontiers
             // underground to find it and a crate nobody had linked to the village.
             if (!StorehouseGroundLoaded(village)) return null;
 
+            // Before anything is cleared: if every spot in the ring is claimed land, the new
+            // crate would be refused everywhere, and taking the old one out first would leave
+            // the village with none. Keep what stands.
+            if (!AnyStorehouseSpotUnclaimed(village))
+            {
+                refusal = "every spot two to four blocks out from the centre is on claimed land";
+                return null;
+            }
+
+            // Where the old crate stood, if one was cleared, so it can be put back when no new
+            // spot takes: replacing a crate with nothing is worse than keeping the old one.
+            BlockPos clearedFrom = null;
+
             // Clear whatever is at the recorded spot first. A crate left in a bad state by
             // an older build would otherwise sit there refusing to be replaced.
             if (village.HasStorehouse)
             {
                 var was = new BlockPos(village.StorehouseX, village.StorehouseY, village.StorehouseZ, 0);
                 if (!IsChunkLoaded(was.X, was.Y, was.Z)) return null;
+
+                // Taking it out is a block change at its spot, so not on land claimed since.
+                LandClaim overOld = LandClaims.BlockingAt(village, was.X, was.Y, was.Z);
+                if (overOld != null)
+                {
+                    refusal = "the storehouse stands on land now claimed by " + LandClaims.OwnerName(overOld) + ", so it is left as it is";
+                    return null;
+                }
                 if (ba.GetBlockEntity(was) is BlockEntityStorehouse stale && !stale.Abandoned
                     && (stale.VillageId == village.Id || stale.VillageId == 0))
                 {
@@ -2217,11 +2270,12 @@ namespace FoundriesFrontiers
                     // removed with them still on it would spill that copy on the ground.
                     stale.Inventory?.Clear();
                     ba.SetBlock(0, was);
+                    clearedFrom = was;
                 }
                 village.HasStorehouse = false;
             }
 
-            int taken = 0, tried = 0;
+            int taken = 0, tried = 0, claimedSpots = 0;
 
             // Try a ring of spots around the centre rather than one fixed offset, so a
             // village founded against a wall still gets its stores somewhere sensible.
@@ -2243,6 +2297,10 @@ namespace FoundriesFrontiers
                     tried++;
                     if (StorehouseSpotTaken(village, pos.X, pos.Z)) { taken++; continue; }
 
+                    // Nor on claimed land. Asked for the whole column, the way a plot is,
+                    // because the climb and descent below can move the spot up and down.
+                    if (!LandClaims.AreaAllows(village, pos.X, pos.Z, pos.X, pos.Z)) { claimedSpots++; continue; }
+
                     for (int i = 0; i < 8 && !IsFree(ba, pos); i++) pos.Y++;
                     if (!IsFree(ba, pos)) continue;
                     for (int i = 0; i < 8 && IsFree(ba, pos.DownCopy()); i++) pos.Y--;
@@ -2259,6 +2317,7 @@ namespace FoundriesFrontiers
                         if (ba.GetBlock(pos)?.BlockId == crate.BlockId) ba.SetBlock(0, pos);
                         sapi.Logger.Warning("[F&F] {0}'s storehouse did not take at {1}. Nothing was placed.", village.Name, pos);
                         refusal = "the storehouse would not stand at " + pos;
+                        if (clearedFrom != null) RestoreStorehouse(village, clearedFrom);
                         return null;
                     }
 
@@ -2277,7 +2336,17 @@ namespace FoundriesFrontiers
             }
 
             sapi.Logger.Notification("[F&F] No room for {0}'s storehouse near {1}.", village.Name, village.Centre);
-            refusal = taken == tried
+
+            // Nothing took. Put the old crate back where it was rather than leave none.
+            if (clearedFrom != null && RestoreStorehouse(village, clearedFrom))
+            {
+                sapi.Logger.Notification("[F&F] Put {0}'s old storehouse back at {1}.", village.Name, clearedFrom);
+            }
+            refusal = claimedSpots == tried
+                ? "every spot two to four blocks out from the centre is on claimed land"
+                : claimedSpots > 0 && taken + claimedSpots == tried
+                ? "the spots two to four blocks out from the centre are either claimed land, or inside or right against a building or field"
+                : taken == tried
                 ? "every spot two to four blocks out from the centre is inside a building or a field, or right against one"
                 : taken > 0
                     ? "the spots two to four blocks out from the centre are either built or farmed, or not open, dry ground"
@@ -2295,6 +2364,20 @@ namespace FoundriesFrontiers
         /// added the building separation on top of it and refused spots that siting had
         /// left clear for the crate.
         /// </summary>
+        private bool AnyStorehouseSpotUnclaimed(Village village)
+        {
+            foreach (BlockFacing facing in BlockFacing.HORIZONTALS)
+            {
+                for (int dist = 2; dist <= StorehouseReach; dist++)
+                {
+                    int x = village.CentreX + facing.Normali.X * dist;
+                    int z = village.CentreZ + facing.Normali.Z * dist;
+                    if (LandClaims.AreaAllows(village, x, z, x, z)) return true;
+                }
+            }
+            return false;
+        }
+
         private bool StorehouseSpotTaken(Village village, int x, int z)
         {
             if (OverlapsASite(village, x, z, 1, 1)) return true;
@@ -2381,6 +2464,16 @@ namespace FoundriesFrontiers
         /// Takes the cairn back out of the world, if it is still there. False, with nothing
         /// changed, when its ground is not in memory. See ClearStorehouse.
         /// </summary>
+        /// <summary>
+        /// Whether the cairn may be taken down and put back: no claim that stops the village
+        /// covers it. A cairn on ground claimed since is left as it stands, never cleared.
+        /// </summary>
+        private bool MarkerUnclaimed(Village v)
+        {
+            if (!v.HasMarker) return LandClaims.Allows(v, v.CentreX, v.CentreY, v.CentreZ);
+            return LandClaims.Allows(v, v.MarkerX, v.MarkerY, v.MarkerZ);
+        }
+
         public bool ClearMarker(Village village)
         {
             if (village == null || !village.HasMarker) return true;
@@ -2728,6 +2821,9 @@ namespace FoundriesFrontiers
             v.ToolRack ??= new Dictionary<string, int>();
             v.ViableSeeds ??= new List<string>();
             v.ViableSeeds.RemoveAll(s => s == null);
+
+            v.ClaimHeldFacilities ??= new List<int[]>();
+            v.ClaimHeldFacilities.RemoveAll(p => p == null || p.Length < 3);
         }
 
         private void OnGameWorldSave()

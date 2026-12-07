@@ -28,6 +28,7 @@ namespace FoundriesFrontiers
         [JsonProperty] public PlotConfig Plots = new PlotConfig();
         [JsonProperty] public WorkConfig Work = new WorkConfig();
         [JsonProperty] public BuildConfig Build = new BuildConfig();
+        [JsonProperty] public LandClaimConfig LandClaims = new LandClaimConfig();
 
         public class MovementConfig
         {
@@ -653,6 +654,26 @@ namespace FoundriesFrontiers
             [JsonProperty] public double WaitingGiveUpDays = 4.0;
         }
 
+        public class LandClaimConfig
+        {
+            /// <summary>
+            /// Whether a village may work inside land claimed by the player who founded it.
+            ///
+            /// On (the default): a claim the founder owns, or that grants the founder the
+            /// access asked for (by name or through one of their groups), does not stop
+            /// that village. Claiming the ground round your own village then protects it
+            /// from other players without shutting the village out of it.
+            ///
+            /// Off: every claim stops every village, the founder's included.
+            ///
+            /// Every other claim always stops every village: it does not build, dig, fell,
+            /// till, harvest, cull or forage inside it, sites nothing that overlaps it, and
+            /// opens no door in it unless the claim lets everyone through. A village
+            /// founded before 0.19.0 has no founder on record, so every claim stops it.
+            /// </summary>
+            [JsonProperty] public bool FounderClaimsOpen = true;
+        }
+
         // --- loading ---------------------------------------------------------------
 
         private static FFConfig current = new FFConfig();
@@ -681,6 +702,7 @@ namespace FoundriesFrontiers
             if (Plots == null) { Plots = new PlotConfig(); fixedUp.Add(nameof(Plots)); }
             if (Work == null) { Work = new WorkConfig(); fixedUp.Add(nameof(Work)); }
             if (Build == null) { Build = new BuildConfig(); fixedUp.Add(nameof(Build)); }
+            if (LandClaims == null) { LandClaims = new LandClaimConfig(); fixedUp.Add(nameof(LandClaims)); }
 
             // Zero or less abandons a site on the first blocked tick, so a dropped torch
             // cancels every build. NaN fails every comparison, so a site would never give up

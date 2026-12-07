@@ -230,14 +230,21 @@ namespace FoundriesFrontiers
         /// </summary>
         protected override float PlotCreditFor(BlockPos done) => lastWasGather ? 0f : 1f;
 
-        /// <summary>Whether every block the felling would take is inside this woodlot.</summary>
+        /// <summary>
+        /// Whether every block the felling would take is inside this woodlot and outside
+        /// every land claim that stops the village. A woodlot is sited clear of claims, but
+        /// a claim can be laid over part of one between two day checks, and the whole tree
+        /// is asked about, not only its stump: a felling never reaches into a claim.
+        /// </summary>
         private bool AllInsidePlot(IEnumerable<BlockPos> blocks)
         {
             VillagePlot plot = Plot;
             if (plot == null) return false;
+            Village village = Home;
             foreach (BlockPos p in blocks)
             {
                 if (!plot.Contains(p)) return false;
+                if (!LandClaims.Allows(village, p)) return false;
             }
             return true;
         }

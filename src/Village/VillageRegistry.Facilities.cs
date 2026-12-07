@@ -299,6 +299,10 @@ namespace FoundriesFrontiers
                 // walks file the same bed with two owners and two POIs at one position.
                 if (byId.Count > 1 && VillageAt(new BlockPos(x, y, z, 0)) != v) return;
 
+                // A bed or workstation on a player's land claim is theirs to use, not the
+                // village's, unless the claim lets everyone use what is in it.
+                if (!LandClaims.Allows(v, x, y, z, ClaimAccess.Use)) { HoldForClaim(v, x, y, z); return; }
+
                 var facility = new VillageFacility
                 {
                     X = x, Y = y, Z = z,
@@ -452,6 +456,7 @@ namespace FoundriesFrontiers
             Village home = VillageAt(pos);
             if (home == null || FacilityAt(home, pos) != null) return;
             if (!InFacilityBand(home, pos.X, pos.Y, pos.Z)) return;
+            if (!LandClaims.Allows(home, pos, ClaimAccess.Use)) { HoldForClaim(home, pos.X, pos.Y, pos.Z); return; }
 
             var facility = new VillageFacility
             {
@@ -497,6 +502,10 @@ namespace FoundriesFrontiers
             foreach (VillageFacility f in v.Facilities)
             {
                 if (f == null) continue;
+
+                // Claimed since it was filed. No need for the chunk: claims are in memory.
+                if (!LandClaims.Allows(v, f.X, f.Y, f.Z, ClaimAccess.Use)) { gone.Add(f); HoldForClaim(v, f.X, f.Y, f.Z); continue; }
+
                 if (!IsChunkLoaded(f.X, f.Y, f.Z)) continue;
 
                 Block block = ba.GetBlock(new BlockPos(f.X, f.Y, f.Z, 0));

@@ -219,22 +219,18 @@ namespace FoundriesFrontiers
         private readonly BlockIdCache wildBushTypes = new BlockIdCache();
 
         /// <summary>
-        /// Whether this position is inside a land claim. The mod never makes claims, so a
-        /// claim is a player's (a fenced and claimed berry patch, a claimed garden) or
-        /// the server's protecting a story structure. The forager takes from neither,
-        /// whether or not anybody placed what is there.
+        /// Whether this position is inside a land claim that stops this village. The mod
+        /// never makes claims, so a claim is a player's (a fenced and claimed berry patch,
+        /// a claimed garden) or the server's protecting a story structure. The forager takes
+        /// from neither, whether or not anybody placed what is there, and whatever the
+        /// claim lets everyone else use: taking is Build, not Use. The founder's own claims
+        /// follow LandClaims.FounderClaimsOpen, like every other job's.
         ///
-        /// Asked after the cheap code tests and before WorthTaking, which rolls drops.
-        /// It is a dictionary lookup by map region. Per position, never cached.
-        ///
-        /// Only the forager asks this. Plot siting and the other jobs do not check
-        /// claims yet, which the merge notes flag.
+        /// Asked after the cheap code tests and before WorthTaking, which rolls drops. The
+        /// work loop has already passed over any column a claim reaches into, so this is
+        /// the exact answer for the block, on top of that.
         /// </summary>
-        private bool InPlayerClaim(BlockPos pos)
-        {
-            LandClaim[] claims = entity.World.Claims?.Get(pos);
-            return claims != null && claims.Length > 0;
-        }
+        private bool InPlayerClaim(BlockPos pos) => !LandClaims.Allows(Home, pos, ClaimAccess.Build);
 
         /// <summary>
         /// Whether this block type is a wild fruiting bush: the `wild` state of a block

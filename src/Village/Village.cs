@@ -32,6 +32,28 @@ namespace FoundriesFrontiers
         [JsonProperty] public double FoundedTotalDays;
 
         /// <summary>
+        /// The player who founded this village, by uid, or null when nobody did (a
+        /// village from before 0.19.0, or one founded by the server). Only land claims
+        /// read it: with LandClaims.FounderClaimsOpen on, the founder's own claims do not
+        /// stop their village. See LandClaims.
+        /// </summary>
+        [JsonProperty] public string FounderUid;
+
+        /// <summary>The founder's name when they founded it, for messages only.</summary>
+        [JsonProperty] public string FounderName;
+
+        /// <summary>
+        /// Positions of beds and workstations left unfiled, or dropped, because a land claim
+        /// covered them, as x, y, z. Each is looked at again on every claim change and once
+        /// a day, and filed again once the claim lets the village use it and its chunk is
+        /// loaded. Saved, so a claim removed while the village is unloaded, or across a
+        /// restart, still gives the bed back. A list of positions rather than a full rescan,
+        /// because a player's own claimed house inside the village radius stays on it for
+        /// good and a full walk on every claim edit is a million blocks at tier 5.
+        /// </summary>
+        [JsonProperty] public List<int[]> ClaimHeldFacilities = new List<int[]>();
+
+        /// <summary>
         /// The wood the trees round here are made of, and the rock underneath.
         ///
         /// Every blueprint is hand-built in oak and granite and these are what it gets

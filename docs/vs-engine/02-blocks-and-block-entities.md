@@ -393,7 +393,12 @@ dirty with a redraw if the block changed.
   nothing an axe fells beyond the first block, even for a player) reaches
   `NoticeBlockChanged`. Any bookkeeping that must see villager breaks has to be called
   directly.
-- The accessor path skips land claims. A villager can break inside a player's claim.
+- The accessor path skips land claims. A villager can break inside a player's claim, so
+  every village write asks `src/Core/LandClaims.cs` first. The engine's rule for a null
+  player (`WorldMap.GetBlockingLandClaimant`): BuildOrBreak is refused by any claim, Use
+  unless `AllowUseEveryone`, Traverse (doors and gates only) unless `AllowTraverseEveryone`
+  or `AllowUseEveryone`. Claim areas are max-exclusive (`Cuboidi.Contains`). Nothing in
+  the engine stops anyone walking through a claim.
 - Farmer and forager `SetBlock` swaps (`AiTaskVillagerFarmer.cs:137,218,278`,
   `AiTaskVillagerForager.cs:133`) respawn the target's block entity from scratch. Where state
   should survive, vanilla uses `ExchangeBlock` (for example
