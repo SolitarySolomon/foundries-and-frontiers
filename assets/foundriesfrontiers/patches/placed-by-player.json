@@ -1,0 +1,50 @@
+[
+  {
+    "op": "add",
+    "path": "/behaviors/-",
+    "value": { "name": "foundriesfrontiers.PlacedByPlayer" },
+    "file": "game:blocktypes/stone/loosestones.json"
+  },
+  {
+    "op": "add",
+    "path": "/behaviors/-",
+    "value": { "name": "foundriesfrontiers.PlacedByPlayer" },
+    "file": "game:blocktypes/stone/looseboulders.json"
+  },
+  {
+    "op": "add",
+    "path": "/behaviors/-",
+    "value": { "name": "foundriesfrontiers.PlacedByPlayer" },
+    "file": "game:blocktypes/stone/looseores.json"
+  },
+  {
+    "op": "add",
+    "path": "/behaviors/-",
+    "value": { "name": "foundriesfrontiers.PlacedByPlayer" },
+    "file": "game:blocktypes/wood/loosestick.json"
+  },
+  {
+    "op": "add",
+    "path": "/behaviors/-",
+    "value": { "name": "foundriesfrontiers.PlacedByPlayer" },
+    "file": "game:blocktypes/plant/fruitingbush.json"
+  },
+  {
+    "op": "add",
+    "path": "/behaviors/-",
+    "value": { "name": "foundriesfrontiers.PlacedByPlayer" },
+    "file": "game:blocktypes/plant/mushroom-side.json"
+  },
+  {
+    "op": "add",
+    "path": "/behaviors",
+    "value": [ { "name": "foundriesfrontiers.PlacedByPlayer" } ],
+    "file": "game:blocktypes/plant/mushroom.json"
+  },
+  {
+    "op": "add",
+    "path": "/behaviors",
+    "value": [ { "name": "foundriesfrontiers.PlacedByPlayer" } ],
+    "file": "game:blocktypes/plant/reedpapyrus.json"
+  }
+]
