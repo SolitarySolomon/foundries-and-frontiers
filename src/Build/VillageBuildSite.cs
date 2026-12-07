@@ -185,6 +185,13 @@ namespace FoundriesFrontiers
         [JsonProperty] public bool Demolished;
 
         /// <summary>
+        /// On a replaced building: whether any block of it has been taken down yet. Set after
+        /// the first one is gone. Until then a replacement given up hands the building back to
+        /// the village whole, finished and counted, rather than leaving it as a ruin.
+        /// </summary>
+        [JsonProperty] public bool DemolitionStarted;
+
+        /// <summary>
         /// On a replaced building: what taking it down has handed back so far, per
         /// resource. Capped at what it cost, so a block priced higher today than when it was
         /// bought cannot hand back more than was paid. Null until the first block comes down.

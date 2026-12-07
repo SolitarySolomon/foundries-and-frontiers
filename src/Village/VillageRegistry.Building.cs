@@ -55,30 +55,51 @@ namespace FoundriesFrontiers
             ranked = AfterAGiveUp(village, ranked);
 
             // Replacing a building the village has outgrown shares the one build slot with
-            // putting up something new, and goes first: a village that has just reached a
-            // tier should live in that tier's houses, not in shelters with hovels beside
-            // them. Except when its best new idea answers a need nothing serves at all,
-            // which is a village with nowhere to cook or store things, and that comes first.
+            // putting up something new, and goes first when the village can pay for it now:
+            // a village that has just reached a tier should live in that tier's houses, not
+            // in shelters with hovels beside them. Except when its best new idea answers a
+            // need nothing serves at all, which is a village with nowhere to cook or store
+            // things, and that comes first. An upgrade it cannot pay for yet goes after the new
+            // buildings it can pay for, and before the ones it cannot: saving for a hovel in
+            // place of a shelter is a better use of the slot than saving for a hovel beside
+            // it, but not better than building something today. One it waited out and gave
+            // up on is skipped for the waiting window, like a new building would be.
             bool urgentNew = ranked.Count > 0 && NothingServes(village, ranked[0].Manifest.Need);
             string upgradeError = null;
             if (!urgentNew)
             {
-                VillageBuildSite upgrade = TryStartAnUpgrade(village, out upgradeError);
+                VillageBuildSite upgrade = TryStartAnUpgrade(village, true, out upgradeError);
                 if (upgrade != null) return upgrade;
             }
 
             string firstError = null;
+            // Only split when there is an upgrade to put between them: a village with nothing
+            // to upgrade keeps the plain ranked order, saving up for its best idea.
+            bool hasUpgrades = UpgradeCandidates(village).Count > 0;
+            var cannotPayYet = new List<BuildingPlan>();
             foreach (BuildingPlan plan in ranked)
             {
+                if (hasUpgrades && !BuildingCatalogue.CanAfford(village, plan)) { cannotPayYet.Add(plan); continue; }
                 VillageBuildSite site = StartBuild(village, plan, out error);
                 if (site != null) return site;
                 if (firstError == null) firstError = error;
             }
 
-            if (urgentNew)
             {
-                VillageBuildSite upgrade = TryStartAnUpgrade(village, out upgradeError);
+                // Affordable ones again only if they were not tried above.
+                string e1 = null;
+                VillageBuildSite upgrade = urgentNew ? TryStartAnUpgrade(village, true, out e1) : null;
                 if (upgrade != null) return upgrade;
+                upgrade = TryStartAnUpgrade(village, false, out string e2);
+                if (upgrade != null) return upgrade;
+                upgradeError ??= e1 ?? e2;
+            }
+
+            foreach (BuildingPlan plan in cannotPayYet)
+            {
+                VillageBuildSite site = StartBuild(village, plan, out error);
+                if (site != null) return site;
+                if (firstError == null) firstError = error;
             }
 
             error = firstError ?? upgradeError

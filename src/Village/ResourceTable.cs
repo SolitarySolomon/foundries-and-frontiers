@@ -667,14 +667,15 @@ namespace FoundriesFrontiers
 
         /// <summary>
         /// Whether this pool values the thing by what it costs to make rather than by a
-        /// typed weight. Answered from the code alone, so it is cached per collectible.
+        /// typed weight. Answered from the code alone, so it is cached per collectible and
+        /// pool: each pool has its own list.
         /// </summary>
         private bool IsValuedAsMade(CollectibleObject obj, EnumVillageResource r)
         {
             if (obj?.Code == null || !rules.TryGetValue(r, out ResourceRule rule) || rule.ValueAsMade.Length == 0) return false;
-            if (madeByCode.TryGetValue(obj, out bool known)) return known;
+            if (madeByCode.TryGetValue((obj, r), out bool known)) return known;
             bool made = ContainsAny(obj.Code.ToShortString().ToLowerInvariant(), rule.ValueAsMade);
-            madeByCode[obj] = made;
+            madeByCode[(obj, r)] = made;
             return made;
         }
 
@@ -686,8 +687,16 @@ namespace FoundriesFrontiers
             return pool != null && IsValuedAsMade(obj, pool.Value);
         }
 
-        private readonly Dictionary<CollectibleObject, bool> madeByCode =
-            new Dictionary<CollectibleObject, bool>(ReferenceEqualityComparer.Instance);
+        private readonly Dictionary<(CollectibleObject, EnumVillageResource), bool> madeByCode =
+            new Dictionary<(CollectibleObject, EnumVillageResource), bool>(new MadeKeyComparer());
+
+        private sealed class MadeKeyComparer : IEqualityComparer<(CollectibleObject, EnumVillageResource)>
+        {
+            public bool Equals((CollectibleObject, EnumVillageResource) a, (CollectibleObject, EnumVillageResource) b)
+                => ReferenceEquals(a.Item1, b.Item1) && a.Item2 == b.Item2;
+            public int GetHashCode((CollectibleObject, EnumVillageResource) k)
+                => System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(k.Item1) * 31 + (int)k.Item2;
+        }
 
         /// <summary>
         /// The typed side of a thing's worth: its weight, or what it melts into, or what it

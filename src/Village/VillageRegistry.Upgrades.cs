@@ -77,20 +77,26 @@ namespace FoundriesFrontiers
 
         /// <summary>
         /// Sites the first upgrade this village can fit, or null with the first reason one
-        /// would not. A target given up for want of materials inside the waiting window is
-        /// skipped unless the village can afford it now, the same rule new buildings follow,
-        /// or the village would site it, wait it out, and site it again every morning.
+        /// would not. <paramref name="affordable"/> picks which half to try: the targets the
+        /// village can pay for today, or the ones it cannot. A building whose upgrade was
+        /// given up for want of materials inside the waiting window is skipped unless the
+        /// village can afford it now, the same rule new buildings follow, or the village would
+        /// site it, wait it out, and site it again every morning. That memory is kept by the
+        /// building being replaced, not by the target: the targets are a culture's variants,
+        /// and keyed by target the village would wait out hovel a, then b, then c, then a.
         /// </summary>
-        private VillageBuildSite TryStartAnUpgrade(Village village, out string error)
+        private VillageBuildSite TryStartAnUpgrade(Village village, bool affordable, out string error)
         {
             error = null;
-            HashSet<string> gaveUpOn = GaveUpOnRecently(village);
+            HashSet<int> gaveUpOn = GaveUpOnRecently(village);
 
             foreach ((VillageBuildSite old, List<BuildingPlan> targets) in UpgradeCandidates(village))
             {
                 foreach (BuildingPlan plan in targets)
                 {
-                    if (gaveUpOn.Contains(plan.Code ?? "") && !BuildingCatalogue.CanAfford(village, plan)) continue;
+                    bool canPay = BuildingCatalogue.CanAfford(village, plan);
+                    if (canPay != affordable) continue;
+                    if (!canPay && gaveUpOn.Contains(old.Id)) continue;
 
                     VillageBuildSite site = StartUpgrade(village, old, plan, out string why);
                     if (site != null) return site;
@@ -100,21 +106,24 @@ namespace FoundriesFrontiers
             return null;
         }
 
-        /// <summary>Plan codes this village gave up waiting for inside the waiting window.</summary>
-        private HashSet<string> GaveUpOnRecently(Village village)
+        /// <summary>
+        /// The buildings whose replacement this village gave up waiting for inside the
+        /// waiting window, by the old building's site id.
+        /// </summary>
+        private HashSet<int> GaveUpOnRecently(Village village)
         {
-            var codes = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            if (village?.BuildSites == null) return codes;
+            var ids = new HashSet<int>();
+            if (village?.BuildSites == null) return ids;
 
             double now = sapi.World.Calendar.TotalDays;
             double window = FFConfig.Current.Build.WaitingGiveUpDays;
             foreach (VillageBuildSite s in village.BuildSites)
             {
-                if (!s.GaveUpWaiting || s.AbandonedTotalDays < 0) continue;
+                if (!s.GaveUpWaiting || s.AbandonedTotalDays < 0 || s.ReplacesSiteId == 0) continue;
                 double ago = now - s.AbandonedTotalDays;
-                if (ago >= 0 && ago < window) codes.Add(s.PlanCode ?? "");
+                if (ago >= 0 && ago < window) ids.Add(s.ReplacesSiteId);
             }
-            return codes;
+            return ids;
         }
 
         /// <summary>
@@ -300,7 +309,7 @@ namespace FoundriesFrontiers
                                            int x0, int z0, int x1, int z1, int y, int h)
         {
             IBlockAccessor ba = sapi.World.BlockAccessor;
-            Dictionary<(int, int, int), int> own = OwnBlocksOf(village, old, oldPlan);
+            var own = OwnBlocksOf(village, old, oldPlan);
             var pos = new BlockPos(0, 0, 0, 0);
 
             for (int x = x0; x <= x1; x++)
@@ -315,12 +324,12 @@ namespace FoundriesFrontiers
 
                         Block fluid = ba.GetBlock(pos, BlockLayersAccess.Fluid);
                         if (fluid != null && fluid.Id != 0 && fluid.IsLiquid()
-                            && !(own.TryGetValue((x, y + dy, z), out int fid) && fid == fluid.BlockId))
+                            && !IsOwn(own, x, y + dy, z, fluid.BlockId))
                             return "there is water in the old building";
 
                         Block b = ba.GetBlock(pos, BlockLayersAccess.Solid);
                         if (b == null || b.Id == 0) continue;
-                        if (own.TryGetValue((x, y + dy, z), out int id) && id == b.BlockId)
+                        if (IsOwn(own, x, y + dy, z, b.BlockId))
                         {
                             if (HoldsSomething(pos)) return "the " + b.Code?.ToShortString() + " at " + pos + " has things in it";
                             continue;
@@ -333,18 +342,26 @@ namespace FoundriesFrontiers
             return null;
         }
 
-        /// <summary>The old building's blocks by world position, as this village would have placed them.</summary>
-        private Dictionary<(int, int, int), int> OwnBlocksOf(Village village, VillageBuildSite old, BuildingPlan oldPlan)
+        /// <summary>
+        /// The old building's blocks by world position: the block this village places there
+        /// today, and the block as the plan was authored. Either counts as the village's own,
+        /// because the village's wood and rock are read when it is placed and a building put up
+        /// before they were known, or before they changed, stands in the plan's oak and granite.
+        /// </summary>
+        private Dictionary<(int, int, int), (int Local, int Authored)> OwnBlocksOf(Village village, VillageBuildSite old, BuildingPlan oldPlan)
         {
-            var own = new Dictionary<(int, int, int), int>();
+            var own = new Dictionary<(int, int, int), (int, int)>();
             foreach ((BlockPos o, Block authored) in oldPlan.LayoutFor(sapi.World, old.Rotation))
             {
                 if (authored == null || authored.Id == 0) continue;
                 Block b = MaterialRemap.Localise(sapi.World, authored, village.WoodType, village.RockType);
-                own[(old.X + o.X, old.Y + o.Y, old.Z + o.Z)] = b.BlockId;
+                own[(old.X + o.X, old.Y + o.Y, old.Z + o.Z)] = (b.BlockId, authored.BlockId);
             }
             return own;
         }
+
+        private static bool IsOwn(Dictionary<(int, int, int), (int Local, int Authored)> own, int x, int y, int z, int blockId)
+            => own.TryGetValue((x, y, z), out var ids) && (ids.Local == blockId || ids.Authored == blockId);
 
         /// <summary>Whether the block entity here has an inventory with anything in it.</summary>
         private bool HoldsSomething(BlockPos pos)
@@ -431,9 +448,12 @@ namespace FoundriesFrontiers
             BuildingPlan oldPlan = Buildings?.Get(old.PlanCode);
             if (oldPlan == null)
             {
-                // Nothing can tell its blocks from anybody else's any more. Leave them; the
-                // new building stops on whatever is in its way and says what it is.
-                old.Demolished = true;
+                // Nothing can tell its blocks from anybody else's any more, so none of it may
+                // be taken down, and it is not gone either: saying it was would let the new
+                // building go up through it. The site waits, and gives up in the usual time;
+                // giving up before a block came down hands the old building back intact.
+                done = false;
+                Stuck(village, site, "the plan for the old building no longer exists, so its blocks cannot be told apart");
                 return 0;
             }
 
@@ -445,23 +465,66 @@ namespace FoundriesFrontiers
             int toolTier = builder?.ToolTier ?? 0;
             budget = Math.Max(1, budget);
 
-            int taken = 0;
-            bool unseen = false, more = false;
-            float[] credited = new float[VillageResources.Count];
-
-            for (int i = layout.Count - 1; i >= 0; i--)
+            // What of it is standing before this visit, and whether each piece would be
+            // credited. Taken first because removing one block can take another with it (the
+            // other half of a bed or a door), and that one must be credited as well, or the
+            // upgrade costs more than the difference.
+            int n = layout.Count;
+            var standing = new Block[n];
+            var where = new BlockPos[n];
+            var layers = new int[n];
+            var salvageable = new bool[n];
+            bool unseen = false;
+            for (int i = 0; i < n; i++)
             {
                 (BlockPos o, Block authored) = layout[i];
                 if (authored == null || authored.Id == 0) continue;
 
-                Block block = MaterialRemap.Localise(sapi.World, authored, village.WoodType, village.RockType);
+                Block local = MaterialRemap.Localise(sapi.World, authored, village.WoodType, village.RockType);
                 var at = new BlockPos(old.X + o.X, old.Y + o.Y, old.Z + o.Z, 0);
                 if (!ba.IsValidPos(at)) continue;
                 if (ba.GetChunkAtBlockPos(at) == null) { unseen = true; continue; }
 
-                int layer = block.ForFluidsLayer ? BlockLayersAccess.Fluid : BlockLayersAccess.Solid;
+                int layer = local.ForFluidsLayer ? BlockLayersAccess.Fluid : BlockLayersAccess.Solid;
                 Block there = ba.GetBlock(at, layer);
-                if (there == null || there.BlockId != block.BlockId) continue;
+                // Its own block as this village places it today, or as the plan was drawn.
+                if (there == null || (there.BlockId != local.BlockId && there.BlockId != authored.BlockId)) continue;
+
+                standing[i] = there;
+                where[i] = at;
+                layers[i] = layer;
+                // Asked while it is still standing: the mining tier is the block's.
+                salvageable[i] = layer == BlockLayersAccess.Fluid
+                              || there.GetRequiredMiningTier(sapi.World, at) <= toolTier;
+            }
+
+            int taken = 0;
+            bool more = false;
+            float[] credited = new float[VillageResources.Count];
+
+            void Credit(int i)
+            {
+                if (!salvageable[i]) return;
+                if (!Buildings.PriceOf(layout[i].Item2, out EnumVillageResource pool, out float value) || value <= 0) return;
+                int p = (int)pool;
+                float room = p < cap.Length ? cap[p] - old.Salvaged[p] : 0;
+                float give = Math.Min(value, Math.Max(0, room));
+                if (give <= 0) return;
+                village.Ledger.Refund(pool, give);
+                old.Salvaged[p] += give;
+                credited[p] += give;
+                WearHeldTool(builder);
+            }
+
+            for (int i = n - 1; i >= 0; i--)
+            {
+                Block there = standing[i];
+                if (there == null) continue;
+                BlockPos at = where[i];
+                int layer = layers[i];
+
+                // Gone already: the other half of something taken down earlier this visit.
+                if ((ba.GetBlock(at, layer)?.BlockId ?? -1) != there.BlockId) continue;
 
                 if (taken >= budget) { more = true; break; }
 
@@ -477,10 +540,6 @@ namespace FoundriesFrontiers
                     return taken;
                 }
 
-                // Asked while it is still standing: the mining tier is the block's.
-                bool salvageable = layer == BlockLayersAccess.Fluid
-                                || there.GetRequiredMiningTier(sapi.World, at) <= toolTier;
-
                 ba.SetBlock(0, at, layer);
                 if ((ba.GetBlock(at, layer)?.Id ?? -1) != 0)
                 {
@@ -488,20 +547,25 @@ namespace FoundriesFrontiers
                     FinishSalvage(village, credited);
                     return taken;
                 }
-                taken++;
 
-                if (salvageable && Buildings.PriceOf(authored, out EnumVillageResource pool, out float value) && value > 0)
+                // The old building has started coming down. Set after the first block is gone,
+                // never before: until then giving the upgrade up hands the building back whole.
+                old.DemolitionStarted = true;
+                taken++;
+                Credit(i);
+                standing[i] = null;
+
+                // Anything of the same object that went with it, the other half of a bed or a
+                // door, is the village's too and is credited here, since the loop will find it
+                // gone. Only the same object: a torch that fell off the wall dropped as an item.
+                string part = there.Code?.FirstCodePart();
+                for (int j = 0; j < n; j++)
                 {
-                    int p = (int)pool;
-                    float room = p < cap.Length ? cap[p] - old.Salvaged[p] : 0;
-                    float give = Math.Min(value, Math.Max(0, room));
-                    if (give > 0)
-                    {
-                        village.Ledger.Refund(pool, give);
-                        old.Salvaged[p] += give;
-                        credited[p] += give;
-                        WearHeldTool(builder);
-                    }
+                    Block other = standing[j];
+                    if (other == null || other.Code?.FirstCodePart() != part) continue;
+                    if ((ba.GetBlock(where[j], layers[j])?.Id ?? -1) != 0) continue;
+                    Credit(j);
+                    standing[j] = null;
                 }
             }
 
@@ -520,6 +584,7 @@ namespace FoundriesFrontiers
 
             // Set after the pass that found nothing of it left, never before.
             old.Demolished = true;
+            old.DemolitionStarted = true;
             old.Holdup = "replaced by #" + site.Id;
             done = true;
             sapi.Logger.Notification("[F&F] {0} has taken down its {1} (#{2}) to build a {3}.",
@@ -540,9 +605,12 @@ namespace FoundriesFrontiers
         }
 
         /// <summary>
-        /// A replacement given up after it was paid for. Whatever of the old building is still
-        /// standing is a ruin the village paid for, like any other abandoned site with blocks
-        /// on it, so it keeps its ground and the foragers keep off it.
+        /// A replacement given up after it was paid for. If not one block of the old building
+        /// has come down, it is still the village's house, whole, and goes back to being a
+        /// finished building; the replacement's refund is then the whole price, since nothing
+        /// of it was built. Otherwise whatever of the old one is still standing is a ruin the
+        /// village paid for, like any other abandoned site with blocks on it, so it keeps its
+        /// ground and the foragers keep off it.
         /// </summary>
         private void ReplacementGivenUp(Village village, VillageBuildSite site)
         {
@@ -550,6 +618,15 @@ namespace FoundriesFrontiers
             VillageBuildSite old = SiteById(village, site.ReplacesSiteId);
             if (old == null || old.State != EnumBuildState.Replaced || old.ReplacedBySiteId != site.Id) return;
             if (old.Demolished) return;
+
+            if (!old.DemolitionStarted)
+            {
+                old.State = EnumBuildState.Done;
+                old.ReplacedBySiteId = 0;
+                old.Holdup = "";
+                old.Salvaged = null;
+                return;
+            }
 
             old.State = EnumBuildState.Abandoned;
             old.AbandonedTotalDays = sapi.World.Calendar.TotalDays;
