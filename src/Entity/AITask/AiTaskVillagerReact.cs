@@ -24,6 +24,8 @@ namespace FoundriesFrontiers
         private bool fighting;
         private double nextSwingAt;
         private double retreatUntil;
+        private double nextChaseAt;
+        private BlockPos lastChaseGoal;
         private BlockPos fleeTarget;
 
         public AiTaskVillagerReact(EntityAgent entity, JsonObject taskConfig, JsonObject aiConfig)
@@ -41,6 +43,8 @@ namespace FoundriesFrontiers
             fighting = ShouldFight();
             nextSwingAt = 0;
             retreatUntil = 0;
+            nextChaseAt = 0;
+            lastChaseGoal = null;
             fleeTarget = null;
 
             Villager.SaySomething(fighting
@@ -84,7 +88,21 @@ namespace FoundriesFrontiers
             {
                 // Close the distance. Ordering it every tick would thrash the pathfinder,
                 // so only when there is no order already in flight.
-                if (Villager.GotoTarget == null) Villager.OrderGoto(threat.Pos.AsBlockPos, MoveSpeeds.Run);
+                // And not straight after a chase that failed. The pathfinder remembers a
+                // refusal by exact start and goal, and a moving threat changes the goal
+                // every time, so a threat across a river or up a pillar cost a full search
+                // every quarter second for as long as it kept landing hits.
+                // A threat that has moved on is chased again at once; only a second order
+                // to about the same spot waits, so a chase that arrived does not stand.
+                double t = entity.World.ElapsedMilliseconds / 1000.0;
+                BlockPos goal = threat.Pos.AsBlockPos;
+                bool moved = lastChaseGoal == null || lastChaseGoal.ManhattanDistance(goal) > 2;
+                if (Villager.GotoTarget == null && (moved || t >= nextChaseAt))
+                {
+                    Villager.OrderGoto(goal, MoveSpeeds.Run);
+                    lastChaseGoal = goal;
+                    nextChaseAt = t + 2;
+                }
                 return true;
             }
 

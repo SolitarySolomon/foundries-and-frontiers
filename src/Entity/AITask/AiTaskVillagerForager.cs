@@ -62,7 +62,10 @@ namespace FoundriesFrontiers
         }
 
         private bool IsStoneWorkerWithoutPick(EnumTrade trade)
-            => (trade == EnumTrade.Quarrier || trade == EnumTrade.Miner) && !HoldsTradeTool();
+            => ((trade == EnumTrade.Quarrier || trade == EnumTrade.Miner) && !HoldsTradeTool())
+               // A lumberjack with no axe cannot fell anything either, and a stone axe is
+               // paid for in stone, which is what foraging brings in.
+               || (trade == EnumTrade.Lumberjack && entity.RightHandItemSlot?.Itemstack?.Collectible is not ItemAxe);
 
         protected override bool IsTarget(Block block, BlockPos pos)
         {
@@ -86,7 +89,7 @@ namespace FoundriesFrontiers
             // that is the quarrier's job, on ground the village has actually claimed.
             //
             // Kept per block id (see BlockIdCache): the test reads nothing but the code,
-            // and this runs for every block of every scan, as four culture-aware
+            // and this runs for every block of every scan, as several culture-aware
             // StartsWith calls when it was worked out each time.
             bool loose = looseCodes.TryGet(block, out bool knownLoose)
                 ? knownLoose
@@ -94,7 +97,16 @@ namespace FoundriesFrontiers
                        path.StartsWith("loosestones")
                     || path.StartsWith("looseboulders")
                     || path.StartsWith("looserubble")
-                    || path.StartsWith("looseores"));
+                    || path.StartsWith("looseores")
+                    // Sticks are wood (0.25 each), and every tool costs 2 wood for its handle.
+                    // Without them a bare-handed lumberjack in a village with no wood could
+                    // never pay for the axe that would bring wood in.
+                    || path.StartsWith("loosestick"));
+
+            // Never out of a building. The village's own campfire is a ring of loose
+            // boulders, and taking them was a broken building and stone for nothing.
+            var registry = CachedRegistry;
+            if (loose && registry != null && registry.InsideABuilding(pos.X, pos.Z)) return false;
 
             // A stone worker standing in only gathers stone and ore. Berries and reeds
             // are the forager's, and a quarrier picking mushrooms is not the bootstrap.

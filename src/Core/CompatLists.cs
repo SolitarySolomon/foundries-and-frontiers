@@ -184,6 +184,15 @@ namespace FoundriesFrontiers
             if (b.BlockMaterial != EnumBlockMaterial.Stone) return false;
             if (b.EntityClass != null) return false;
             if (StartsWithAny(b.Code?.Path, BuiltPrefixes)) return false;
+
+            // Vanilla: natural rock by code. Anything else of Stone material is somebody's
+            // wall, and a deny list of worked stone always misses some (rockpolished, aged
+            // and mossy bricks, plaster, quartz, every block with no material key).
+            if (IsVanilla(b))
+            {
+                string first = b.FirstCodePart();
+                return first == "rock" || first == "crackedrock";
+            }
             return MayCutByMaterial(b);
         }
 

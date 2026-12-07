@@ -38,9 +38,15 @@ namespace FoundriesFrontiers
             // engine already keeps that judgement on the block itself.
             if (b.Replaceable >= 6000) return false;
 
+            // Snow is not excluded here. Snow layers are cover by the test above (6100);
+            // the only Snow block that reaches this line is a full snowblock, which
+            // worldgen lays as the polar surface (blocklayers.json, below -16) and which
+            // weather never makes (it stops at snowlayer-3). Excluding it sent every
+            // ground search one block down into the ice or rock under it, and put walk
+            // targets inside it. IsTerrain still refuses Snow, so a climb from the soil
+            // does not follow a player's snow wall.
             return b.BlockMaterial != EnumBlockMaterial.Plant
-                && b.BlockMaterial != EnumBlockMaterial.Leaves
-                && b.BlockMaterial != EnumBlockMaterial.Snow;
+                && b.BlockMaterial != EnumBlockMaterial.Leaves;
         }
 
         /// <summary>
@@ -196,6 +202,9 @@ namespace FoundriesFrontiers
         /// </summary>
         private const int HeadroomSearch = 12;
 
+        private static bool HoldsLiquid(IBlockAccessor ba, int x, int y, int z)
+            => ba.GetBlock(new BlockPos(x, y, z, 0), BlockLayersAccess.Fluid)?.IsLiquid() == true;
+
         /// <summary>
         /// Somewhere a person could actually stand in this column, or -1.
         ///
@@ -232,6 +241,13 @@ namespace FoundriesFrontiers
                 // are a head in a ceiling rather than feet in a floor.
                 probe.Set(x, y + 1, z);
                 if (IsStandable(ba.GetBlock(probe))) continue;
+
+                // **Not under water.** Water is not standable, so it passed as headroom,
+                // and in a lake the ground search stops at the lakebed: the answer was a
+                // spot on the bottom of the pond, and wander, flee and return-home walked
+                // villagers (who breathe) into it. Either block holding liquid in its fluid
+                // layer means there is no dry place to stand in this column.
+                if (HoldsLiquid(ba, x, y, z) || HoldsLiquid(ba, x, y + 1, z)) return -1;
 
                 return y;
             }

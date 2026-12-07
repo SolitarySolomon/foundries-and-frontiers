@@ -34,7 +34,11 @@ namespace FoundriesFrontiers
                 {
                     var registry = world.Api.ModLoader.GetModSystem<VillageRegistry>();
                     Village village = registry?.Get(be.VillageId);
-                    if (village != null)
+                    // Only the cairn on record. A second one (from /ff village mark) being
+                    // broken used to clear the flag with the real one still standing, and
+                    // the next repair charged stone to stack a third on top of it.
+                    if (village != null && village.HasMarker
+                        && pos.X == village.MarkerX && pos.Y == village.MarkerY && pos.Z == village.MarkerZ)
                     {
                         village.HasMarker = false;
                         world.Api.Logger.Notification(

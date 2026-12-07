@@ -55,7 +55,7 @@ namespace FoundriesFrontiers
         /// them, and for a world with no water block, which is not a thing that happens
         /// but is not worth crashing over either.
         /// </summary>
-        public bool Irrigate(Village village, VillagePlot plot)
+        public bool Irrigate(Village village, VillagePlot plot, bool countTry = true)
         {
             if (village == null || plot == null) return false;
             if (plot.Kind != EnumPlotKind.Field) return false;
@@ -79,32 +79,17 @@ namespace FoundriesFrontiers
 
             IBlockAccessor ba = sapi.World.BlockAccessor;
 
-            int cx = (plot.MinX + plot.MaxX) / 2;
-            int cz = (plot.MinZ + plot.MaxZ) / 2;
-
-            // Clamped to the plot rather than trusted. A spacing bigger than the field
-            // puts every well outside it, every one is skipped, and without this the
-            // field would be flagged watered and left dry with nothing in the log.
-            int half = Math.Min((plot.MaxX - plot.MinX) / 2, (plot.MaxZ - plot.MinZ) / 2);
-            int off = GameMath.Clamp(FFConfig.Current.Work.FieldWellSpacing, 1, Math.Max(1, half));
-
             int dug = 0;
             int unreachable = 0;
             int refused = 0;
 
-            for (int sx = -1; sx <= 1; sx += 2)
+            foreach (var (x, z) in WellTiles(plot))
             {
-                for (int sz = -1; sz <= 1; sz += 2)
+                switch (DigWell(ba, water, x, z))
                 {
-                    int x = cx + sx * off;
-                    int z = cz + sz * off;
-
-                    switch (DigWell(ba, water, x, z))
-                    {
-                        case EnumWellResult.Dug: dug++; break;
-                        case EnumWellResult.Unreachable: unreachable++; break;
-                        case EnumWellResult.Refused: refused++; break;
-                    }
+                    case EnumWellResult.Dug: dug++; break;
+                    case EnumWellResult.Unreachable: unreachable++; break;
+                    case EnumWellResult.Refused: refused++; break;
                 }
             }
 
@@ -127,6 +112,10 @@ namespace FoundriesFrontiers
                 // one of its columns sits in a chunk nobody loads or under a crop nobody
                 // reaps, is invisible otherwise, and "why is this field dry" is exactly
                 // the question the log should be able to answer.
+                // Counted once a day. The farmer also retries after every reap and on
+                // every start, and counting those fired the warning within minutes.
+                if (!countTry) return dug > 0 || upgraded;
+
                 stubbornWells.TryGetValue((village.Id, plot.Id), out int tries);
                 stubbornWells[(village.Id, plot.Id)] = tries + 1;
 
@@ -223,6 +212,23 @@ namespace FoundriesFrontiers
         /// </summary>
         public bool IsReservedForWater(Village village, VillagePlot plot, int x, int z)
         {
+            if (village == null || plot == null) return false;
+
+            // **The founding wells too, until they are in.** A well column under a
+            // standing crop answers Unreachable, and nothing stopped the farmer re-sowing
+            // it a moment after reaping, so a field that missed a well (one sown before
+            // wells existed, or one whose column could not be read when it was sited)
+            // only got it if the once-a-day pass happened to land in that gap. It almost
+            // never did, and the quadrant stayed dry for good.
+            if (plot.Kind == EnumPlotKind.Field && !plot.Irrigated && plot.IsWorkable
+                && FFConfig.Current.Work.IrrigateFields)
+            {
+                foreach (var (wx, wz) in WellTiles(plot))
+                {
+                    if (wx == x && wz == z) return true;
+                }
+            }
+
             if (!UpgradeDue(village, plot)) return false;
 
             if (refusedUpgradeTiles.TryGetValue((village.Id, plot.Id), out var refused)
@@ -236,6 +242,28 @@ namespace FoundriesFrontiers
                 if (tx == x && tz == z) return true;
             }
             return false;
+        }
+
+        /// <summary>
+        /// The four founding well columns, at plus and minus the well spacing from the
+        /// field's centre. Clamped to the plot rather than trusted: a spacing bigger than
+        /// the field puts every well outside it, every one is skipped, and the field would
+        /// be flagged watered and left dry with nothing in the log.
+        /// </summary>
+        private static IEnumerable<(int X, int Z)> WellTiles(VillagePlot plot)
+        {
+            int cx = (plot.MinX + plot.MaxX) / 2;
+            int cz = (plot.MinZ + plot.MaxZ) / 2;
+            int half = Math.Min((plot.MaxX - plot.MinX) / 2, (plot.MaxZ - plot.MinZ) / 2);
+            int off = GameMath.Clamp(FFConfig.Current.Work.FieldWellSpacing, 1, Math.Max(1, half));
+
+            for (int sx = -1; sx <= 1; sx += 2)
+            {
+                for (int sz = -1; sz <= 1; sz += 2)
+                {
+                    yield return (cx + sx * off, cz + sz * off);
+                }
+            }
         }
 
         /// <summary>

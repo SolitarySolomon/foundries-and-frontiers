@@ -259,9 +259,8 @@ namespace FoundriesFrontiers
         private static bool IsRock(Block block)
         {
             // The face is sampled, never broken, so whatever is read as rock here produces
-            // its drop forever. Worked stone is somebody's wall, something with a block
-            // entity (a quern is Stone) is somebody's, and a modded block is Stone whenever
-            // it declares no material. One test for the quarry and the mine alike.
+            // its drop forever. One test for the quarry and the mine alike; see
+            // CompatLists.IsFaceRock for what counts.
             return CompatLists.IsFaceRock(block);
         }
 

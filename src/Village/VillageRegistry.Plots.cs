@@ -287,7 +287,14 @@ namespace FoundriesFrontiers
             // it. Without this a quarry made by the dev command, or one left standing
             // after somebody edited the culture file, would be picked up and worked by the
             // next quarrier along, and the refusal would mean nothing.
-            if (Refuses(village, kind, out string _)) return null;
+            // A worker already on such a plot is taken off it too, or their id stays on
+            // the plot and keeps it from ever ageing out.
+            if (Refuses(village, kind, out string _))
+            {
+                VillagePlot refused = PlotOf(village, villager.EntityId);
+                if (refused != null && refused.Kind == kind) ReleasePlot(village, villager.EntityId);
+                return null;
+            }
 
             // Already assigned somewhere valid.
             VillagePlot held = PlotOf(village, villager.EntityId);
@@ -339,6 +346,19 @@ namespace FoundriesFrontiers
             if (best.State == EnumPlotState.Planned) best.State = EnumPlotState.Active;
             villager.SetPlot(best.Id);
             return best;
+        }
+
+        /// <summary>
+        /// The plot this villager holds, if it is one this job may go on working: the
+        /// right kind, still workable, and not ground the culture refuses. The work task
+        /// asked PlotOf alone, so a quarrier already holding a quarry never reached the
+        /// refusal in ClaimPlot and worked it forever after the culture file changed.
+        /// </summary>
+        public VillagePlot WorkablePlotOf(Village village, long entityId, EnumPlotKind kind)
+        {
+            VillagePlot held = PlotOf(village, entityId);
+            if (held == null || held.Kind != kind || !held.IsWorkable) return null;
+            return Refuses(village, kind, out string _) ? null : held;
         }
 
         public VillagePlot PlotOf(Village village, long entityId)
@@ -455,7 +475,7 @@ namespace FoundriesFrontiers
             {
                 for (int i = p.WorkerIds.Count - 1; i >= 0; i--)
                 {
-                    if (sapi.World.GetEntityById(p.WorkerIds[i]) is FFVillager) continue;
+                    if (sapi.World.GetEntityById(p.WorkerIds[i]) is FFVillager f && f.VillageId == village.Id) continue;
                     if (village.MemberIds.Contains(p.WorkerIds[i])) continue;   // just unloaded
                     p.WorkerIds.RemoveAt(i);
                 }
@@ -555,7 +575,14 @@ namespace FoundriesFrontiers
                     Block ground = ba.GetBlock(new BlockPos(x, y, z, 0));
                     Block above = ba.GetBlock(new BlockPos(x, y + 1, z, 0));
 
-                    if (ground?.IsLiquid() == true || above?.IsLiquid() == true) wet++;
+                    // The fluid layer as well. A water plant (coontail, seagrass, reeds) sits
+                    // in the solid layer with the water in the fluid layer, and GetBlock
+                    // answers the plant, so a weedy pond read as dry ground.
+                    if (ground?.IsLiquid() == true || above?.IsLiquid() == true
+                        || ba.GetBlock(new BlockPos(x, y + 1, z, 0), BlockLayersAccess.Fluid)?.IsLiquid() == true)
+                    {
+                        wet++;
+                    }
                     if (WantsThisGround(kind, ground, above)) wanted++;
                 }
             }
@@ -618,6 +645,19 @@ namespace FoundriesFrontiers
             if (village.HasStorehouse
                 && village.StorehouseX >= minX && village.StorehouseX <= maxX
                 && village.StorehouseZ >= minZ && village.StorehouseZ <= maxZ) return true;
+
+            // **And where they go back.** With a fixture missing, nothing was reserved,
+            // siting prefers ground near the centre, and the first house landed on the
+            // square. The repair then put the cairn on its roof, or inside it, and the
+            // crate in a wall. A missing cairn holds the centre column and a missing
+            // storehouse holds the ring PlaceStorehouse searches, up to 4 out.
+            if (!village.HasMarker
+                && village.CentreX >= minX && village.CentreX <= maxX
+                && village.CentreZ >= minZ && village.CentreZ <= maxZ) return true;
+
+            if (!village.HasStorehouse
+                && village.CentreX + 4 >= minX && village.CentreX - 4 <= maxX
+                && village.CentreZ + 4 >= minZ && village.CentreZ - 4 <= maxZ) return true;
 
             return false;
         }
@@ -791,7 +831,10 @@ namespace FoundriesFrontiers
 
             switch (b.BlockMaterial)
             {
-                case EnumBlockMaterial.Snow:
+                // Snow is not here any more. Layers are cover through Replaceable above,
+                // and worldgen lays a full snowblock as the surface, never on top of it,
+                // so one standing above the ground was put there by a player: an igloo
+                // read as clear ground for a field.
                 case EnumBlockMaterial.Leaves:
                     return Column.Clear;
 
@@ -823,7 +866,12 @@ namespace FoundriesFrontiers
         {
             "soil", "forestfloor", "bonysoil", "rawclay", "peat",
             "muddygravel", "sludgygravel", "gravel", "dirtygravel",
-            "sand", "sandwavy", "rock", "crackedrock", "ore", "regolith"
+            "sand", "sandwavy", "rock", "crackedrock", "ore", "regolith",
+
+            // The polar surface. Worldgen lays one as the top block below -16, and once
+            // the ground search stops on it rather than under it, anything not on this
+            // list would read every polar site as built on.
+            "snowblock"
         };
 
         /// <summary>The first code parts of wood that grows rather than wood that was put there.</summary>

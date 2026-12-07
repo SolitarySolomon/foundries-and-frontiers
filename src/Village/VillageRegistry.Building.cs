@@ -499,6 +499,75 @@ namespace FoundriesFrontiers
         /// The site cannot place its next block, for a reason that will not go away by
         /// itself. It says why, and after a couple of in-game days of that it is given up.
         /// </summary>
+        private static readonly System.Reflection.MethodInfo DoorUpdateHitBoxes =
+            typeof(BEBehaviorDoor).GetMethod("UpdateHitBoxes",
+                System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
+
+        /// <summary>
+        /// Rebuilds a placed door's collision boxes from the rotation its tree just gave
+        /// it. Decompiled: BEBehaviorDoor builds them in Initialize, which SetBlock runs
+        /// while RotateYRad is still 0, and FromTreeAttributes only rebuilds them on the
+        /// client. So on the server, where villagers collide, a door turned east or west
+        /// kept boxes for a door facing the other way until its chunk reloaded, and its
+        /// open panel sat across the doorway. UpdateHitBoxes is protected, hence the
+        /// reflection; a missing method only means the old behaviour.
+        /// </summary>
+        private void RefreshDoorBoxes(BlockEntity be)
+        {
+            if (DoorUpdateHitBoxes == null) return;
+            BEBehaviorDoor door = be?.GetBehavior<BEBehaviorDoor>();
+            if (door == null) return;
+            try { DoorUpdateHitBoxes.Invoke(door, null); }
+            catch (Exception e)
+            {
+                sapi.Logger.Warning("[F&F] Could not refresh the door at {0}; it may block villagers until its chunk reloads: {1}",
+                    be.Pos, e.Message);
+            }
+        }
+
+        private const string UnreachableHoldup = "the builder cannot reach the site";
+
+        /// <summary>
+        /// The builder gave up walking to the site. Counted on the same give-up clock as a
+        /// blocked site, so a site nobody can reach is eventually let go rather than
+        /// holding the village's build slot for ever with nothing in its holdup.
+        /// </summary>
+        public void SiteUnreachable(Village village, VillageBuildSite site)
+        {
+            if (village == null || site == null || !site.IsOpen) return;
+
+            // Its own clock, not the obstruction one. Sharing BlockedSinceTotalDays let a
+            // single arrival reset an obstructed site's clock, so a site that was both
+            // obstructed and now and then unreachable never reached its give-up time.
+            // Session only: a restart gives an unreachable site one more full period.
+            double now = sapi.World.Calendar.TotalDays;
+            if (!unreachableSince.TryGetValue(site, out double since) || since > now)
+            {
+                since = now;
+                unreachableSince[site] = since;
+            }
+
+            double giveUp = FFConfig.Current.Build.ObstructedGiveUpDays;
+            if (now - since >= giveUp)
+            {
+                unreachableSince.Remove(site);
+                Abandon(village, site, UnreachableHoldup + ", for " + giveUp.ToString("0.#") + " days");
+                return;
+            }
+
+            site.Holdup = UnreachableHoldup;
+        }
+
+        /// <summary>The builder got there, so an earlier failure to reach it no longer counts.</summary>
+        public void SiteReached(VillageBuildSite site)
+        {
+            if (site == null) return;
+            unreachableSince.Remove(site);
+            if (site.Holdup == UnreachableHoldup) site.Holdup = "";
+        }
+
+        private readonly Dictionary<VillageBuildSite, double> unreachableSince = new Dictionary<VillageBuildSite, double>();
+
         private void Stuck(Village village, VillageBuildSite site, string why)
         {
             double now = sapi.World.Calendar.TotalDays;
@@ -762,6 +831,8 @@ namespace FoundriesFrontiers
                 BlockEntity be = ba.GetBlockEntity(pos);
                 if (be == null) { missing++; continue; }
 
+                RefreshDoorBoxes(be);
+
                 // A pile of items is nothing but the items, so there is no emptying it:
                 // the pile goes. Otherwise a blueprint with a firewood stack or an ingot
                 // pile in it hands out that stack with every house, unpriced. Ground storage
@@ -967,6 +1038,13 @@ namespace FoundriesFrontiers
                 if (!village.Contains(new BlockPos(x, minY, z, 0))) continue;
                 if (!village.Contains(new BlockPos(x + w - 1, minY + height - 1, z + d - 1, 0))) continue;
 
+                // And inside the facility band, which is narrower than the claim box
+                // (10 down and 20 up against 24 and 40 by default). A house sited 11 to
+                // 24 below the centre was built, counted as built, and never had its bed
+                // or hearth filed, so it housed nobody.
+                FacilityBand(village, out int bandMin, out int bandMax);
+                if (minY < bandMin || minY + height - 1 > bandMax) continue;
+
                 // Near the centre and flat. A village grows outward from its square, so
                 // wanting to be close to it is most of what makes a settlement read as one
                 // place rather than scattered huts.
@@ -1132,15 +1210,58 @@ namespace FoundriesFrontiers
         // defaults to Stone and so reads as terrain: seashells on every beach, bones,
         // termite mounds, stalagmites, meteorites. Left off, a beach refused every site.
 
+        /// <summary>
+        /// Whether this column is inside the footprint of anything any village has put
+        /// blocks down for: a building going up, a finished one, or a ruin. The gathering
+        /// jobs ask this so they do not take a building apart for its materials; the
+        /// campfire is eight loose boulders round a firepit, and a forager picked it up
+        /// as free stone.
+        /// </summary>
+        public bool InsideABuilding(int x, int z)
+        {
+            foreach (Village v in byId.Values)
+            {
+                if (v.BuildSites == null) continue;
+                foreach (VillageBuildSite s in v.BuildSites)
+                {
+                    if (s.Placed <= 0 && s.State != EnumBuildState.Done) continue;
+                    int w = Math.Max(1, s.SizeX), d = Math.Max(1, s.SizeZ);
+                    if (x >= s.X && x < s.X + w && z >= s.Z && z < s.Z + d) return true;
+                }
+            }
+            return false;
+        }
+
+        /// <summary>
+        /// Whether a footprint comes within the separation of any village's site, not
+        /// only this one's. Plots already looked across every village; this did not, so in
+        /// a save whose claims overlap (from before founding refused that) one village
+        /// could site straight over another's waiting site and the two raced block by
+        /// block until one was obstructed and abandoned.
+        /// </summary>
         private bool OverlapsASite(Village village, int x, int z, int w, int d)
         {
+            foreach (Village v in byId.Values)
+            {
+                if (OverlapsASiteOf(v, x, z, w, d)) return true;
+            }
+            return false;
+        }
+
+        private bool OverlapsASiteOf(Village village, int x, int z, int w, int d)
+        {
+            if (village.BuildSites == null) return false;
             foreach (VillageBuildSite s in village.BuildSites)
             {
                 // An abandoned site with nothing placed is just a cancelled idea and the
                 // ground is free. One with blocks on it is a ruin the village paid for and
                 // left standing, so putting a new house through it would
                 // cost the player a salvage they were entitled to.
-                if (s.State == EnumBuildState.Abandoned && s.Placed <= 0) continue;
+                // Except one given up because nobody could reach it: the ground is as
+                // unreachable as it was, and siting (which scores the same spot the same
+                // way) would put the next house straight back on it.
+                if (s.State == EnumBuildState.Abandoned && s.Placed <= 0
+                    && !(s.Holdup ?? "").StartsWith(UnreachableHoldup)) continue;
 
                 // The size recorded when it was sited, because the plan may have gone.
                 // A site from before that was recorded asks the plan, and with no plan

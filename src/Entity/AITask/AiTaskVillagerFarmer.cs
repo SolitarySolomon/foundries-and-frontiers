@@ -57,6 +57,11 @@ namespace FoundriesFrontiers
         {
             Village village = Home;
             if (village == null || Plot == null) return;
+
+            // A field still missing a founding well gets the whole pass, which digs the
+            // missing column now that it is bare and takes the upgrade along with it.
+            if (!Plot.Irrigated) { Registry.Irrigate(village, Plot, countTry: false); return; }
+
             if (Registry.UpgradeDue(village, Plot)) Registry.UpgradeIrrigation(village, Plot);
         }
 
@@ -82,7 +87,44 @@ namespace FoundriesFrontiers
             if (NeedsTilling(block, pos)) return true;
             if (NeedsSowing(block, pos)) return true;
 
+            // Only a crop that can grow. Below 0.1 moisture the engine never advances
+            // one (BlockEntityFarmland), and a dry field kept alive by a crop that will
+            // never ripen would never age out for a better one.
+            if (block is BlockCrop
+                && entity.World.BlockAccessor.GetBlockEntity(pos.DownCopy()) is BlockEntityFarmland under
+                && under.MoistureLevel >= 0.1f)
+            {
+                sawGrowing = true;
+            }
+
             return false;
+        }
+
+        /// <summary>Whether the scan that just came up empty walked past a growing crop.</summary>
+        private bool sawGrowing;
+
+        /// <summary>
+        /// **A sown field with nothing ripe is waiting, not worked out.**
+        ///
+        /// Sowing earns no credit, so the only thing that kept a field's idle clock from
+        /// running was a harvest. A crop slower than the idle limit (spelt on medium
+        /// ground, anything on poor ground, anything through a winter) let the field age
+        /// out as Exhausted with the crop still standing, and nothing ever reaped it. A
+        /// scan that finds crops still growing now counts as the field being in use.
+        /// </summary>
+        protected override BlockPos FindWork(Village village, VillagePlot plot)
+        {
+            // Per scan. Left over from a scan that went on to find work, it credited the
+            // next empty one with a crop that may since have been reaped.
+            sawGrowing = false;
+            return base.FindWork(village, plot);
+        }
+
+        protected override void OnNothingToDo(Village village, VillagePlot plot)
+        {
+            if (sawGrowing && village != null && plot != null) Registry.NotePlotWorked(village, plot, 0f);
+            sawGrowing = false;
+            base.OnNothingToDo(village, plot);
         }
 
         protected override bool Work(BlockPos pos)
@@ -275,6 +317,10 @@ namespace FoundriesFrontiers
             Block over = entity.World.BlockAccessor.GetBlock(pos.UpCopy());
             if (over != null && over.IsLiquid()) return false;
 
+            // Not a square about to become water. Two earth for soil that is dug out
+            // for a well the next time it is bare.
+            if (ReservedForWater(pos)) return false;
+
             int have = WorldCatalogue.GradeOfFarmland(block);
             int want = WorldCatalogue.GradeForTier(village.Tier);
             if (have < 0 || have >= want) return false;
@@ -302,10 +348,28 @@ namespace FoundriesFrontiers
             // each nutrient it holds, how long since it was last watered. Swapping it out
             // blind means paying to make an established field worse, which is the exact
             // opposite of what relaying is for.
-            var carried = new TreeAttribute();
+            TreeAttribute carried = null;
             if (entity.World.BlockAccessor.GetBlockEntity(pos) is BlockEntityFarmland was)
             {
+                carried = new TreeAttribute();
                 was.ToTreeAttributes(carried);
+
+                // OnCreatedFromSoil ignores the soil it is given whenever it is handed a
+                // tree: it reloads originalFertility from the tree, and the farmland's
+                // next moisture update exchanges the block back to the grade that number
+                // names. Without this the new tile reverted to the old grade within
+                // seconds and the village paid for the same relay on every pass. So the
+                // better ceiling goes into the tree itself. Max, not overwrite, so a
+                // permanent boost the tile already earned is never taken away.
+                string grade = soil.Variant["fertility"];
+                int ceiling = grade != null && BlockEntitySoilNutrition.Fertilities.TryGetValue(grade, out float f)
+                    ? (int)f
+                    : 25;
+                foreach (string key in new[] { "originalFertilityN", "originalFertilityP", "originalFertilityK" })
+                {
+                    int had = carried.HasAttribute(key) ? carried.GetInt(key) : carried.GetInt("originalFertility");
+                    carried.SetInt(key, Math.Max(ceiling, had));
+                }
             }
 
             // The crop, if any, is the block above and is not touched by this.
@@ -316,7 +380,7 @@ namespace FoundriesFrontiers
                 // Restore what it had, then tell it which soil it is made of now. That
                 // second call is what raises the fertility it recovers toward, so the
                 // field keeps its moisture and its nutrients and gains a better ceiling.
-                now.FromTreeAttributes(carried, entity.World);
+                if (carried != null) now.FromTreeAttributes(carried, entity.World);
                 now.OnCreatedFromSoil(soil, carried);
                 now.MarkDirty(true);
             }

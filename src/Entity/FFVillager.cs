@@ -270,6 +270,18 @@ namespace FoundriesFrontiers
         }
 
         /// <summary>
+        /// Out of bed before dying. The engine unmounts only on a Removed despawn, and a
+        /// bed counts as occupied while its MountedBy is set, so a villager killed in bed
+        /// left it occupied by a dead entity until the chunk reloaded: whoever was given
+        /// that bed next stood beside it all night, and no player could use it either.
+        /// </summary>
+        public override void Die(EnumDespawnReason reason = EnumDespawnReason.Death, DamageSource damageSourceForDeath = null)
+        {
+            if (MountedOn != null && World?.Side == EnumAppSide.Server) TryUnmount();
+            base.Die(reason, damageSourceForDeath);
+        }
+
+        /// <summary>
         /// Remember who did this. The reaction task reads it and decides whether this
         /// villager is the sort to run or the sort to swing back.
         /// </summary>
@@ -279,7 +291,11 @@ namespace FoundriesFrontiers
 
             if (taken && World?.Side == EnumAppSide.Server && damage > 0)
             {
-                Entity from = damageSource?.SourceEntity ?? damageSource?.CauseEntity;
+                // The cause, not the source. For an arrow the source is the arrow itself and
+                // the cause is whoever fired it; reading the source first set the arrow as
+                // the threat, which usually died on impact, so a villager stood and was
+                // shot to death. GetCauseEntity is what the engine's own Die reads.
+                Entity from = damageSource?.GetCauseEntity();
                 if (from != null && from != this) NoteThreat(from);
             }
 

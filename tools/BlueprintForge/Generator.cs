@@ -264,7 +264,11 @@ namespace BlueprintForge
             tree.SetInt("posz", z);
             tree.SetString("blockCode", new AssetLocation(code).ToShortString());
             tree.SetFloat("rotateYRad", rad);
-            tree.SetBool("opened", false);
+            // Open. Nothing in the mod opens a door: the pathfinder plans straight
+            // through door cells, and a closed door has a real collision box, so a
+            // villager walked into it, failed as stuck, and never reached the bed behind
+            // it. Every house with a door was unsleepable.
+            tree.SetBool("opened", true);
             tree.SetBool("invertHandles", false);
             return s.StringEncodeTreeAttribute(tree);
         }
