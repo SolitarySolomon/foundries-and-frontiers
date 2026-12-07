@@ -16,6 +16,9 @@ namespace FoundriesFrontiers
     /// standing in the field, and paying the village for it as well would let a claim
     /// mint seed.
     ///
+    /// Beds and workstations inside the claim are no longer filed as the village's (unless
+    /// the claim lets everyone use what is in it), so nobody sleeps or works at them.
+    ///
     /// Finished buildings, the cairn and the storehouse are not released. They are the
     /// village's own, a claim laid over them does not take them away, and the jobs that
     /// would change anything inside the claim ask LandClaims block by block anyway.
@@ -80,6 +83,22 @@ namespace FoundriesFrontiers
                     Abandon(village, site, why);
                     lines.Add("the " + site.PlanCode + " going up at " + site.X + ", " + site.Z
                               + (paid ? " (the unbuilt share of its cost refunded)" : "")
+                              + ", now land claimed by " + LandClaims.OwnerName(claim));
+                }
+            }
+
+            // Beds and workstations a claim now covers. The claim says what is in it is the
+            // player's to use, so the village stops filing it; a villager who slept there
+            // is found another bed the next time beds are handed out.
+            if (village.Facilities != null)
+            {
+                foreach (VillageFacility f in new List<VillageFacility>(village.Facilities))
+                {
+                    if (f == null) continue;
+                    LandClaim claim = LandClaims.BlockingAt(village, f.X, f.Y, f.Z, ClaimAccess.Use);
+                    if (claim == null) continue;
+                    DropFacility(village, f);
+                    lines.Add("the " + f.Kind.ToString().ToLowerInvariant() + " at " + f.X + ", " + f.Y + ", " + f.Z
                               + ", now land claimed by " + LandClaims.OwnerName(claim));
                 }
             }
