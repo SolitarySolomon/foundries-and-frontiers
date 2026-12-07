@@ -60,14 +60,6 @@ namespace FoundriesFrontiers
         /// </summary>
         private const int MaxChases = 8;
 
-        /// <summary>
-        /// A choice made longer than this after the last choice of the same animal starts
-        /// a new chase rather than continuing the old one. Re-choosing after a drift or a
-        /// failed walk happens within a few seconds; a gap this long means the chase ended
-        /// some other way (the herd dropped to its cap, the day ended, the herder went
-        /// home with full hands) and must not be held against the animal.
-        /// </summary>
-        private const double ChaseGapSec = 30;
 
         /// <summary>How long an animal the herder could not get to is left alone.</summary>
         private const double LeaveAloneSec = 120;
@@ -102,15 +94,46 @@ namespace FoundriesFrontiers
         /// </summary>
         private bool cullsPending;
 
-        /// <summary>Per animal in the current chase: times chosen, when first and when last.</summary>
-        private readonly Dictionary<long, (int count, double since, double last)> chases
-            = new Dictionary<long, (int, double, double)>();
+        /// <summary>
+        /// Per animal in the current chase: times chosen, and when first chosen.
+        ///
+        /// A chase ends explicitly, never by a gap in time: the walk's own give-up takes
+        /// GiveUpAfterSec, so any gap rule short enough to matter also forgives every
+        /// failed walk, and an unreachable animal is then chased all shift. Ended when the
+        /// task starts afresh (an interruption, a new day), when the herder goes home with
+        /// full hands, and when the animal stops being a candidate.
+        /// </summary>
+        private readonly Dictionary<long, (int count, double since)> chases
+            = new Dictionary<long, (int, double)>();
+
+        /// <summary>
+        /// Looks at the herd in a row that found culls waiting on animals being left
+        /// alone. Capped, so a herd whose surplus nobody can ever reach does not hold its
+        /// pasture forever.
+        /// </summary>
+        private int pendingLooks;
+
+        /// <summary>
+        /// How many pending looks, at CullCheckSec apart, before the idle strikes are let
+        /// count again. Ten is five minutes.
+        /// </summary>
+        private const int MaxPendingLooks = 10;
 
         /// <summary>Animals given up on, and until when.</summary>
         private readonly Dictionary<long, double> leaveAloneUntil = new Dictionary<long, double>();
 
         public AiTaskVillagerHerder(EntityAgent entity, JsonObject taskConfig, JsonObject aiConfig)
             : base(entity, taskConfig, aiConfig) { }
+
+        protected override void OnStart()
+        {
+            base.OnStart();
+
+            // A fresh run is a fresh chase. A walk in progress belongs to one run of the
+            // task, so a chase begun before a night's sleep must not be held against the
+            // animal in the morning.
+            chases.Clear();
+        }
 
         protected override bool IsTarget(Block block, BlockPos pos)
         {
@@ -296,7 +319,8 @@ namespace FoundriesFrontiers
                 {
                     // Holding meat from a cull, or a full load of eggs. Either way this
                     // nest is still worth coming back to.
-                    if (Villager.IsCarrying) handsFull = true;
+                    // An egg the village has no pool for is not a reason to go home.
+                    if (Villager.IsCarrying && CachedTable?.Classify(slot.Itemstack) != null) handsFull = true;
                     continue;
                 }
 
@@ -563,7 +587,17 @@ namespace FoundriesFrontiers
             cullsPending = false;
 
             if (leaveAloneUntil.Count > 64) leaveAloneUntil.Clear();
-            if (chases.Count > 64) chases.Clear();
+
+            // An animal no longer a candidate (culled, grown out of the surplus, roped by
+            // a player, wandered off the pasture) is out of its chase.
+            if (chases.Count > 0)
+            {
+                var stillCandidates = new HashSet<long>();
+                foreach (Entity a in order) stillCandidates.Add(a.EntityId);
+                var ended = new List<long>();
+                foreach (long id in chases.Keys) if (!stillCandidates.Contains(id)) ended.Add(id);
+                foreach (long id in ended) chases.Remove(id);
+            }
 
             foreach (Entity animal in order)
             {
@@ -581,6 +615,8 @@ namespace FoundriesFrontiers
                 // for as long as the herd stayed over its cap.
                 if (Villager.IsCarrying)
                 {
+                    // The trip home is not the animals' fault.
+                    chases.Clear();
                     haulPos = entity.Pos.AsBlockPos;
                     return haulPos.Copy();
                 }
@@ -589,11 +625,8 @@ namespace FoundriesFrontiers
                 // failed. Limited by count and by time, so one animal cannot eat the shift.
                 // The time limit is the walk's own give-up, so an animal nobody can reach
                 // is let go after the same wait as an unreachable block.
-                (int count, double since, double last) chase = chases.TryGetValue(id, out var c) && Now - c.last <= ChaseGapSec
-                    ? c
-                    : (0, Now, Now);
+                (int count, double since) chase = chases.TryGetValue(id, out var c) ? c : (0, Now);
                 chase.count++;
-                chase.last = Now;
                 if (chase.count > MaxChases || Now - chase.since > FFConfig.Current.Work.GiveUpAfterSec)
                 {
                     chases.Remove(id);
@@ -605,6 +638,7 @@ namespace FoundriesFrontiers
                 }
                 chases[id] = chase;
 
+                pendingLooks = 0;
                 cullId = id;
                 cullPos = SpotOf(animal);
                 return cullPos.Copy();
@@ -612,10 +646,15 @@ namespace FoundriesFrontiers
 
             // Nothing over the cap, or nothing over it the herder may take or reach. The
             // second is work waiting, and says so to the loop.
-            if (order.Count > 0)
+            if (order.Count > 0 && pendingLooks < MaxPendingLooks)
             {
+                pendingLooks++;
                 cullsPending = true;
                 scanTruncated = true;
+            }
+            else if (order.Count == 0)
+            {
+                pendingLooks = 0;
             }
             nextCullCheckAt = Now + CullCheckSec;
             return null;
