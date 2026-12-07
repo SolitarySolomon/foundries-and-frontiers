@@ -47,6 +47,36 @@ namespace FoundriesFrontiers
             foreach (var key in gone) stubbornWells.Remove(key);
         }
 
+        /// <summary>
+        /// Founding well columns DigWell refused on the field's last pass: a chest in the
+        /// way, nothing under it, a side that would spill. Kept so the farmer stops holding
+        /// those squares bare for a well that is not coming. Rebuilt on every pass, so a
+        /// column that becomes diggable is dug and one that stops being diggable is let go.
+        /// </summary>
+        private readonly Dictionary<(long Village, int Plot), HashSet<(int X, int Z)>> refusedWellTiles =
+            new Dictionary<(long, int), HashSet<(int, int)>>();
+
+        /// <summary>
+        /// Drops everything the water code remembers about one plot, or about every plot
+        /// of a village: for a plot or a village that is gone. The upgrade's records were
+        /// never dropped at all and simply accumulated.
+        /// </summary>
+        private void ForgetWellRecords(long villageId, int? plotId = null)
+        {
+            ForgetStubbornWells(villageId, plotId);
+            ForgetByPlot(refusedWellTiles, villageId, plotId);
+            ForgetByPlot(refusedUpgradeTiles, villageId, plotId);
+            ForgetByPlot(stubbornUpgrades, villageId, plotId);
+        }
+
+        private static void ForgetByPlot<T>(Dictionary<(long Village, int Plot), T> table, long villageId, int? plotId)
+        {
+            if (plotId.HasValue) { table.Remove((villageId, plotId.Value)); return; }
+            var gone = new List<(long, int)>();
+            foreach (var key in table.Keys) if (key.Village == villageId) gone.Add(key);
+            foreach (var key in gone) table.Remove(key);
+        }
+
 
         /// <summary>
         /// Digs a field's wells, once.
@@ -83,15 +113,35 @@ namespace FoundriesFrontiers
             int unreachable = 0;
             int refused = 0;
 
+            // Merged into what earlier passes found, not replaced: a pass that cannot see
+            // a column (the day clock runs over unloaded villages too) says nothing about
+            // it, and dropping its refusal then held it bare again until somebody looked.
+            var wellKey = (village.Id, plot.Id);
+            refusedWellTiles.TryGetValue(wellKey, out HashSet<(int, int)> refusedTiles);
+
             foreach (var (x, z) in WellTiles(plot))
             {
                 switch (DigWell(ba, water, x, z))
                 {
-                    case EnumWellResult.Dug: dug++; break;
+                    case EnumWellResult.Dug: dug++; refusedTiles?.Remove((x, z)); break;
+                    case EnumWellResult.AlreadyWet: refusedTiles?.Remove((x, z)); break;
                     case EnumWellResult.Unreachable: unreachable++; break;
-                    case EnumWellResult.Refused: refused++; break;
+                    case EnumWellResult.Occupied: unreachable++; refusedTiles?.Remove((x, z)); break;
+                    case EnumWellResult.Refused:
+                        refused++;
+                        (refusedTiles ??= new HashSet<(int, int)>()).Add((x, z));
+                        break;
                 }
             }
+
+            // **A refused column is let go now, not when the whole field latches.** The
+            // farmer holds every founding well column bare until the field is flagged
+            // watered, and the flag waits for every column to be seen, so one column out
+            // of reach kept a refused one reaped and unsown for as long as that took,
+            // possibly for good. DigWell refuses before it touches anything, so the
+            // ground is as it was and the farmer simply goes back to sowing it.
+            if (refusedTiles != null && refusedTiles.Count > 0) refusedWellTiles[wellKey] = refusedTiles;
+            else refusedWellTiles.Remove(wellKey);
 
             // **Only flag it when every column has been seen.**
             //
@@ -131,6 +181,7 @@ namespace FoundriesFrontiers
             }
 
             ForgetStubbornWells(village.Id, plot.Id);
+            refusedWellTiles.Remove((village.Id, plot.Id));
 
             plot.Irrigated = true;
 
@@ -223,9 +274,12 @@ namespace FoundriesFrontiers
             if (plot.Kind == EnumPlotKind.Field && !plot.Irrigated && plot.IsWorkable
                 && FFConfig.Current.Work.IrrigateFields)
             {
+                refusedWellTiles.TryGetValue((village.Id, plot.Id), out var refusedWells);
                 foreach (var (wx, wz) in WellTiles(plot))
                 {
-                    if (wx == x && wz == z) return true;
+                    if (wx != x || wz != z) continue;
+                    if (refusedWells != null && refusedWells.Contains((x, z))) break;
+                    return true;
                 }
             }
 
@@ -353,7 +407,9 @@ namespace FoundriesFrontiers
             {
                 switch (DigWell(ba, water, x, z))
                 {
-                    case EnumWellResult.Dug: dug++; break;
+                    case EnumWellResult.Dug: dug++; refusedHere.Remove((x, z)); break;
+                    case EnumWellResult.AlreadyWet: refusedHere.Remove((x, z)); break;
+                    case EnumWellResult.Occupied: unreachable++; refusedHere.Remove((x, z)); break;
                     case EnumWellResult.Unreachable: unreachable++; break;
                     case EnumWellResult.Refused: refused++; refusedHere.Add((x, z)); break;
                 }
@@ -390,6 +446,24 @@ namespace FoundriesFrontiers
         }
 
         /// <summary>
+        /// Wild growth with no state of its own: a block whose code is on the wild plant
+        /// list in <c>config/compat.json</c>, or leaves that grew rather than were placed.
+        /// Never a crop or a dead crop, which the caller asks about separately, and never
+        /// anything by material alone: hay and pumpkins are Plant to the engine and a
+        /// player's harvest to everybody else.
+        /// </summary>
+        private static bool IsWildCover(Block b)
+        {
+            if (b?.Code == null || b.EntityClass != null || b is BlockCrop) return false;
+
+            string first = b.FirstCodePart();
+            if (CompatLists.WildPlants != null && CompatLists.WildPlants.Contains(first)) return true;
+
+            if (b.BlockMaterial != EnumBlockMaterial.Leaves) return false;
+            return !(b.Variant != null && b.Variant.TryGetValue("type", out string type) && type == "placed");
+        }
+
+        /// <summary>
         /// One well: water at the column's own ground level, with the ground left under
         /// it so it does not drain away.
         ///
@@ -416,7 +490,17 @@ namespace FoundriesFrontiers
             Unreachable,
 
             /// <summary>Water is already here. Settled, and nothing was refused.</summary>
-            AlreadyWet
+            AlreadyWet,
+
+            /// <summary>
+            /// A crop is standing on it. Not settled, like Unreachable, but the column
+            /// was seen and nothing refuses it for good, so a record that it was refused
+            /// is out of date. Kept apart from Unreachable for exactly that: a column
+            /// refused once for a reason that later went away was sown by the farmer, and
+            /// read as merely unseen it stayed in the refused record, was never held bare
+            /// again, and the field never latched.
+            /// </summary>
+            Occupied
         }
 
         private EnumWellResult DigWell(IBlockAccessor ba, Block water, int x, int z)
@@ -460,19 +544,24 @@ namespace FoundriesFrontiers
                 return EnumWellResult.Refused;
             }
 
-            // **Not under a standing crop.**
+            // **Nor under anything standing on it.** The ground search stops at the soil,
+            // not at a chest, sign or barrel sitting on the soil, so the block-entity
+            // test above looked at the soil and the well was dug underneath, leaving the
+            // chest standing over water. A crop or a dead crop is asked about below, and
+            // anything a body walks through (tall grass, a snow layer) is not in the way.
             //
-            // Replacing farmland calls OnBlockRemoved rather than OnBlockBroken, and a
-            // crop block does not react to its farmland going away, so the crop is left
-            // floating over the water with its block entity gone, frozen at whatever
-            // stage it had reached, and nothing will ever target it again: it is not
-            // ripe, not dead, not farmland and not soil. Unreachable rather than Refused,
-            // so the field does not latch as watered with a well missing and the column
-            // is tried again once the farmer has reaped what is on it.
-            Block standing = ba.GetBlock(at.UpCopy());
-            if (standing is BlockCrop || (standing?.Code != null && standing.FirstCodePart() == "deadcrop"))
+            // **Nor is a flower or a bush.** Wild plants and grown leaves with no block entity
+            // are solid enough to fail the replaceable test (a flower is not a snow
+            // layer) but are wild cover on the village's own plot, so they are cleared
+            // below rather than refusing the column for good.
+            Block onTop = ba.GetBlock(at.UpCopy());
+            if (onTop != null && onTop.BlockId != 0
+                && onTop is not BlockCrop
+                && !(onTop.Code != null && onTop.FirstCodePart() == "deadcrop")
+                && (onTop.EntityClass != null
+                    || (onTop.Replaceable < 6000 && !IsWildCover(onTop))))
             {
-                return EnumWellResult.Unreachable;
+                return EnumWellResult.Refused;
             }
 
             // Something has to hold it up. A well dug over a cave is a hole that drains.
@@ -506,6 +595,46 @@ namespace FoundriesFrontiers
                 if (sideSolid == null || sideSolid.GetLiquidBarrierHeightOnSide(face.Opposite, side) < 1f)
                 {
                     return EnumWellResult.Refused;
+                }
+            }
+
+            // **Not under a standing crop.**
+            //
+            // Replacing farmland calls OnBlockRemoved rather than OnBlockBroken, and a
+            // crop block does not react to its farmland going away, so the crop is left
+            // floating over the water with its block entity gone, frozen at whatever
+            // stage it had reached, and nothing will ever target it again: it is not
+            // ripe, not dead, not farmland and not soil. Unreachable rather than Refused,
+            // so the field does not latch as watered with a well missing and the column
+            // is tried again once the farmer has reaped what is on it.
+            //
+            // **Asked last, after every reason to refuse for good.** A refused column is
+            // no longer held bare, so the farmer sows it; asked first, as it was, the
+            // crop then turned that refusal into Unreachable on the next pass, the column
+            // was held bare again, refused again once reaped, sown again, and the field
+            // could never latch. A column that can never hold water says so whatever is
+            // growing on it.
+            Block standing = ba.GetBlock(at.UpCopy());
+            if (standing is BlockCrop || (standing?.Code != null && standing.FirstCodePart() == "deadcrop"))
+            {
+                return EnumWellResult.Occupied;
+            }
+
+            // Wild cover on top goes with the soil under it, or a flower floats over
+            // the water. Only cover: everything else was refused or is a crop above.
+            var topPos = at.UpCopy();
+            Block cover = ba.GetBlock(topPos);
+            if (cover != null && cover.BlockId != 0 && IsWildCover(cover) && ba.GetBlockEntity(topPos) == null)
+            {
+                ba.SetBlock(0, topPos);
+
+                // The other half of a two-tall plant, or it is left floating.
+                var higher = topPos.UpCopy();
+                Block upper = ba.GetBlock(higher);
+                if (upper != null && upper.BlockId != 0 && IsWildCover(upper)
+                    && upper.FirstCodePart() == cover.FirstCodePart() && ba.GetBlockEntity(higher) == null)
+                {
+                    ba.SetBlock(0, higher);
                 }
             }
 

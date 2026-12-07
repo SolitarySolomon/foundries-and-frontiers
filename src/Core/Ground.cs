@@ -1,6 +1,7 @@
 using System;
 using Vintagestory.API.Common;
 using Vintagestory.API.MathTools;
+using Vintagestory.GameContent;
 
 namespace FoundriesFrontiers
 {
@@ -235,12 +236,12 @@ namespace FoundriesFrontiers
             for (int y = ground + 1; y <= ceiling && y - ground <= HeadroomSearch; y++)
             {
                 probe.Set(x, y, z);
-                if (IsStandable(ba.GetBlock(probe))) continue;
+                if (Occupies(ba.GetBlock(probe))) continue;
 
                 // A person is taller than one block, and half of the ways a walk fails
                 // are a head in a ceiling rather than feet in a floor.
                 probe.Set(x, y + 1, z);
-                if (IsStandable(ba.GetBlock(probe))) continue;
+                if (Occupies(ba.GetBlock(probe))) continue;
 
                 // **Not under water.** Water is not standable, so it passed as headroom,
                 // and in a lake the ground search stops at the lakebed: the answer was a
@@ -249,10 +250,71 @@ namespace FoundriesFrontiers
                 // layer means there is no dry place to stand in this column.
                 if (HoldsLiquid(ba, x, y, z) || HoldsLiquid(ba, x, y + 1, z)) return -1;
 
+                // **And on a floor, not on a stack of something.** Everything under y is
+                // either the ground or a block the climb stepped over, so this is the
+                // one block the feet would be on.
+                probe.Set(x, y - 1, z);
+                if (!IsFloor(ba, probe)) return -1;
+
                 return y;
             }
 
             return -1;
+        }
+
+        /// <summary>
+        /// Whether a block fills the space a body would stand in: anything standable,
+        /// and anything else with a collision box that cannot simply be walked through.
+        ///
+        /// Standable alone was the test, and a hay bale is not standable (it is Plant,
+        /// replaceable 900, a full cube in the collision layer), so it passed as open air
+        /// and a column with a bale on it answered a spot inside the bale. Snow layers,
+        /// tall grass and flowers are still open air: they are replaceable at 6000 and
+        /// over, which is the engine's own word that a body goes through them, and a crop
+        /// has no collision box at all, so a field still answers the square over the
+        /// farmland.
+        ///
+        /// **Leaves are left as they were, as open air.** Branchy leaves carry a full
+        /// collision box, so counting them would make the climb step over a canopy and
+        /// answer -1 for most trunk columns, and <c>MaterialRemap.SurveyWood</c> finds a
+        /// village's wood by reading just below the spot this answers in such a column,
+        /// which is the top log. A walk target inside a canopy is an older problem and a
+        /// separate one.
+        /// </summary>
+        private static bool Occupies(Block b)
+        {
+            if (IsStandable(b)) return true;
+            if (b == null || b.Id == 0 || b.IsLiquid()) return false;
+            if (b.Replaceable >= 6000) return false;
+            if (b.BlockMaterial == EnumBlockMaterial.Leaves) return false;
+            return b.CollisionBoxes != null && b.CollisionBoxes.Length > 0;
+        }
+
+        /// <summary>
+        /// Whether the block under a pair of clear spaces is somewhere to send a person.
+        ///
+        /// A hay stack, a pumpkin, and the piles and ground storage a player stacks
+        /// firewood, planks, ingots and bricks in all hold weight, so a climb stepping
+        /// over them arrived on top of them and called it the floor. A villager sent
+        /// there either cannot path up at all or stands on a player's woodpile. Plant
+        /// blocks are told apart by material: if the climb stepped over one it had a
+        /// collision box, which a crop does not. Piles are told apart by their block
+        /// entity, because a firewood pile is Wood and a plank floor is Wood too.
+        /// </summary>
+        private static bool IsFloor(IBlockAccessor ba, BlockPos pos)
+        {
+            Block b = ba.GetBlock(pos);
+            if (b == null || b.Id == 0) return false;
+
+            if (b.BlockMaterial == EnumBlockMaterial.Plant) return false;
+
+            if (b.EntityClass != null)
+            {
+                BlockEntity be = ba.GetBlockEntity(pos);
+                if (be is BlockEntityItemPile || be is BlockEntityGroundStorage) return false;
+            }
+
+            return true;
         }
     }
 }

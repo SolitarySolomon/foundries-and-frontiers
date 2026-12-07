@@ -4,6 +4,7 @@ using System.Text;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 using Vintagestory.API.Common;
+using Vintagestory.API.Config;
 using Vintagestory.API.Common.Entities;
 using Vintagestory.API.MathTools;
 using Vintagestory.API.Server;
@@ -366,7 +367,9 @@ namespace FoundriesFrontiers
             // misfire, but they were never removed either and simply accumulated.
             surveyRetryDay.Remove(v.Id);
             surveyRetryAttempt.Remove(v.Id);
-            ForgetStubbornWells(v.Id);
+            repairRefusals.Remove((v.Id, RepairCairn));
+            repairRefusals.Remove((v.Id, RepairStorehouse));
+            ForgetWellRecords(v.Id);
         }
 
         /// <summary>
@@ -706,6 +709,10 @@ namespace FoundriesFrontiers
             if (!village.MemberIds.Contains(villager.EntityId)) village.MemberIds.Add(villager.EntityId);
             village.MemberMissedDays.Remove(villager.EntityId);
             TrackLoaded(villager, village.Id);
+
+            // An orphan can arrive still carrying a plot id from the village it lost,
+            // and plot ids restart at 1 in every village.
+            RevalidatePlot(villager, village);
             villager.RefreshNameTag();
             return true;
         }
@@ -727,6 +734,9 @@ namespace FoundriesFrontiers
                 if (old != null) ReleasePlot(old, villager.EntityId);
             }
 
+            // Whatever plot they held was the old village's. ReleasePlot only clears it
+            // when the old village is still on the books.
+            if (villager.PlotId != 0) villager.ClearPlot();
             villager.VillageId = 0;
             villager.RefreshNameTag();
         }
@@ -763,7 +773,9 @@ namespace FoundriesFrontiers
 
                 // The village this villager remembers is gone. That is an orphan, and
                 // the design says orphans look for a new home rather than vanishing.
+                // Its plot went with the village.
                 villager.VillageId = 0;
+                if (villager.PlotId != 0) villager.ClearPlot();
                 villager.RefreshNameTag();
                 return;
             }
@@ -771,6 +783,11 @@ namespace FoundriesFrontiers
             if (!village.MemberIds.Contains(villager.EntityId)) village.MemberIds.Add(villager.EntityId);
             village.MemberMissedDays.Remove(villager.EntityId);
             TrackLoaded(villager, id);
+
+            // The load-time sweep. A plot removed, retired or handed on while this
+            // villager was unloaded could not clear its id, so it is checked here, the
+            // first moment the villager is in memory again.
+            RevalidatePlot(villager, village);
         }
 
         private void OnEntityDespawn(Entity entity, EntityDespawnData reason)
@@ -803,6 +820,13 @@ namespace FoundriesFrontiers
                 Village v = Get(id);
                 v?.MemberIds.Remove(villager.EntityId);
                 v?.MemberMissedDays.Remove(villager.EntityId);
+
+                // Off the plot roster now rather than at the next daily prune, so the
+                // worker slot is free for somebody alive today.
+                if (v?.Plots != null)
+                {
+                    foreach (VillagePlot p in v.Plots) p.WorkerIds.Remove(villager.EntityId);
+                }
                 if (why == EnumDespawnReason.Death) DevStats.Bump(DevStats.VillagersDied);
             }
         }
@@ -1275,15 +1299,17 @@ namespace FoundriesFrontiers
             // unloaded ground on its own, but charging and refunding every day for a
             // village nobody is near is churn in the ledger for no reason. Tomorrow will
             // do; the ground will be there when somebody is.
-            if (!v.HasMarker && MarkerGroundLoaded(v))
+            if (v.HasMarker) repairRefusals.Remove((v.Id, RepairCairn));
+            else if (!RepairWaiting(v, RepairCairn) && MarkerGroundLoaded(v))
             {
                 if (!Spend(v, EnumVillageResource.Stone, cfg.MarkerRepairStone))
                 {
                     sapi.Logger.VerboseDebug(
                         "[F&F] {0} wants its stones back up and is short of stone.", v.Name);
                 }
-                else if (PlaceMarker(v) != null)
+                else if (PlaceMarker(v, out string refusal) != null)
                 {
+                    repairRefusals.Remove((v.Id, RepairCairn));
                     sapi.Logger.Notification(
                         "[F&F] {0} put its stones back up for {1} stone.", v.Name, cfg.MarkerRepairStone);
                 }
@@ -1292,26 +1318,147 @@ namespace FoundriesFrontiers
                     // Nowhere to put it. Give the stone back rather than charging for a
                     // cairn that never appeared.
                     Unspend(v, EnumVillageResource.Stone, cfg.MarkerRepairStone);
+                    NoteRepairRefused(v, RepairCairn, refusal);
                 }
             }
 
-            if (!v.HasStorehouse && StorehouseGroundLoaded(v))
+            if (v.HasStorehouse) repairRefusals.Remove((v.Id, RepairStorehouse));
+            else if (!RepairWaiting(v, RepairStorehouse) && StorehouseGroundLoaded(v))
             {
                 if (!Spend(v, EnumVillageResource.Wood, cfg.StorehouseRepairWood))
                 {
                     sapi.Logger.VerboseDebug(
                         "[F&F] {0} wants its storehouse back and is short of wood.", v.Name);
                 }
-                else if (PlaceStorehouse(v) != null)
+                else if (PlaceStorehouse(v, out string storeRefusal) != null)
                 {
+                    repairRefusals.Remove((v.Id, RepairStorehouse));
                     sapi.Logger.Notification(
                         "[F&F] {0} rebuilt its storehouse for {1} wood.", v.Name, cfg.StorehouseRepairWood);
                 }
                 else
                 {
                     Unspend(v, EnumVillageResource.Wood, cfg.StorehouseRepairWood);
+                    NoteRepairRefused(v, RepairStorehouse, storeRefusal);
                 }
             }
+        }
+
+        private const string RepairCairn = "cairn";
+        private const string RepairStorehouse = "storehouse";
+
+        /// <summary>The longest a refused repair waits before it looks again, in game days.</summary>
+        private const int RepairBackoffMaxDays = 8;
+
+        /// <summary>A cairn or storehouse repair the ground refused, and what was said about it.</summary>
+        private sealed class RepairRefusal
+        {
+            public double NotBefore;
+            public int Tries;
+            public string Reason;
+            public bool Told;
+        }
+
+        /// <summary>
+        /// Repairs the ground has refused, per village and part. Session only: a restart
+        /// is a fair reason to look once more, and to say once more why not.
+        /// </summary>
+        private readonly Dictionary<(long Village, string Part), RepairRefusal> repairRefusals =
+            new Dictionary<(long, string), RepairRefusal>();
+
+        /// <summary>
+        /// Whether a refused repair is still waiting out its backoff. While it waits, a
+        /// reason nobody near has heard yet is offered again, so a player who arrives
+        /// halfway through an eight day wait learns why the cairn is missing, and the
+        /// skip is logged at debug level so a test that sees nothing happen can find out.
+        /// </summary>
+        private bool RepairWaiting(Village v, string part)
+        {
+            if (!repairRefusals.TryGetValue((v.Id, part), out RepairRefusal r)) return false;
+            if (sapi.World.Calendar.TotalDays >= r.NotBefore) return false;
+
+            if (!r.Told && r.Reason != null && TellNear(v, v.Name + " cannot put its " + part + " back: " + r.Reason + ".") > 0)
+            {
+                r.Told = true;
+            }
+
+            sapi.Logger.VerboseDebug("[F&F] {0} is not trying its {1} again until day {2:0.#}: {3}",
+                v.Name, part, r.NotBefore, r.Reason);
+            return true;
+        }
+
+        /// <summary>
+        /// Forgets the backoff on a village's repairs. A forced day is somebody asking for
+        /// the repair to run now, and the calendar does not move for one, so without this
+        /// every forced day after a refusal skipped the repair in silence.
+        /// Only the wait is lifted. The reason, whether anybody was told, and the try
+        /// count stay, so ten forced days on a shoreline are ten quiet retries rather
+        /// than ten warnings and ten chat lines.
+        /// </summary>
+        private void ResetRepairBackoff(Village v)
+        {
+            if (repairRefusals.TryGetValue((v.Id, RepairCairn), out RepairRefusal c)) c.NotBefore = 0;
+            if (repairRefusals.TryGetValue((v.Id, RepairStorehouse), out RepairRefusal s)) s.NotBefore = 0;
+        }
+
+        /// <summary>
+        /// **A refused repair says why, once, and then asks less often.**
+        ///
+        /// A cairn whose centre column is open water was refused, refunded and tried
+        /// again the next morning, every morning, and nothing anywhere said so: the
+        /// player saw a village that had simply lost its cairn. Now the reason goes to
+        /// the log and to the players near the village the first time it is given, and
+        /// again only if it changes, and the retry waits one day, then two, four and
+        /// eight, so ground that will not change is not charged and refunded daily. A
+        /// null reason is ground that was not in memory, which is a "not yet" and
+        /// neither counts nor backs off.
+        /// </summary>
+        private void NoteRepairRefused(Village v, string part, string reason)
+        {
+            if (v == null || reason == null) return;
+
+            var key = (v.Id, part);
+            if (!repairRefusals.TryGetValue(key, out RepairRefusal r))
+            {
+                r = new RepairRefusal();
+                repairRefusals[key] = r;
+            }
+
+            r.Tries++;
+            int days = Math.Min(1 << Math.Min(r.Tries - 1, 4), RepairBackoffMaxDays);
+            r.NotBefore = sapi.World.Calendar.TotalDays + days;
+
+            string message = v.Name + " cannot put its " + part + " back: " + reason
+                           + ". Nothing was charged. It will look again in " + days
+                           + (days == 1 ? " day." : " days.");
+
+            if (r.Reason != reason)
+            {
+                r.Reason = reason;
+                r.Told = false;
+                sapi.Logger.Warning("[F&F] {0}", message);
+            }
+
+            // Told counts only once somebody has heard it. With nobody near, the next
+            // attempt tries again, so the first player to come by learns why.
+            if (!r.Told && TellNear(v, message) > 0) r.Told = true;
+        }
+
+        /// <summary>Sends a line to every player in or near the village's claim. Returns how many.</summary>
+        private int TellNear(Village v, string message)
+        {
+            double reach = v.ClaimRadius + 32;
+            int told = 0;
+            foreach (IPlayer plr in sapi.World.AllOnlinePlayers)
+            {
+                if (plr is not IServerPlayer sp || sp.Entity == null) continue;
+                double dx = sp.Entity.Pos.X - v.CentreX;
+                double dz = sp.Entity.Pos.Z - v.CentreZ;
+                if (Math.Abs(dx) > reach || Math.Abs(dz) > reach) continue;
+                sp.SendMessage(GlobalConstants.GeneralChatGroup, message, EnumChatType.Notification);
+                told++;
+            }
+            return told;
         }
 
         /// <summary>
@@ -1379,6 +1526,7 @@ namespace FoundriesFrontiers
         public void ForceDay(Village v)
         {
             if (v == null || !byId.ContainsKey(v.Id)) return;
+            ResetRepairBackoff(v);
             SimulateDay(v, true, false);
         }
 
@@ -1810,8 +1958,16 @@ namespace FoundriesFrontiers
                 "[F&F] {0} builds in {1} and {2}.", village.Name, village.WoodType, village.RockType);
         }
 
-        public BlockPos PlaceMarker(Village village)
+        public BlockPos PlaceMarker(Village village) => PlaceMarker(village, out _);
+
+        /// <summary>
+        /// Puts the cairn up on the centre column. <paramref name="refusal"/> says why
+        /// not, in words a player can read, when the ground itself refused it; it stays
+        /// null for an unloaded column, which is not a refusal but a "not yet".
+        /// </summary>
+        public BlockPos PlaceMarker(Village village, out string refusal)
         {
+            refusal = null;
             if (village == null) return null;
 
             IBlockAccessor ba = sapi.World.BlockAccessor;
@@ -1821,6 +1977,7 @@ namespace FoundriesFrontiers
             if (cairn == null)
             {
                 sapi.Logger.Warning("[F&F] villagecairn block did not resolve. Is the blocktype JSON loading?");
+                refusal = "the cairn block is missing from the game, so the mod is not loading properly";
                 return null;
             }
 
@@ -1835,11 +1992,19 @@ namespace FoundriesFrontiers
 
             // Up out of any solid ground first.
             for (int i = 0; i < 8 && !IsFree(ba, pos); i++) pos.Y++;
-            if (!IsFree(ba, pos)) return null;
+            if (!IsFree(ba, pos))
+            {
+                refusal = "the centre of the village is buried, with no open space within eight blocks above it";
+                return null;
+            }
 
             // Then back down onto whatever is under it, so it never floats.
             for (int i = 0; i < 8 && IsFree(ba, pos.DownCopy()); i++) pos.Y--;
-            if (OverLiquid(ba, pos)) return null;
+            if (OverLiquid(ba, pos))
+            {
+                refusal = "the centre of the village is in water, and a cairn will not stand on water";
+                return null;
+            }
 
             ba.SetBlock(cairn.BlockId, pos);
 
@@ -1850,6 +2015,7 @@ namespace FoundriesFrontiers
             {
                 if (ba.GetBlock(pos)?.BlockId == cairn.BlockId) ba.SetBlock(0, pos);
                 sapi.Logger.Warning("[F&F] {0}'s cairn did not take at {1}. Nothing was placed.", village.Name, pos);
+                refusal = "the cairn would not stand at " + pos;
                 return null;
             }
 
@@ -1973,7 +2139,8 @@ namespace FoundriesFrontiers
         /// same height band as the cairn.
         /// </summary>
         private bool StorehouseGroundLoaded(Village v)
-            => AreaLoaded(v.CentreX - 4, v.CentreY - 9, v.CentreZ - 4, v.CentreX + 4, v.CentreY + 8, v.CentreZ + 4);
+            => AreaLoaded(v.CentreX - StorehouseReach, v.CentreY - 9, v.CentreZ - StorehouseReach,
+                           v.CentreX + StorehouseReach, v.CentreY + 8, v.CentreZ + StorehouseReach);
 
         /// <summary>
         /// Whether the cairn or the crate may go here. Replaceable alone was not enough:
@@ -2009,14 +2176,22 @@ namespace FoundriesFrontiers
         /// storehouse is its stores, and in Phase C the storehouse becomes a real
         /// building that wants its own ground.
         /// </summary>
-        public BlockPos PlaceStorehouse(Village village)
+        public BlockPos PlaceStorehouse(Village village) => PlaceStorehouse(village, out _);
+
+        /// <summary>
+        /// <see cref="PlaceStorehouse(Village)"/>, saying why not when the ground refused
+        /// it. Null for an unloaded ring, which is a "not yet" rather than a refusal.
+        /// </summary>
+        public BlockPos PlaceStorehouse(Village village, out string refusal)
         {
+            refusal = null;
             if (village == null) return null;
 
             Block crate = sapi.World.GetBlock(new AssetLocation(FoundriesFrontiersMod.ModId, "storehouse"));
             if (crate == null)
             {
                 sapi.Logger.Warning("[F&F] storehouse block did not resolve. Is the blocktype JSON loading?");
+                refusal = "the storehouse block is missing from the game, so the mod is not loading properly";
                 return null;
             }
 
@@ -2045,16 +2220,27 @@ namespace FoundriesFrontiers
                 village.HasStorehouse = false;
             }
 
+            int taken = 0, tried = 0;
+
             // Try a ring of spots around the centre rather than one fixed offset, so a
             // village founded against a wall still gets its stores somewhere sensible.
             foreach (BlockFacing facing in BlockFacing.HORIZONTALS)
             {
-                for (int dist = 2; dist <= 4; dist++)
+                for (int dist = 2; dist <= StorehouseReach; dist++)
                 {
                     var pos = new BlockPos(
                         village.CentreX + facing.Normali.X * dist,
                         village.CentreY,
                         village.CentreZ + facing.Normali.Z * dist, 0);
+
+                    // **Not inside anything already laid out.** IsFree reads the air in a
+                    // house's room as free, so a spot under a building put the crate on
+                    // its floor or, after the climb, on its roof; a spot in a field put
+                    // it among the crops. Asked here, at the one place a crate is placed,
+                    // because a reservation at siting cannot cover a building that
+                    // predates it or one placed by hand.
+                    tried++;
+                    if (StorehouseSpotTaken(village, pos.X, pos.Z)) { taken++; continue; }
 
                     for (int i = 0; i < 8 && !IsFree(ba, pos); i++) pos.Y++;
                     if (!IsFree(ba, pos)) continue;
@@ -2071,6 +2257,7 @@ namespace FoundriesFrontiers
                     {
                         if (ba.GetBlock(pos)?.BlockId == crate.BlockId) ba.SetBlock(0, pos);
                         sapi.Logger.Warning("[F&F] {0}'s storehouse did not take at {1}. Nothing was placed.", village.Name, pos);
+                        refusal = "the storehouse would not stand at " + pos;
                         return null;
                     }
 
@@ -2088,8 +2275,34 @@ namespace FoundriesFrontiers
                 }
             }
 
-            sapi.Logger.Warning("[F&F] No room for {0}'s storehouse near {1}.", village.Name, village.Centre);
+            sapi.Logger.Notification("[F&F] No room for {0}'s storehouse near {1}.", village.Name, village.Centre);
+            refusal = taken == tried
+                ? "every spot two to four blocks out from the centre is inside a building or a field, or right against one"
+                : taken > 0
+                    ? "the spots two to four blocks out from the centre are either built or farmed, or not open, dry ground"
+                    : "there is no open, dry ground for it two to four blocks out from the centre";
             return null;
+        }
+
+        /// <summary>
+        /// Whether a crate spot falls in, or too close to, any village's building site
+        /// (built or waiting) or live plot.
+        ///
+        /// The spot alone is asked about. Building sites keep their own separation, the
+        /// same gap <c>CoversAFixture</c> holds round the crate, and plots are kept a step
+        /// off for a hauler. Asking about the step around the spot as well, as this did,
+        /// added the building separation on top of it and refused spots that siting had
+        /// left clear for the crate.
+        /// </summary>
+        private bool StorehouseSpotTaken(Village village, int x, int z)
+        {
+            if (OverlapsASite(village, x, z, 1, 1)) return true;
+
+            foreach (Village v in byId.Values)
+            {
+                if (OverlappingIn(v, x, z, x, z, StorehouseAccess) != null) return true;
+            }
+            return false;
         }
 
         /// <summary>
@@ -2237,6 +2450,9 @@ namespace FoundriesFrontiers
 
         private bool warnedNotSaving;
 
+        /// <summary>Set once this load has kept, or found, its copy of unreadable data. One per load at most.</summary>
+        private bool keptUnreadable;
+
         private void OnSaveGameLoaded()
         {
             byId.Clear();
@@ -2246,6 +2462,7 @@ namespace FoundriesFrontiers
             unreadRemains = null;
             saveUnreadable = false;
             warnedNotSaving = false;
+            keptUnreadable = false;
             nextId = 1;
 
             // Only set when everything below was read. Setting it regardless, as this did,
@@ -2279,7 +2496,7 @@ namespace FoundriesFrontiers
                 if (root["Villages"] is not JArray list)
                 {
                     saveUnreadable = true;
-                    KeepUnreadable(raw);
+                    KeepUnreadable(raw, Fingerprint(raw));
                     sapi.Logger.Warning("[F&F] Village save data was unreadable. Starting empty, and not saving villages this session.");
                     return;
                 }
@@ -2327,8 +2544,6 @@ namespace FoundriesFrontiers
                             tid, e);
                     }
                 }
-                if (lostAny) KeepUnreadable(raw);
-
                 List<VillageRemains> remains = null;
                 try
                 {
@@ -2344,9 +2559,13 @@ namespace FoundriesFrontiers
                     // withdrawal and every tool handed out came back a second time.
                     unreadRemains = root["Remains"]?.DeepClone();
                     lostAny = true;
-                    KeepUnreadable(raw);
                     sapi.Logger.Error("[F&F] Village remains could not be read; they are kept in the save as they were: {0}", e);
                 }
+
+                // Once, after both lists have been read, and named after what failed
+                // rather than after the whole file: the readable villages change every
+                // day, the unread records are written back exactly as they came.
+                if (lostAny) KeepUnreadable(raw, UnreadFingerprint());
                 if (remains != null)
                 {
                     foreach (VillageRemains r in remains)
@@ -2381,7 +2600,7 @@ namespace FoundriesFrontiers
                 // written over it. The next save used to replace every village with an
                 // empty list.
                 saveUnreadable = true;
-                KeepUnreadable(raw);
+                KeepUnreadable(raw, Fingerprint(raw));
                 sapi.Logger.Error("[F&F] Village save data failed to load: {0}", e);
                 sapi.Logger.Error("[F&F] Continuing with the {0} village(s) read so far so the world still opens. Villages will not be saved this session.", byId.Count);
             }
@@ -2398,20 +2617,78 @@ namespace FoundriesFrontiers
         /// Keeps a copy of village data that could not be read in full, under its own key,
         /// before the next save writes over it with whatever did load. Recoverable by hand;
         /// without this it was simply gone.
+        ///
+        /// **Once per failure, not once per load.** The key used to carry the day number,
+        /// so every session opened on a new day stored another full copy of the save, and
+        /// a world with one bad record grew by the size of its whole village file each
+        /// time it was played, for good. The key now names what failed, so the same
+        /// failure finds its copy already there and stores nothing; a different failure
+        /// gets a copy of its own. The first copy is the one kept, because it is the one
+        /// taken before this build had written anything over the readable part.
         /// </summary>
-        private void KeepUnreadable(byte[] raw)
+        private void KeepUnreadable(byte[] raw, string fingerprint)
         {
-            if (raw == null || raw.Length == 0) return;
+            if (raw == null || raw.Length == 0 || keptUnreadable) return;
             try
             {
-                string key = SaveKey + "-unreadable-" + (long)sapi.World.Calendar.TotalDays;
+                string key = SaveKey + "-unreadable-" + (fingerprint ?? Fingerprint(raw));
+                byte[] had = sapi.WorldManager.SaveGame.GetData(key);
+                if (had != null && had.Length > 0)
+                {
+                    sapi.Logger.Warning("[F&F] The unreadable village data is already kept in the save under '{0}'.", key);
+                    keptUnreadable = true;
+                    return;
+                }
+
                 sapi.WorldManager.SaveGame.StoreData(key, raw);
                 sapi.Logger.Warning("[F&F] Kept a copy of the unreadable village data in the save under '{0}'.", key);
+                keptUnreadable = true;
             }
             catch (Exception e)
             {
                 sapi.Logger.Error("[F&F] Could not keep a copy of the unreadable village data: {0}", e.Message);
             }
+        }
+
+        /// <summary>A short, stable name for some bytes: the first 16 hex digits of their SHA-256.</summary>
+        private static string Fingerprint(byte[] bytes)
+        {
+            if (bytes == null) return "none";
+            byte[] hash = System.Security.Cryptography.SHA256.HashData(bytes);
+            return Convert.ToHexString(hash, 0, 8).ToLowerInvariant();
+        }
+
+        /// <summary>
+        /// The fingerprint of what did not read, and nothing else: the unread village
+        /// records, and of the remains only the entries that will not read on their own.
+        ///
+        /// Both are written back verbatim on every save, so the next load sees the same
+        /// records and arrives at the same name. The readable remains are left out because
+        /// a save appends this session's new ones to the unread list, and counting them
+        /// would make every session's failure look new.
+        /// </summary>
+        private string UnreadFingerprint()
+        {
+            var sb = new StringBuilder();
+            foreach (JToken t in unreadVillages) sb.Append(t.ToString(Formatting.None)).Append('\n');
+
+            sb.Append("remains\n");
+            if (unreadRemains is JArray arr)
+            {
+                foreach (JToken r in arr)
+                {
+                    bool reads;
+                    try { r?.ToObject<VillageRemains>(); reads = true; }
+                    catch { reads = false; }
+                    if (!reads) sb.Append(r.ToString(Formatting.None)).Append('\n');
+                }
+            }
+            else if (unreadRemains != null)
+            {
+                sb.Append(unreadRemains.ToString(Formatting.None));
+            }
+
+            return Fingerprint(Encoding.UTF8.GetBytes(sb.ToString()));
         }
 
         /// <summary>

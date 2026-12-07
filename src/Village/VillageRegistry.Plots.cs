@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using Vintagestory.API.Common;
 using Vintagestory.API.MathTools;
 using Vintagestory.API.Server;
+using Vintagestory.GameContent;
 
 namespace FoundriesFrontiers
 {
@@ -26,12 +27,24 @@ namespace FoundriesFrontiers
         /// Returns null with a reason if there is nowhere to put it, which is a real
         /// answer: a village hemmed in by water genuinely cannot have a field.
         /// </summary>
-        public VillagePlot SitePlot(Village village, EnumPlotKind kind, out string error)
+        /// <param name="claimants">Workers asking for this plot who do not hold one of its
+        /// kind yet. One for a worker's claim and for the dev command.</param>
+        public VillagePlot SitePlot(Village village, EnumPlotKind kind, out string error, int claimants = 1)
         {
             error = null;
             if (village == null) { error = "No village."; return null; }
 
             if (Refuses(village, kind, out string refusal)) { error = refusal; return null; }
+
+            // **Need plus a spare, not as many as there is ground for.** See PlotCapFor.
+            int have = CountPlots(village, kind);
+            int cap = PlotCapFor(village, kind, claimants);
+            if (have >= cap)
+            {
+                error = village.Name + " has " + have + " " + KindName(kind, have) + ", which is "
+                      + DescribeNeed(village, kind, cap) + ".";
+                return null;
+            }
 
             if (CountPlots(village) >= MaxPlotsFor(village))
             {
@@ -39,6 +52,14 @@ namespace FoundriesFrontiers
                       + MaxPlotsFor(village) + " plots and already has that many.";
                 return null;
             }
+
+            // **Ground already its own comes first.** A field nobody worked for twenty
+            // days was marked exhausted and kept, it did not count toward any cap, and
+            // the next farmer sited a new one: over a long game a village built field
+            // after field and left each one behind. Ground that regrows is still good
+            // ground, so the nearest one waiting is taken back into use instead.
+            VillagePlot revived = Revive(village, kind);
+            if (revived != null) return revived;
 
             int half = HalfSizeFor(kind);
             BlockPos site = FindSite(village, kind, half, out int builtOn);
@@ -167,7 +188,7 @@ namespace FoundriesFrontiers
             }
 
             village.Plots.Remove(plot);
-            ForgetStubbornWells(village.Id, plot.Id);
+            ForgetWellRecords(village.Id, plot.Id);
             RefreshShownPlots(village.Id);
             return true;
         }
@@ -228,6 +249,325 @@ namespace FoundriesFrontiers
             int i = (int)kind;
             if (caps == null || i >= caps.Length) return 1;
             return Math.Max(1, caps[i]);
+        }
+
+        // --- how many of each ----------------------------------------------------------
+
+        /// <summary>Spare plots of this kind a village keeps beyond need. Never negative.</summary>
+        public static int SpareFor(EnumPlotKind kind)
+        {
+            int[] spares = FFConfig.Current.Plots.SparePlotsByKind;
+            int i = (int)kind;
+            if (spares == null || i < 0 || i >= spares.Length) return 0;
+            return GameMath.Clamp(spares[i], 0, 4);
+        }
+
+        /// <summary>
+        /// How many workable plots of this kind the village should hold: what its people
+        /// need, plus the spare.
+        ///
+        /// Fields are sized to the population, through
+        /// <see cref="FFConfig.PlotConfig.PeopleFedPerField"/>, which is worked out from
+        /// the game's own hunger and crop numbers. Everything else is sized to the people
+        /// working it: the workers already on plots of the kind, plus whoever is asking,
+        /// divided by how many one plot holds. Before this the only limit was a total for
+        /// the tier, sixteen at tier five, which a village filled with whatever its
+        /// workers happened to ask for.
+        /// </summary>
+        public int PlotCapFor(Village village, EnumPlotKind kind, int claimants = 0)
+        {
+            if (village == null) return 0;
+
+            int need;
+            if (kind == EnumPlotKind.Field)
+            {
+                float fed = GameMath.Clamp(FFConfig.Current.Plots.PeopleFedPerField, 0.5f, 50f);
+                need = (int)Math.Ceiling(village.MemberIds.Count / fed);
+            }
+            else
+            {
+                int workers = Math.Max(0, claimants);
+                foreach (VillagePlot p in village.Plots)
+                {
+                    if (p.Kind == kind && p.IsWorkable) workers += p.WorkerIds.Count;
+                }
+                need = (int)Math.Ceiling(workers / (float)WorkerCapFor(kind));
+            }
+
+            return need + SpareFor(kind);
+        }
+
+        private static string KindName(EnumPlotKind kind, int count)
+        {
+            string name;
+            switch (kind)
+            {
+                case EnumPlotKind.ClayPit: name = "clay pit"; break;
+                case EnumPlotKind.MineHead: name = "mine head"; break;
+                default: name = kind.ToString().ToLowerInvariant(); break;
+            }
+            return count == 1 ? name : name + "s";
+        }
+
+        private string DescribeNeed(Village village, EnumPlotKind kind, int cap)
+        {
+            string spare = SpareFor(kind) > 0 ? " plus a spare" : "";
+            if (kind == EnumPlotKind.Field)
+            {
+                return "enough to feed its " + village.MemberIds.Count + " people" + spare
+                     + " (" + cap + " at " + FFConfig.Current.Plots.PeopleFedPerField.ToString("0.#") + " a field)";
+            }
+            return "as many as its workers need" + spare + " (" + cap + ")";
+        }
+
+        /// <summary>
+        /// Takes back into use the nearest exhausted plot of a kind that regrows, if one is
+        /// still clear, or null.
+        ///
+        /// Clear is asked again because the world moved while it sat: a neighbour may have
+        /// sited over it, or a building gone up on it. A plot that has gone foul in that
+        /// way is left alone; the retirement pass gives its ground back in time.
+        /// </summary>
+        private VillagePlot Revive(Village village, EnumPlotKind kind)
+        {
+            if (!Regrows(kind) || village?.Plots == null) return null;
+
+            VillagePlot best = null;
+            long bestDist = long.MaxValue;
+            foreach (VillagePlot p in village.Plots)
+            {
+                if (p.Kind != kind || p.State != EnumPlotState.Exhausted || p.WorkerIds.Count > 0) continue;
+                if (!StillClear(village, p)) continue;
+
+                long dx = p.CentreX - village.CentreX, dz = p.CentreZ - village.CentreZ;
+                long d = dx * dx + dz * dz;
+                if (d < bestDist) { bestDist = d; best = p; }
+            }
+            if (best == null) return null;
+
+            double now = sapi.World.Calendar.TotalDays;
+            best.State = EnumPlotState.Planned;
+            best.LastWorkedTotalDays = now;
+            best.QuietUntilTotalDays = -1;
+
+            Irrigate(village, best);
+            RefreshShownPlots(village.Id);
+            sapi.Logger.Notification("[F&F] {0} takes plot #{1} ({2}) back into use rather than claiming new ground.",
+                village.Name, best.Id, best.Kind);
+            return best;
+        }
+
+        /// <summary>
+        /// Whether a plot the village already holds is still clear of everything else:
+        /// every other live plot of any village, every building site, the fixtures, the
+        /// edge of the claim, and anything a person has put on it while it sat.
+        ///
+        /// That last is the siting rule that the ground belongs to the player, asked
+        /// again: an exhausted plot is a record, not a fence, and a player who built a
+        /// shed on it in the meantime has not given the village leave to take it back.
+        /// Farmland is the village's own work here, so it is not read as built the way
+        /// siting reads it; what stands on it still is.
+        /// </summary>
+        private bool StillClear(Village village, VillagePlot plot)
+        {
+            var cfg = FFConfig.Current.Plots;
+            int margin = cfg.SeparationBlocks;
+            foreach (Village v in byId.Values)
+            {
+                if (v?.Plots == null) continue;
+                foreach (VillagePlot other in v.Plots)
+                {
+                    if (other == plot || other.State == EnumPlotState.Abandoned) continue;
+                    if (other.OverlapsWithMargin(plot.MinX, plot.MinZ, plot.MaxX, plot.MaxZ, margin)) return false;
+                }
+            }
+
+            int edge = village.ClaimRadius - cfg.ClaimEdgeMarginBlocks;
+            if (Math.Abs(plot.MinX - village.CentreX) > edge || Math.Abs(plot.MaxX - village.CentreX) > edge
+                || Math.Abs(plot.MinZ - village.CentreZ) > edge || Math.Abs(plot.MaxZ - village.CentreZ) > edge)
+            {
+                return false;
+            }
+
+            if (CoversAFixture(village, plot.MinX, plot.MinZ, plot.MaxX, plot.MaxZ)) return false;
+            if (OverlapsASite(village, plot.MinX, plot.MinZ, plot.MaxX - plot.MinX + 1, plot.MaxZ - plot.MinZ + 1)) return false;
+
+            return NothingBuiltOn(plot);
+        }
+
+        /// <summary>
+        /// Every column of a held plot readable and with nothing a person made on it,
+        /// counting the village's own farmland as ground and a sapling (a woodlot
+        /// regrowing) and a dead crop (a field left to the frost) as growth, though both
+        /// carry a block entity. Unreadable is not clear.
+        /// </summary>
+        private bool NothingBuiltOn(VillagePlot plot)
+        {
+            IBlockAccessor ba = sapi.World.BlockAccessor;
+            var probe = new BlockPos(0, 0, 0, 0);
+            var at = new BlockPos(0, 0, 0, 0);
+
+            for (int x = plot.MinX; x <= plot.MaxX; x++)
+            {
+                for (int z = plot.MinZ; z <= plot.MaxZ; z++)
+                {
+                    int y = Ground.SurfaceAt(ba, probe, x, z, GroundSlack);
+                    if (y <= 1) return false;
+
+                    at.Set(x, y, z);
+                    Block surface = ba.GetBlock(at);
+                    if (surface is not BlockFarmland && ReadSurface(surface, ba, at) == Column.Built) return false;
+
+                    for (int dy = 1; dy <= 2; dy++)
+                    {
+                        at.Set(x, y + dy, z);
+                        Block b = ba.GetBlock(at);
+                        string code = b?.Code != null ? b.FirstCodePart() : null;
+                        if (code == "sapling" || code == "deadcrop") continue;
+                        if (ReadCover(b, ba.GetBlockEntity(at)) == Column.Built) return false;
+                    }
+                }
+            }
+            return true;
+        }
+
+        /// <summary>
+        /// Once a day: a village holding more of a kind than it needs lets one go.
+        ///
+        /// **Gracefully.** Never a plot somebody is working, and never a field with a crop
+        /// standing in it, or one whose ground cannot be seen to check: a field dropped
+        /// mid-season is a crop left to rot. One plot per kind per day, the one furthest
+        /// from the square, so the village shrinks from its edges.
+        ///
+        /// Ground that regrows is marked exhausted rather than dropped, so it is the first
+        /// taken back when the village grows (<see cref="Revive"/>). Exhausted ground beyond
+        /// what the village could ever want back is given up for good, which frees it for
+        /// the player and for the village's own new plots. Ground that does not regrow and
+        /// was never touched is given up straight away; a pit somebody has dug is left to
+        /// the idle clock, which marks it exhausted, and kept as the memory of stripped
+        /// ground the design wants.
+        /// </summary>
+        private void RetireSurplus(Village village)
+        {
+            if (village?.Plots == null) return;
+
+            double today = sapi.World.Calendar.TotalDays;
+
+            foreach (EnumPlotKind kind in (EnumPlotKind[])Enum.GetValues(typeof(EnumPlotKind)))
+            {
+                int cap = PlotCapFor(village, kind);
+
+                int workable = 0, exhausted = 0;
+                foreach (VillagePlot p in village.Plots)
+                {
+                    if (p.Kind != kind) continue;
+                    if (p.IsWorkable) workable++;
+                    else if (p.State == EnumPlotState.Exhausted) exhausted++;
+                }
+
+                // Kept ground waiting to be taken back: as much as the village could want
+                // at once, no more. Counted before today's retirement, so a plot rested
+                // today is not given up in the same breath.
+                if (Regrows(kind) && exhausted > cap)
+                {
+                    VillagePlot old = FurthestIdle(village, kind, p => p.State == EnumPlotState.Exhausted);
+                    if (old != null)
+                    {
+                        old.State = EnumPlotState.Abandoned;
+                        Retired(village, old, "has not been wanted and its ground is given back");
+                    }
+                }
+
+                if (workable > cap)
+                {
+                    // Only a plot nothing has been produced on for days. A worker between
+                    // plots, a trade briefly short of hands, or a plot sited by hand an hour
+                    // ago is not surplus. Resting (quiet) does not protect it: a plot goes
+                    // quiet exactly when a worker swept it and found nothing to do, which is
+                    // the best sign it is not needed, and protecting it kept a surplus plot
+                    // cycling between quiet and claimed so it never retired.
+                    VillagePlot spare = FurthestIdle(village, kind,
+                        p => p.IsWorkable && today - p.LastWorkedTotalDays >= RetireIdleDays);
+                    if (spare != null)
+                    {
+                        if (Regrows(kind))
+                        {
+                            spare.State = EnumPlotState.Exhausted;
+                            spare.QuietUntilTotalDays = -1;
+                            Retired(village, spare, "is more than it needs and rests until it is wanted");
+                        }
+                        else if (spare.LifetimeYield <= 0)
+                        {
+                            spare.State = EnumPlotState.Abandoned;
+                            Retired(village, spare, "is more than it needs and was never worked, so the ground is given back");
+                        }
+                    }
+                }
+            }
+        }
+
+        /// <summary>
+        /// How long a workable plot must have gone unworked before it can be called
+        /// surplus. Long enough that a worker between plots, a trade briefly without
+        /// hands, or a plot just sited by command is not given up.
+        /// </summary>
+        private const double RetireIdleDays = 3;
+
+        private void Retired(Village village, VillagePlot plot, string why)
+        {
+            ForgetWellRecords(village.Id, plot.Id);
+            RefreshShownPlots(village.Id);
+            sapi.Logger.Notification("[F&F] {0}: plot #{1} ({2}) {3}.", village.Name, plot.Id, plot.Kind, why);
+        }
+
+        /// <summary>
+        /// The plot matching <paramref name="which"/> furthest from the square that nobody
+        /// works and, for a field, with no crop standing in it. Null if there is none.
+        /// </summary>
+        private VillagePlot FurthestIdle(Village village, EnumPlotKind kind, System.Func<VillagePlot, bool> which)
+        {
+            VillagePlot best = null;
+            long bestDist = -1;
+            foreach (VillagePlot p in village.Plots)
+            {
+                if (p.Kind != kind || !which(p) || p.WorkerIds.Count > 0) continue;
+
+                long dx = p.CentreX - village.CentreX, dz = p.CentreZ - village.CentreZ;
+                long d = dx * dx + dz * dz;
+                if (d <= bestDist) continue;
+
+                if (kind == EnumPlotKind.Field && HasStandingCrop(p) != false) continue;
+
+                bestDist = d;
+                best = p;
+            }
+            return best;
+        }
+
+        /// <summary>
+        /// Whether a crop is growing anywhere in this plot: true, false, or null when part
+        /// of it is not in memory, which is "cannot say" and is treated as yes by anything
+        /// deciding to let the plot go.
+        /// </summary>
+        private bool? HasStandingCrop(VillagePlot plot)
+        {
+            const int below = 4, above = 4;
+            if (!AreaLoaded(plot.MinX, plot.Y - below, plot.MinZ, plot.MaxX, plot.Y + above, plot.MaxZ)) return null;
+
+            IBlockAccessor ba = sapi.World.BlockAccessor;
+            var probe = new BlockPos(0, 0, 0, 0);
+            for (int x = plot.MinX; x <= plot.MaxX; x++)
+            {
+                for (int z = plot.MinZ; z <= plot.MaxZ; z++)
+                {
+                    for (int y = plot.Y - below; y <= plot.Y + above; y++)
+                    {
+                        probe.Set(x, y, z);
+                        if (ba.GetBlock(probe) is BlockCrop) return true;
+                    }
+                }
+            }
+            return false;
         }
 
         /// <summary>
@@ -423,6 +763,33 @@ namespace FoundriesFrontiers
         }
 
         /// <summary>
+        /// Makes a villager's PlotId agree with the plot rosters, which are the record.
+        ///
+        /// Every path that takes a villager off a plot clears the id only on a villager
+        /// that is loaded at the time. One in an unloaded chunk when its plot was removed,
+        /// when the roster check let it go, or when its village was abandoned, came back
+        /// carrying the id of a plot that no longer existed or no longer listed it. Plot
+        /// ids restart at 1 in every village, so an orphan adopted by a second village
+        /// could even carry the id of one of that village's plots and look assigned to it.
+        /// Run whenever a villager loads or joins, and once a day over the loaded members.
+        /// </summary>
+        private void RevalidatePlot(FFVillager villager, Village village)
+        {
+            if (villager == null) return;
+
+            VillagePlot held = village != null && villager.VillageId == village.Id
+                ? PlotOf(village, villager.EntityId)
+                : null;
+            int want = held?.Id ?? 0;
+
+            // Written only when it differs: it is a watched attribute, and every write is
+            // a packet to every client near the villager.
+            if (villager.PlotId == want) return;
+            if (want == 0) villager.ClearPlot();
+            else villager.SetPlot(want);
+        }
+
+        /// <summary>
         /// Records that work happened here, both for the idle check and so a plot's worth
         /// to the village is a measured figure rather than a guess.
         /// </summary>
@@ -475,20 +842,57 @@ namespace FoundriesFrontiers
             {
                 for (int i = p.WorkerIds.Count - 1; i >= 0; i--)
                 {
-                    if (sapi.World.GetEntityById(p.WorkerIds[i]) is FFVillager f && f.VillageId == village.Id) continue;
-                    if (village.MemberIds.Contains(p.WorkerIds[i])) continue;   // just unloaded
+                    FFVillager f = sapi.World.GetEntityById(p.WorkerIds[i]) as FFVillager;
+                    if (f != null && f.VillageId == village.Id) continue;
+                    if (f == null && village.MemberIds.Contains(p.WorkerIds[i])) continue;   // just unloaded
                     p.WorkerIds.RemoveAt(i);
+
+                    // Loaded and somebody else's now: its own id goes with it, measured
+                    // against the village it does belong to.
+                    if (f != null) RevalidatePlot(f, Get(f.VillageId));
                 }
             }
+
+            // And the other direction: a loaded member whose id names a plot that has
+            // gone, or one that does not list them.
+            foreach (FFVillager member in LoadedMembers(village.Id)) RevalidatePlot(member, village);
+
+            // After the rosters are honest, since the caps count the workers on them.
+            RetireSurplus(village);
         }
 
         // --- siting -----------------------------------------------------------------
 
         /// <summary>
-        /// Picks the best of a handful of random candidates rather than searching the
-        /// whole claim. A claim can be a hundred blocks on a side, which is twenty
-        /// thousand columns, and a village that takes the best of sixty tries looks
-        /// exactly as deliberate as one that took the best of twenty thousand.
+        /// Score added to a candidate that continues a row of plots of the same kind. Big
+        /// enough to beat a slightly better patch of ground elsewhere (flatness is worth
+        /// at most 1), small enough that a woodlot still goes where the trees are
+        /// (suitability is worth up to 3).
+        /// </summary>
+        private const float RowBonus = 1.5f;
+
+        /// <summary>Score added to a candidate on the village's own grid around the square.</summary>
+        private const float GridBonus = 0.75f;
+
+        /// <summary>
+        /// Where a new plot goes: **in order, not scattered.**
+        ///
+        /// It used to be the best of sixty random spots, which put each plot wherever a
+        /// free patch happened to turn up and gave a village that looked dropped rather
+        /// than laid out. Candidates now come in order of how orderly they are:
+        ///
+        /// 1. Next to a plot of the same kind, edge to edge along a row or a column, with
+        ///    a path of <c>SeparationBlocks</c> between them, so fields make a block of
+        ///    fields and woodlots a band of woodland.
+        /// 2. On a grid around the square, one plot plus a path apart, ring by ring
+        ///    outwards, for the first plot of a kind or when its rows are blocked.
+        /// 3. Only if neither has anywhere usable, the old random search, so a village
+        ///    in broken country still gets its plot rather than none.
+        ///
+        /// Every candidate still passes every rule it always did: inside the claim, off
+        /// the square, clear of every village's plots, the fixtures and the building
+        /// sites, flat, dry, and with nothing built on it. Order only decides which of
+        /// the good spots wins; it never makes a bad one acceptable.
         /// </summary>
         private BlockPos FindSite(Village village, EnumPlotKind kind, int half, out int builtOn)
         {
@@ -499,43 +903,122 @@ namespace FoundriesFrontiers
 
             BlockPos best = null;
             float bestScore = float.MinValue;
+            int budget = Math.Max(1, cfg.SiteAttempts) * 2;
+
+            foreach (var (x, z, bonus) in OrderedCandidates(village, kind, half, reach))
+            {
+                if (budget-- <= 0) break;
+                TrySite(village, kind, half, reach, x, z, bonus, ref best, ref bestScore, ref builtOn);
+            }
+            if (best != null) return best;
 
             for (int attempt = 0; attempt < cfg.SiteAttempts; attempt++)
             {
                 int x = village.CentreX + sapi.World.Rand.Next(-reach, reach + 1);
                 int z = village.CentreZ + sapi.World.Rand.Next(-reach, reach + 1);
-
-                // Off the town square.
-                int dx = x - village.CentreX, dz = z - village.CentreZ;
-                if (dx * dx + dz * dz < cfg.CentreClearanceBlocks * cfg.CentreClearanceBlocks) continue;
-
-                if (Overlapping(village, x - half, z - half, x + half, z + half) != null) continue;
-                if (CoversAFixture(village, x - half, z - half, x + half, z + half)) continue;
-
-                // Buildings check they are clear of plots and this never checked it was
-                // clear of buildings, so a field could be laid over a site that was only
-                // waiting on materials, and then be built through when the wood arrived.
-                if (OverlapsASite(village, x - half, z - half, half * 2 + 1, half * 2 + 1)) continue;
-
-                float score = ScoreSite(kind, x, z, half, out bool usable);
-                if (!usable) continue;
-
-                // Closer to home is better, all else equal. Nobody wants to walk.
-                score -= (float)Math.Sqrt(dx * dx + dz * dz) * 0.02f;
-
-                if (score <= bestScore) continue;
-
-                // Only now, for a candidate that would win: every column of it, for
-                // anything a person built and for ground that cannot be seen.
-                Footprint seen = CheckFootprint(x - half, z - half, x + half, z + half, x, z, out int centreY);
-                if (seen == Footprint.Built) { builtOn++; continue; }
-                if (seen != Footprint.Untouched) continue;
-
-                bestScore = score;
-                best = new BlockPos(x, centreY, z, 0);
+                TrySite(village, kind, half, reach, x, z, 0f, ref best, ref bestScore, ref builtOn);
             }
 
             return best;
+        }
+
+        /// <summary>
+        /// The orderly candidates for a new plot, rows first, then the grid. See
+        /// <see cref="FindSite"/>. Each comes with the bonus its orderliness earns.
+        /// </summary>
+        private IEnumerable<(int X, int Z, float Bonus)> OrderedCandidates(Village village, EnumPlotKind kind, int half, int reach)
+        {
+            int sep = Math.Max(0, FFConfig.Current.Plots.SeparationBlocks);
+            int cx = village.CentreX, cz = village.CentreZ;
+
+            // 1. Rows: beside each live or resting plot of this kind, nearest the square
+            //    first, so a block of fields grows outwards from the village side.
+            var same = new List<VillagePlot>();
+            foreach (VillagePlot p in village.Plots)
+            {
+                if (p.Kind == kind && p.State != EnumPlotState.Abandoned) same.Add(p);
+            }
+            same.Sort((a, b) => Dist2(a.CentreX - cx, a.CentreZ - cz).CompareTo(Dist2(b.CentreX - cx, b.CentreZ - cz)));
+
+            foreach (VillagePlot p in same)
+            {
+                int stepX = (p.MaxX - p.MinX) / 2 + sep + 1 + half;
+                int stepZ = (p.MaxZ - p.MinZ) / 2 + sep + 1 + half;
+
+                // The side facing away from the square last, so rows run around the
+                // village rather than straight out of it.
+                var sides = new List<(int X, int Z)>
+                {
+                    (p.CentreX + stepX, p.CentreZ), (p.CentreX - stepX, p.CentreZ),
+                    (p.CentreX, p.CentreZ + stepZ), (p.CentreX, p.CentreZ - stepZ)
+                };
+                sides.Sort((a, b) => Dist2(a.X - cx, a.Z - cz).CompareTo(Dist2(b.X - cx, b.Z - cz)));
+                foreach (var (x, z) in sides) yield return (x, z, RowBonus);
+            }
+
+            // 2. The grid: one plot and a path apart, anchored on the square, ring by
+            //    ring outwards. The square's own cell is skipped by the clearance test.
+            int pitch = half * 2 + 1 + sep;
+            int rings = reach / pitch;
+            for (int ring = 1; ring <= rings; ring++)
+            {
+                var cells = new List<(int X, int Z)>();
+                for (int i = -ring; i <= ring; i++)
+                {
+                    for (int j = -ring; j <= ring; j++)
+                    {
+                        if (Math.Max(Math.Abs(i), Math.Abs(j)) != ring) continue;
+                        cells.Add((cx + i * pitch, cz + j * pitch));
+                    }
+                }
+                cells.Sort((a, b) => Dist2(a.X - cx, a.Z - cz).CompareTo(Dist2(b.X - cx, b.Z - cz)));
+                foreach (var (x, z) in cells) yield return (x, z, GridBonus);
+            }
+        }
+
+        private static long Dist2(long dx, long dz) => dx * dx + dz * dz;
+
+        /// <summary>
+        /// One candidate through every siting rule, kept if it beats the best so far.
+        /// </summary>
+        private void TrySite(Village village, EnumPlotKind kind, int half, int reach, int x, int z, float bonus,
+                             ref BlockPos best, ref float bestScore, ref int builtOn)
+        {
+            var cfg = FFConfig.Current.Plots;
+
+            // Inside the claim, less the edge margin. The random search could not leave
+            // it; a row beside a plot near the edge can.
+            int dx = x - village.CentreX, dz = z - village.CentreZ;
+            if (Math.Abs(dx) > reach || Math.Abs(dz) > reach) return;
+
+            // Off the town square.
+            if (dx * dx + dz * dz < cfg.CentreClearanceBlocks * cfg.CentreClearanceBlocks) return;
+
+            if (Overlapping(village, x - half, z - half, x + half, z + half) != null) return;
+            if (CoversAFixture(village, x - half, z - half, x + half, z + half)) return;
+
+            // Buildings check they are clear of plots and this never checked it was
+            // clear of buildings, so a field could be laid over a site that was only
+            // waiting on materials, and then be built through when the wood arrived.
+            if (OverlapsASite(village, x - half, z - half, half * 2 + 1, half * 2 + 1)) return;
+
+            float score = ScoreSite(kind, x, z, half, out bool usable);
+            if (!usable) return;
+
+            // Closer to home is better, all else equal. Nobody wants to walk.
+            score -= (float)Math.Sqrt(dx * dx + dz * dz) * 0.02f;
+            score += bonus;
+
+            if (score <= bestScore) return;
+
+            // Only now, for a candidate that would win: every column of it, for
+            // anything a person built and for ground that cannot be seen.
+            Footprint seen = CheckFootprint(x - half, z - half, x + half, z + half, x, z, out int centreY);
+            if (seen == Footprint.Built) { builtOn++; return; }
+            if (seen != Footprint.Untouched) return;
+
+            bestScore = score;
+            best = new BlockPos(x, centreY, z, 0);
         }
 
         /// <summary>
@@ -635,6 +1118,29 @@ namespace FoundriesFrontiers
             }
         }
 
+        /// <summary>
+        /// How far around the storehouse crate nothing may be sited, so somebody can walk
+        /// up to it. One block: a hauler stands beside the crate, not on it.
+        /// </summary>
+        private const int StorehouseAccess = 1;
+
+        /// <summary>
+        /// The gap actually held round the crate, and round the spots it may go to while
+        /// it is missing: the step a hauler stands on, or the gap buildings keep from each
+        /// other if that is wider. It has to be the same gap the crate's own placement
+        /// asks for (<c>StorehouseSpotTaken</c>, which goes through the building sites'
+        /// separation), or a house sited one block clear of an arm makes every spot on
+        /// that arm refuse the crate.
+        /// </summary>
+        private static int StorehouseClearance
+            => Math.Max(StorehouseAccess, Math.Max(0, FFConfig.Current.Build.SeparationBlocks));
+
+        /// <summary>
+        /// How far out from the centre PlaceStorehouse looks, along each of the four
+        /// directions. Kept equal to the loop there.
+        /// </summary>
+        private const int StorehouseReach = 4;
+
         /// <summary>Keeps plots off the cairn and the storehouse.</summary>
         private static bool CoversAFixture(Village village, int minX, int minZ, int maxX, int maxZ)
         {
@@ -642,25 +1148,47 @@ namespace FoundriesFrontiers
                 && village.MarkerX >= minX && village.MarkerX <= maxX
                 && village.MarkerZ >= minZ && village.MarkerZ <= maxZ) return true;
 
+            // The crate and a step around it. A house wall flush against the crate left
+            // the haulers nowhere to stand.
             if (village.HasStorehouse
-                && village.StorehouseX >= minX && village.StorehouseX <= maxX
-                && village.StorehouseZ >= minZ && village.StorehouseZ <= maxZ) return true;
+                && Overlaps(minX, minZ, maxX, maxZ,
+                            village.StorehouseX - StorehouseClearance, village.StorehouseZ - StorehouseClearance,
+                            village.StorehouseX + StorehouseClearance, village.StorehouseZ + StorehouseClearance)) return true;
 
             // **And where they go back.** With a fixture missing, nothing was reserved,
             // siting prefers ground near the centre, and the first house landed on the
             // square. The repair then put the cairn on its roof, or inside it, and the
-            // crate in a wall. A missing cairn holds the centre column and a missing
-            // storehouse holds the ring PlaceStorehouse searches, up to 4 out.
+            // crate in a wall. A missing cairn holds the centre column.
             if (!village.HasMarker
                 && village.CentreX >= minX && village.CentreX <= maxX
                 && village.CentreZ >= minZ && village.CentreZ <= maxZ) return true;
 
-            if (!village.HasStorehouse
-                && village.CentreX + 4 >= minX && village.CentreX - 4 <= maxX
-                && village.CentreZ + 4 >= minZ && village.CentreZ - 4 <= maxZ) return true;
+            // The spots PlaceStorehouse can choose, and the gap round each that its spot
+            // test asks of a building (StorehouseClearance on every side, the tips
+            // included). It searches straight out along the four directions, not a
+            // square, so this is a cross, rather than the nine by nine it used to hold
+            // while the crate was missing: the corners of that square were never
+            // somewhere the crate could go.
+            //
+            // Only while the crate is missing. Held always, it left a tier 0 lumberjack
+            // four possible woodlot centres in a claim of 24 (a plot within nine blocks
+            // of either axis crosses an arm), and still did not keep a crate out of a
+            // house that predated it. PlaceStorehouse now refuses any spot inside a
+            // building site or a plot itself, which covers both.
+            if (!village.HasStorehouse)
+            {
+                int cx = village.CentreX, cz = village.CentreZ;
+                int side = StorehouseClearance, reach = StorehouseReach + side;
+                if (Overlaps(minX, minZ, maxX, maxZ, cx - reach, cz - side, cx + reach, cz + side)) return true;
+                if (Overlaps(minX, minZ, maxX, maxZ, cx - side, cz - reach, cx + side, cz + reach)) return true;
+            }
 
             return false;
         }
+
+        /// <summary>Whether two inclusive rectangles share a column.</summary>
+        private static bool Overlaps(int aMinX, int aMinZ, int aMaxX, int aMaxZ, int bMinX, int bMinZ, int bMaxX, int bMaxZ)
+            => aMinX <= bMaxX && aMaxX >= bMinX && aMinZ <= bMaxZ && aMaxZ >= bMinZ;
 
         // --- whose ground is this ---------------------------------------------------
 

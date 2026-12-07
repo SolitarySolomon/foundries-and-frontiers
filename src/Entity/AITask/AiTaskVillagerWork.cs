@@ -133,6 +133,29 @@ namespace FoundriesFrontiers
         private int failuresHere;
         private int idleStrikes;
 
+        /// <summary>
+        /// Targets given up on in a row because no walk to them would start. Reset the
+        /// moment one is reached. Drives the backoff and keeps the log to two lines.
+        /// </summary>
+        private int unreachableStreak;
+
+        /// <summary>When a re-ordered walk to the same target may be asked for again.</summary>
+        private double nextGotoRetryAt;
+
+        /// <summary>
+        /// How long a refused walk waits before the same target is asked for again. The
+        /// pathfinder remembers a refused start and goal for twenty seconds and answers
+        /// again at once, so retrying on the next tick, as this did, spent all four tries
+        /// on the cached refusal inside a second.
+        /// </summary>
+        private const double GotoRetrySec = 2;
+
+        /// <summary>Given-up targets in a row before the one summary line is logged.</summary>
+        private const int UnreachableStreakReport = 5;
+
+        /// <summary>The longest pause between targets during a run of unreachable ones.</summary>
+        private const double UnreachableBackoffMaxSec = 120;
+
         /// <summary>How long to leave it before trying to site a plot again after a failure.</summary>
         private const double PlotRetrySeconds = 30;
 
@@ -384,7 +407,7 @@ namespace FoundriesFrontiers
             Target = found;
             Step = EnumWorkStep.Travelling;
             stepStartedAt = Now;
-            Villager.OrderGoto(Target, MoveSpeeds.Walk);
+            Villager.OrderGoto(WalkGoalFor(Target), MoveSpeeds.Walk);
             return true;
         }
 
@@ -399,38 +422,153 @@ namespace FoundriesFrontiers
                 stepStartedAt = Now;
                 nextActionAt = Now + WorkTimeSec;
                 FaceTarget();
+                if (unreachableStreak >= UnreachableStreakReport)
+                {
+                    Note("reached work again after " + unreachableStreak + " unreachable target(s)");
+                }
+                unreachableStreak = 0;
                 return true;
             }
 
             if (Now - stepStartedAt > FFConfig.Current.Work.GiveUpAfterSec)
             {
+                string reason = Villager.GotoTarget == null ? Villager.LastGotoResult : "still walking";
                 Villager.CancelGoto();
-                Note("could not reach " + Target);
                 DevStats.Bump(StatGaveUpWalking);
-                Skip(Target, SkipUnreachableSec);
-                Target = null;
-                Step = EnumWorkStep.Choosing;
+                GiveUpOnTarget("could not reach " + Target + " in time", reason);
                 return true;
             }
 
             // The walk ended without arriving. Ask again rather than standing here: a
             // single refused path used to leave a villager idle for the whole timeout.
-            if (Villager.GotoTarget == null)
+            // But not on the very next tick: the refusal is cached for the same start
+            // and goal, so an immediate retry is the same answer again.
+            if (Villager.GotoTarget == null && Now >= nextGotoRetryAt)
             {
                 failuresHere++;
                 if (failuresHere > 3)
                 {
-                    Note("gave up on " + Target + " after " + failuresHere + " tries");
-                    Skip(Target, SkipUnreachableSec);
-                    Target = null;
-                    failuresHere = 0;
-                    Step = EnumWorkStep.Choosing;
+                    GiveUpOnTarget("gave up on " + Target + " after " + failuresHere + " tries ("
+                                   + Villager.LastGotoResult + ")", Villager.LastGotoResult);
                     return true;
                 }
-                Villager.OrderGoto(Target, MoveSpeeds.Walk);
+                nextGotoRetryAt = Now + GotoRetrySec;
+                Villager.OrderGoto(WalkGoalFor(Target, failuresHere), MoveSpeeds.Walk);
             }
 
             return true;
+        }
+
+        /// <summary>
+        /// Drops a target no walk will reach, and **backs off and goes quiet when it keeps
+        /// happening.**
+        ///
+        /// On a superflat world seven farmers each logged "gave up on x, 2, z after 4
+        /// tries" several times a second: every target in the field was refused, the
+        /// four retries all hit the pathfinder's cached refusal inside a second, and the
+        /// next target was chosen at once and refused the same way. (The refusals
+        /// themselves were the goal cell: see <see cref="WalkGoalFor"/>.) Now the first
+        /// give-up of a run is logged, then one line at the fifth with the pathfinder's
+        /// last reason, and nothing more until a target is reached; and each give-up in a
+        /// row doubles the pause before the next target is chosen, from 5 seconds to 2
+        /// minutes.
+        ///
+        /// The target is skipped for longer than the pause. With the skip shorter, from
+        /// the sixth give-up on every target came back into play before the next choice,
+        /// and a worker who had not moved alternated between the same two nearest
+        /// unreachable targets for good, never trying a reachable one further off.
+        /// </summary>
+        private void GiveUpOnTarget(string why, string gotoReason)
+        {
+            unreachableStreak++;
+
+            if (unreachableStreak == 1) Note(why);
+            else if (unreachableStreak == UnreachableStreakReport)
+            {
+                Note("cannot reach any of its last " + unreachableStreak + " targets"
+                     + (Plot != null ? " in plot #" + Plot.Id : "")
+                     + ", last because: " + gotoReason
+                     + ". Slowing down and not saying so again until one is reached");
+            }
+
+            double pause = Math.Min(UnreachableBackoffMaxSec, 5.0 * Math.Pow(2, Math.Min(unreachableStreak - 1, 10)));
+
+            Skip(Target, Math.Max(SkipUnreachableSec, pause * 3));
+            Target = null;
+            failuresHere = 0;
+            Step = EnumWorkStep.Choosing;
+
+            nextActionAt = Math.Max(nextActionAt, Now + pause);
+        }
+
+        /// <summary>
+        /// Where to send a worker to act on a block. The block itself, except for a field
+        /// worker, who is sent to the cell its feet will be in when it stands at the
+        /// target's column.
+        ///
+        /// **The pathfinder only arrives at its goal cell exactly, it moves nodes only
+        /// sideways, and where a node sits depends on where it came from.** Over
+        /// full-height ground a node sits in the air above it. Stepping onto a block
+        /// shorter than one (farmland, a snow layer) leaves the node inside that block's
+        /// own cell, and from there it carries on at that level across more farmland; but
+        /// arriving at farmland from grass or a path, the node stays a block up and never
+        /// drops into the farmland's cell. So the same field square is reached at the
+        /// farmland's own level by a farmer already standing on farmland at that level,
+        /// and one block up by everybody else. A till target is the soil itself, which is
+        /// only ever reached from above; that is what the superflat farmers could never
+        /// reach.
+        ///
+        /// The level is picked from where the worker stands now, and a retry
+        /// (<paramref name="attempt"/> odd) tries the other one, so a path that changes
+        /// level on the way costs a retry rather than the target. The proper fix is an
+        /// arrival test in the pathfinder that accepts the column within a block of the
+        /// goal; that file belongs to the pathfinding work, so this works round it.
+        ///
+        /// Every other trade keeps the old goal. Hen boxes, troughs and loose stones are
+        /// short blocks reached at their own cell, and a digger, quarrier or miner sent on
+        /// top of the block it is about to cut would cut the ground from under itself.
+        /// </summary>
+        private BlockPos WalkGoalFor(BlockPos target, int attempt = 0)
+        {
+            if (target == null || PlotKind != EnumPlotKind.Field) return target;
+            IBlockAccessor ba = entity.World.BlockAccessor;
+
+            // The ground of the column: the target itself, or under a crop.
+            BlockPos ground = CollisionTop(ba, target) > 0f ? target : target.DownCopy();
+            float groundTop = CollisionTop(ba, ground);
+            if (groundTop <= 0f) return target;
+
+            bool lowerOk = groundTop < 1f;
+
+            BlockPos upper = ground.UpCopy();
+            bool upperOk = ba.GetBlock(upper, BlockLayersAccess.Fluid)?.IsLiquid() != true
+                           && CollisionTop(ba, upper) < 1f
+                           && CollisionTop(ba, upper.UpCopy()) <= 0f;
+
+            bool wantLower = lowerOk && (int)Math.Floor(entity.Pos.Y) == ground.Y;
+            if (attempt % 2 == 1) wantLower = !wantLower;
+
+            if (wantLower && lowerOk) return ground;
+            if (upperOk) return upper;
+            return lowerOk ? ground : target;
+        }
+
+        /// <summary>
+        /// The top of a block's collision in its own cell: 0 for nothing solid, 1 for a
+        /// full block, between for a slab, farmland or a snow layer.
+        /// </summary>
+        private static float CollisionTop(IBlockAccessor ba, BlockPos pos)
+        {
+            Block b = ba.GetBlock(pos);
+            if (b == null || b.Id == 0) return 0f;
+            Cuboidf[] boxes = b.GetCollisionBoxes(ba, pos);
+            if (boxes == null) return 0f;
+            float top = 0f;
+            foreach (Cuboidf box in boxes)
+            {
+                if (box != null && box.Y2 > top) top = box.Y2;
+            }
+            return top;
         }
 
         private bool TickWorking(Village village)
@@ -454,7 +592,7 @@ namespace FoundriesFrontiers
             {
                 Step = EnumWorkStep.Travelling;
                 stepStartedAt = Now;
-                Villager.OrderGoto(Target, MoveSpeeds.Walk);
+                Villager.OrderGoto(WalkGoalFor(Target), MoveSpeeds.Walk);
                 return true;
             }
 
