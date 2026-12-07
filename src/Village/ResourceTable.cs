@@ -551,7 +551,7 @@ namespace FoundriesFrontiers
             int bestLen = -1;
             foreach (var kv in rule.Weights)
             {
-                if (kv.Key.Length > bestLen && code.Contains(kv.Key.ToLowerInvariant()))
+                if (kv.Key.Length > bestLen && Subject(code, kv.Key).Contains(kv.Key.ToLowerInvariant()))
                 {
                     best = kv.Value;
                     bestLen = kv.Key.Length;
@@ -617,14 +617,31 @@ namespace FoundriesFrontiers
         {
             foreach (string exact in rule.ExcludeExact)
             {
-                if (string.Equals(exact, code, StringComparison.OrdinalIgnoreCase)) return true;
+                if (string.Equals(exact, Subject(code, exact), StringComparison.OrdinalIgnoreCase)) return true;
             }
 
             foreach (string bad in rule.Exclude)
             {
-                if (code.Contains(bad)) return true;
+                if (Subject(code, bad).Contains(bad)) return true;
             }
             return false;
+        }
+
+        /// <summary>
+        /// The part of a short code a config entry is compared against: the path alone,
+        /// unless the entry itself names a domain.
+        ///
+        /// A short code keeps the domain for anything outside "game", so matching
+        /// fragments against all of it matched them against the mod's own id: a mod
+        /// called "sailboats" had every item it adds filed as cloth through "sail", and
+        /// one with "jam" or "sand" in its id went wholesale into food or earth. Vanilla
+        /// short codes carry no domain, so for them this is the same string as before.
+        /// </summary>
+        private static string Subject(string code, string entry)
+        {
+            if (entry != null && entry.IndexOf(':') >= 0) return code;
+            int colon = code.IndexOf(':');
+            return colon < 0 ? code : code.Substring(colon + 1);
         }
 
         /// <summary>Rules are normalised at load, so every array here is non-null and lowercased.</summary>
@@ -634,7 +651,7 @@ namespace FoundriesFrontiers
 
             foreach (string frag in rule.Match)
             {
-                if (code.Contains(frag)) return true;
+                if (Subject(code, frag).Contains(frag)) return true;
             }
             return false;
         }
