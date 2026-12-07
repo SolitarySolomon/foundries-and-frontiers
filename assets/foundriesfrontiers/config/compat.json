@@ -1,0 +1,38 @@
+{
+  "// note": "Code lists villages judge the world by. Other mods extend these with a JSON patch against foundriesfrontiers:config/compat.json, e.g. { op: 'add', path: '/naturalGround/-', value: 'marble' }. See docs/COMPATIBILITY.md. A key left out keeps the built-in vanilla list. Codes are matched on the path only, in any domain.",
+
+  "// naturalGround": "First code parts of ground worldgen lays down. A building may be sited and built over these; anything else is treated as somebody's. A modded block is also cut by a quarry, mine or digger only if its first code part is here or in wildPlants.",
+  "naturalGround": [
+    "soil", "bonysoil", "forestfloor", "gravel", "dirtygravel", "muddygravel", "sludgygravel",
+    "sand", "sandwavy", "rock", "crackedrock", "ore", "rawclay", "peat", "regolith",
+    "ice", "lakeice", "glacierice", "packedglacierice",
+    "seashell", "bonyremains", "termitemound", "stalagsection", "meteorite"
+  ],
+
+  "// wildPlants": "First code parts of Plant-material blocks that grow wild and may be cleared from a building site.",
+  "wildPlants": [
+    "tallgrass", "flower", "fern", "tallfern", "herb", "lichen", "hanginglichen",
+    "mushroom", "sapling", "tallplant", "wildvine", "wildvinestatic",
+    "barrelcactus", "saguarocactus", "attachingplant", "mosslayertinted"
+  ],
+
+  "// grownTrunkPrefixes": "Path prefixes of a standing tree's trunk, as opposed to a log a player placed. Used to clear building sites and to survey a village's wood.",
+  "grownTrunkPrefixes": [
+    "log-grown-", "log-resin-", "log-resinharvested-",
+    "logsection-grown-", "lognarrow-grown-", "bamboo-grown-"
+  ],
+
+  "// builtPrefixes": "Path prefixes of blocks people build with, which a quarry, mine or digger never cuts whatever their material says.",
+  "builtPrefixes": [
+    "stonebrick", "cobblestone", "polishedrock", "drystone",
+    "cob", "mudbrick", "rammed", "packeddirt", "drypackeddirt",
+    "peatbrick", "strawbedding", "hay", "pumpkin",
+    "peatpile", "charcoalpile", "coalpile"
+  ],
+
+  "// livestockPrefixes": "Entity code path prefixes of the farm animals a herder keeps, breeds and culls. Wild animals do not belong here: a herder culls what it counts.",
+  "livestockPrefixes": [ "chicken", "sheep", "pig", "goat", "cow", "bighorn" ],
+
+  "// trustModdedGround": "When true, a quarry, mine or digger cuts another mod's block on its material alone, as before 0.16. Off by default because a block that declares no material counts as Stone, so most modded bricks and decor read as rock.",
+  "trustModdedGround": false
+}

@@ -158,12 +158,9 @@ namespace FoundriesFrontiers
             string path = b?.Code?.Path;
             if (path == null) return false;
 
-            return path.StartsWith("log-grown-", StringComparison.OrdinalIgnoreCase)
-                || path.StartsWith("log-resin-", StringComparison.OrdinalIgnoreCase)
-                || path.StartsWith("log-resinharvested-", StringComparison.OrdinalIgnoreCase)
-                || path.StartsWith("logsection-grown-", StringComparison.OrdinalIgnoreCase)
-                || path.StartsWith("lognarrow-grown-", StringComparison.OrdinalIgnoreCase)
-                || path.StartsWith("bamboo-grown-", StringComparison.OrdinalIgnoreCase);
+            // The prefixes are config/compat.json's grownTrunkPrefixes, so a mod with its own
+            // trees can name its trunks there.
+            return CompatLists.StartsWithAny(path, CompatLists.GrownTrunkPrefixes);
         }
 
         // --- finding out what a village is standing on -------------------------------

@@ -437,7 +437,18 @@ namespace FoundriesFrontiers
             foreach (JsonObject b in behaviours)
             {
                 if (b == null || b["code"].AsString() != "harvestable") continue;
-                return b["drops"].AsObject<BlockDropItemStack[]>();
+
+                // Another mod's animal may write its drops in some other shape, and a throw
+                // here comes out of the tick and stalls the herder every tick after.
+                try
+                {
+                    return b["drops"].AsObject<BlockDropItemStack[]>();
+                }
+                catch (Exception e)
+                {
+                    animal.World.Logger.Warning("[F&F] Could not read the harvest drops of {0}: {1}", animal.Code, e.Message);
+                    return null;
+                }
             }
             return null;
         }
@@ -456,8 +467,8 @@ namespace FoundriesFrontiers
             string path = e.Code?.Path;
             if (path == null) return false;
 
-            return path.StartsWith("chicken") || path.StartsWith("sheep") || path.StartsWith("pig")
-                || path.StartsWith("goat") || path.StartsWith("cow") || path.StartsWith("bighorn");
+            // config/compat.json's livestockPrefixes, so a mod's farm animals can be added.
+            return CompatLists.StartsWithAny(path, CompatLists.LivestockPrefixes);
         }
 
         /// <summary>

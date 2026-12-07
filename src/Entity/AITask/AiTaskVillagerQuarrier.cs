@@ -255,6 +255,13 @@ namespace FoundriesFrontiers
             if (block == null || block.Id == 0) return false;
             if (block.BlockMaterial != EnumBlockMaterial.Stone) return false;
 
+            // The face is sampled, never broken, so whatever is read as rock here produces
+            // its drop forever. Something with a block entity (a quern is Stone) is
+            // somebody's, and a modded block is Stone whenever it declares no material, so
+            // it counts only if config/compat.json lists it as natural ground.
+            if (block.EntityClass != null) return false;
+            if (!CompatLists.MayCutByMaterial(block)) return false;
+
             // Worked stone is not a quarry face, it is somebody's wall.
             string path = block.Code?.Path ?? "";
             return !path.StartsWith("stonebrick") && !path.StartsWith("cobblestone")

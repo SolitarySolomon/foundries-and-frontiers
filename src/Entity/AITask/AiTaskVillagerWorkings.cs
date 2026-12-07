@@ -522,9 +522,10 @@ namespace FoundriesFrontiers
 
             if (!ground) return false;
 
-            // Worked stone is something somebody placed. A quarry does not eat walls.
-            if (path.StartsWith("stonebrick") || path.StartsWith("cobblestone")
-                || path.StartsWith("polishedrock") || path.StartsWith("drystone")) return false;
+            // A block from another mod is cut on its material only if it is listed as
+            // natural ground. Any block that declares no material is Stone, so most
+            // modded bricks, tiles and decor read as rock, and a working ate them.
+            if (!CompatLists.MayCutByMaterial(block)) return false;
 
             // **The materials are broader than their names.** Plant is crops as well as
             // weeds, Leaves includes leaves a player placed, and Soil includes cob, mud
@@ -533,12 +534,10 @@ namespace FoundriesFrontiers
             // Farmland needs no line here: it carries a block entity and is refused above.
             if (block.BlockMaterial == EnumBlockMaterial.Plant && path.StartsWith("crop")) return false;
             if (block.BlockMaterial == EnumBlockMaterial.Leaves && path.Contains("-placed")) return false;
-            if (path.StartsWith("cob") || path.StartsWith("mudbrick") || path.StartsWith("rammed")
-                || path.StartsWith("packeddirt") || path.StartsWith("drypackeddirt")
-                || path.StartsWith("peatbrick") || path.StartsWith("strawbedding")
-                || path.StartsWith("hay") || path.StartsWith("pumpkin")
-                || path.StartsWith("peatpile") || path.StartsWith("charcoalpile")
-                || path.StartsWith("coalpile")) return false;
+
+            // Worked stone (stone brick, cobblestone, polished rock, drystone) and the rest
+            // of config/compat.json's builtPrefixes. A quarry does not eat walls.
+            if (CompatLists.StartsWithAny(path, CompatLists.BuiltPrefixes)) return false;
 
             return true;
         }
