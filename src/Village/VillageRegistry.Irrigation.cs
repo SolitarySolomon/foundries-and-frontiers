@@ -446,6 +446,17 @@ namespace FoundriesFrontiers
         }
 
         /// <summary>
+        /// Wild growth with no state of its own: a flower, a fern, a bush, leaves. Never a
+        /// crop or a dead crop, which the caller asks about separately.
+        /// </summary>
+        private static bool IsWildCover(Block b)
+        {
+            if (b == null || b.EntityClass != null || b is BlockCrop) return false;
+            if (b.Code != null && b.FirstCodePart() == "deadcrop") return false;
+            return b.BlockMaterial == EnumBlockMaterial.Plant || b.BlockMaterial == EnumBlockMaterial.Leaves;
+        }
+
+        /// <summary>
         /// One well: water at the column's own ground level, with the ground left under
         /// it so it does not drain away.
         ///
@@ -531,11 +542,17 @@ namespace FoundriesFrontiers
             // test above looked at the soil and the well was dug underneath, leaving the
             // chest standing over water. A crop or a dead crop is asked about below, and
             // anything a body walks through (tall grass, a snow layer) is not in the way.
+            //
+            // **Nor is a flower or a bush.** Plants and leaves without a block entity
+            // are solid enough to fail the replaceable test (a flower is not a snow
+            // layer) but are wild cover on the village's own plot, so they are cleared
+            // below rather than refusing the column for good.
             Block onTop = ba.GetBlock(at.UpCopy());
             if (onTop != null && onTop.BlockId != 0
                 && onTop is not BlockCrop
                 && !(onTop.Code != null && onTop.FirstCodePart() == "deadcrop")
-                && (onTop.EntityClass != null || onTop.Replaceable < 6000))
+                && (onTop.EntityClass != null
+                    || (onTop.Replaceable < 6000 && !IsWildCover(onTop))))
             {
                 return EnumWellResult.Refused;
             }
@@ -594,6 +611,15 @@ namespace FoundriesFrontiers
             if (standing is BlockCrop || (standing?.Code != null && standing.FirstCodePart() == "deadcrop"))
             {
                 return EnumWellResult.Occupied;
+            }
+
+            // Wild cover on top goes with the soil under it, or a flower floats over
+            // the water. Only cover: everything else was refused or is a crop above.
+            var topPos = at.UpCopy();
+            Block cover = ba.GetBlock(topPos);
+            if (cover != null && cover.BlockId != 0 && IsWildCover(cover) && ba.GetBlockEntity(topPos) == null)
+            {
+                ba.SetBlock(0, topPos);
             }
 
             // Solid layer emptied, fluid layer filled. Writing water into the solid layer
