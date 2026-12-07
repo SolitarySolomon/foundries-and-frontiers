@@ -1195,8 +1195,25 @@ namespace FoundriesFrontiers
             return false;
         }
 
+        /// <summary>
+        /// Whether a footprint comes within the separation of any village's site, not
+        /// only this one's. Plots already looked across every village; this did not, so in
+        /// a save whose claims overlap (from before founding refused that) one village
+        /// could site straight over another's waiting site and the two raced block by
+        /// block until one was obstructed and abandoned.
+        /// </summary>
         private bool OverlapsASite(Village village, int x, int z, int w, int d)
         {
+            foreach (Village v in byId.Values)
+            {
+                if (OverlapsASiteOf(v, x, z, w, d)) return true;
+            }
+            return false;
+        }
+
+        private bool OverlapsASiteOf(Village village, int x, int z, int w, int d)
+        {
+            if (village.BuildSites == null) return false;
             foreach (VillageBuildSite s in village.BuildSites)
             {
                 // An abandoned site with nothing placed is just a cancelled idea and the
