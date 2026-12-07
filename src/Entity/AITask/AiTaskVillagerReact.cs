@@ -24,6 +24,7 @@ namespace FoundriesFrontiers
         private bool fighting;
         private double nextSwingAt;
         private double retreatUntil;
+        private double nextChaseAt;
         private BlockPos fleeTarget;
 
         public AiTaskVillagerReact(EntityAgent entity, JsonObject taskConfig, JsonObject aiConfig)
@@ -84,7 +85,16 @@ namespace FoundriesFrontiers
             {
                 // Close the distance. Ordering it every tick would thrash the pathfinder,
                 // so only when there is no order already in flight.
-                if (Villager.GotoTarget == null) Villager.OrderGoto(threat.Pos.AsBlockPos, MoveSpeeds.Run);
+                // And not straight after a chase that failed. The pathfinder remembers a
+                // refusal by exact start and goal, and a moving threat changes the goal
+                // every time, so a threat across a river or up a pillar cost a full search
+                // every quarter second for as long as it kept landing hits.
+                double t = entity.World.ElapsedMilliseconds / 1000.0;
+                if (Villager.GotoTarget == null && t >= nextChaseAt)
+                {
+                    Villager.OrderGoto(threat.Pos.AsBlockPos, MoveSpeeds.Run);
+                    nextChaseAt = t + 2;
+                }
                 return true;
             }
 
