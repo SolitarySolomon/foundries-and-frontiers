@@ -490,11 +490,6 @@ namespace FoundriesFrontiers
         }
 
         /// <summary>
-        /// Whether a block is the kind of ground the workings shape, before asking about
-        /// the tool. Split out so that a cut refused for the tool alone can be told apart
-        /// from a cut refused because the block is not the workings' business.
-        /// </summary>
-        /// <summary>
         /// The first code parts of the blocks worldgen lays down as ground and as what
         /// grows on it, read from the 1.22.7 stone, soil and plant blocktypes. Anything
         /// else in a pit is somebody's, and is left standing.
@@ -527,6 +522,11 @@ namespace FoundriesFrontiers
                 "snowlayer", "snowblock",
             };
 
+        /// <summary>
+        /// Whether a block is the kind of ground the workings shape, before asking about
+        /// the tool. Split out so that a cut refused for the tool alone can be told apart
+        /// from a cut refused because the block is not the workings' business.
+        /// </summary>
         protected virtual bool IsGroundToCut(Block block)
         {
             if (block == null || block.Id == 0) return false;

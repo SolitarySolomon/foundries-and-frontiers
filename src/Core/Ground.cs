@@ -202,6 +202,9 @@ namespace FoundriesFrontiers
         /// </summary>
         private const int HeadroomSearch = 12;
 
+        private static bool HoldsLiquid(IBlockAccessor ba, int x, int y, int z)
+            => ba.GetBlock(new BlockPos(x, y, z, 0), BlockLayersAccess.Fluid)?.IsLiquid() == true;
+
         /// <summary>
         /// Somewhere a person could actually stand in this column, or -1.
         ///
@@ -216,9 +219,6 @@ namespace FoundriesFrontiers
         /// goal square is traversable by definition, which means a bad answer here does
         /// not fail loudly: it produces a villager standing in a wall.
         /// </summary>
-        private static bool HoldsLiquid(IBlockAccessor ba, int x, int y, int z)
-            => ba.GetBlock(new BlockPos(x, y, z, 0), BlockLayersAccess.Fluid)?.IsLiquid() == true;
-
         public static int StandableIn(IBlockAccessor ba, int x, int z, int slack = 24)
         {
             if (ba == null) return -1;
