@@ -66,6 +66,15 @@ namespace FoundriesFrontiers
             string path = block.Code?.Path;
             if (path == null) return false;
 
+            // A block a player set down is theirs, whatever it is made of: soil looks the
+            // same placed as generated. Per position, never cached.
+            if (PlayerPlacements.Server?.IsPlayerPlaced(pos) == true) return false;
+
+            // An earth pit is dug for a shortfall and stops when it is met, rather than
+            // taking the whole pit because it was sited. Over by at most what is in the
+            // digger's hands when the last load tips the balance.
+            if (Plot.IsEarthPit && !EarthStillWanted()) return false;
+
             // **Whole block codes, with the hyphen, not bare prefixes.** The bare ones took
             // things people build: "clay" matched no natural block at all in 1.22.7 (the
             // ground is rawclay) and only matched claybricks, clay shingles, chimneys,
@@ -87,6 +96,22 @@ namespace FoundriesFrontiers
         }
 
         private readonly BlockIdCache spoilCodes = new BlockIdCache();
+
+        private double earthAskedAt = double.NegativeInfinity;
+        private bool earthWanted;
+
+        /// <summary>Whether a building still waits on earth, asked every few seconds rather than per block.</summary>
+        private bool EarthStillWanted()
+        {
+            if (Now - earthAskedAt >= 5)
+            {
+                earthAskedAt = Now;
+                Village home = Home;
+                earthWanted = home != null && Registry != null
+                           && Registry.ABuildingWaitsOn(home, EnumVillageResource.Earth);
+            }
+            return earthWanted;
+        }
 
         protected override bool Work(BlockPos pos)
         {

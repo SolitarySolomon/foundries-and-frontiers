@@ -86,6 +86,14 @@ namespace FoundriesFrontiers
         [JsonProperty] public int Y;
 
         /// <summary>
+        /// On a terrace dug as an earth pit: the ground level it was cut from, one above
+        /// <see cref="Y"/>. Zero for an ordinary terrace. See VillageRegistry.EarthPits.
+        /// </summary>
+        [JsonProperty] public int EarthPitGroundY;
+
+        [JsonIgnore] public bool IsEarthPit => EarthPitGroundY != 0;
+
+        /// <summary>
         /// For a field, which grade of soil is laid down: the tier of the earth form the
         /// village used. For everything else, how far the plot has been developed.
         /// Either way it is what makes a plot get better rather than just get used.

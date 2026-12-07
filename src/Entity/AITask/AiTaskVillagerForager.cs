@@ -241,17 +241,25 @@ namespace FoundriesFrontiers
         private bool IsCuttableGrass(Block block)
         {
             if (grassTypes.TryGet(block, out bool known)) return known;
-            string height = block.Variant?["tallgrass"];
-            bool cuttable = block.GetBehavior<BlockBehaviorCuttableTallGrass>() != null
-                         && height != null && height != "eaten"
-                         && block.Variant?["cover"] == "free"
-                         && CutStateOf(block) != null;
-            return grassTypes.Remember(block, cuttable);
+            return grassTypes.Remember(block, IsCuttableGrassType(entity.World, block));
         }
 
-        private Block CutStateOf(Block grass)
+        /// <summary>The same test uncached, for the earth pit's look round the claim.</summary>
+        public static bool IsCuttableGrassType(IWorldAccessor world, Block block)
         {
-            Block cut = entity.World.GetBlock(grass.CodeWithVariant("tallgrass", "eaten"));
+            if (block == null || block.Id == 0) return false;
+            string height = block.Variant?["tallgrass"];
+            return block.GetBehavior<BlockBehaviorCuttableTallGrass>() != null
+                && height != null && height != "eaten"
+                && block.Variant?["cover"] == "free"
+                && CutStateOf(world, block) != null;
+        }
+
+        private Block CutStateOf(Block grass) => CutStateOf(entity.World, grass);
+
+        private static Block CutStateOf(IWorldAccessor world, Block grass)
+        {
+            Block cut = world.GetBlock(grass.CodeWithVariant("tallgrass", "eaten"));
             return cut != null && cut.Id != 0 ? cut : null;
         }
 

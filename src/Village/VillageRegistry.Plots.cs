@@ -80,7 +80,9 @@ namespace FoundriesFrontiers
                 return null;
             }
 
-            return PlacePlot(village, kind, site, half);
+            VillagePlot placed = PlacePlot(village, kind, site, half);
+            if (placed != null && kind == EnumPlotKind.Terrace) MaybeMakeEarthPit(village, placed);
+            return placed;
         }
 
         /// <summary>

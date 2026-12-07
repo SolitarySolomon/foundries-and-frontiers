@@ -487,18 +487,26 @@ namespace FoundriesFrontiers
         /// on earth, so the grass, which is everywhere, does not crowd out the stone and
         /// wood the same villager is the only source of.
         /// </summary>
-        public bool ABuildingWaitsOn(Village village, EnumVillageResource pool)
+        public bool ABuildingWaitsOn(Village village, EnumVillageResource pool) => ShortOf(village, pool) > 0;
+
+        /// <summary>
+        /// How much more of this pool the hungriest sited, unpaid building needs than the
+        /// storehouse holds, or 0. The plan's own cost; fill under a floor is measured by the
+        /// builder when it arrives and is not known here.
+        /// </summary>
+        public float ShortOf(Village village, EnumVillageResource pool)
         {
-            if (village?.BuildSites == null || Buildings == null) return false;
+            if (village?.BuildSites == null || Buildings == null) return 0;
             float have = village.Ledger.Get(pool);
+            float worst = 0;
             foreach (VillageBuildSite s in village.BuildSites)
             {
                 if (s.State != EnumBuildState.Waiting || s.Paid) continue;
                 BuildingPlan plan = Buildings.Get(s.PlanCode);
                 if (plan == null) continue;
-                if (plan.LedgerCost[(int)pool] > have) return true;
+                worst = Math.Max(worst, plan.LedgerCost[(int)pool] - have);
             }
-            return false;
+            return worst;
         }
 
         private static bool CanAffordAll(Village village, float[] cost)
