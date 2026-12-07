@@ -17,12 +17,24 @@ namespace FoundriesFrontiers
     /// a clay went in at 1 and a brick came out at 1.5, when the game wants four clay and
     /// a firing for one brick. This works the number out from the game instead.
     ///
-    /// **The cost of a thing** is the cheapest of the ways the game knows to make it:
-    /// a grid recipe, a clay forming recipe, a firing or smelt (with a pit kiln's fuel,
-    /// shared over the kiln's load, for anything fired in one), a quern grinding, or a
-    /// baking step. Each ingredient is priced at the cheaper of its own weight and its
-    /// own cost to make, so the answer is what it would take to get the inputs together
-    /// the cheapest way and turn them into one.
+    /// **A route** is one way the game knows to make a thing: a grid recipe, a clay
+    /// forming recipe, a firing or smelt (with a pit kiln's fuel, shared over the kiln's
+    /// load, for anything fired in one), a quern grinding, or a baking step. The cost of
+    /// a thing is its cheapest route.
+    ///
+    /// **Two ways to price the inputs**, because the two directions of the crate need
+    /// different guarantees:
+    /// <list type="bullet">
+    /// <item><b>Honest cost</b> (<see cref="CostToMake"/>). Each input is priced at the
+    /// higher of its weight and its own honest cost, all the way down. This is what it
+    /// takes to make the thing from raw goods, and a weight typed too low on some step
+    /// in the middle (flax twine at 0.5 when it is four fibres) cannot make the end
+    /// product look cheap. Withdrawals and building costs use this.</item>
+    /// <item><b>Least cost</b>. Each input at the lower of its weight and its own least
+    /// cost: the cheapest the thing could possibly be put together. Deposits are capped
+    /// at this, so taking the inputs out, crafting, and handing the result back can
+    /// never make value.</item>
+    /// </list>
     ///
     /// **Strict on purpose.** An ingredient nothing can price (mortar, a portion of
     /// water, flint powder) makes that route unpriceable rather than free, because a
@@ -31,8 +43,8 @@ namespace FoundriesFrontiers
     ///
     /// **Recycling routes do not count.** A planks block saws back into four planks,
     /// and the planks block is typed at 1 wood, so pricing a plank through it would say
-    /// a plank costs a quarter and undo the whole point. A route is skipped when one of
-    /// its inputs can only be priced by going back through the very thing being made.
+    /// a plank costs a quarter and undo the whole point. An input is left out of a route
+    /// when it can only be priced by going back through the very thing being made.
     ///
     /// **Server only**, and worked out on first use once the recipes exist. Everything
     /// is cached: a price is a fact about the content, not the world.
@@ -45,8 +57,9 @@ namespace FoundriesFrontiers
     /// CreateInitialWorkItem). What is left over when the piece is finished is lost. So
     /// a piece of V voxels takes max(1, ceil((V - 64) / 25)) clay.</item>
     /// <item>Pit kiln: fires anything whose smelting type is Fire, up to the ground
-    /// storage's capacity (1, 2, 4, 12 or the stacking capacity, capped by MaxFireable),
-    /// and burns the stage materials named in the pitkiln block's attributes.</item>
+    /// storage's capacity (1, 2, 4, 12 or the stacking capacity, capped by MaxFireable;
+    /// BlockEntityGroundStorage.Capacity and OnTryCreateKiln), and burns the stage
+    /// materials named in the pitkiln block's attributes.</item>
     /// <item>A nugget's grid recipe is a template. ItemNugget.OnCreatedByCrafting sets
     /// the real count from the ore's metalUnits, one nugget per five units.</item>
     /// </list>
@@ -63,6 +76,9 @@ namespace FoundriesFrontiers
 
         /// <summary>The 8 by 8 base layer a forming starts with (CreateInitialWorkItem).</summary>
         private const int ClayFormFreeVoxels = 64;
+
+        /// <summary>How an input is priced inside a route. See the class summary.</summary>
+        private enum Pricing { Least = 0, Honest = 1 }
 
         /// <summary>A way to turn one thing into another that is not a crafting grid.</summary>
         private sealed class Transform
@@ -81,9 +97,12 @@ namespace FoundriesFrontiers
         private Dictionary<CollectibleObject, List<ClayFormingRecipe>> clayByOutput;
         private Dictionary<CollectibleObject, List<Transform>> transformsByOutput;
 
-        /// <summary>Settled answers. Null is an answer: nothing can price it.</summary>
-        private readonly Dictionary<CollectibleObject, float?> madeCost =
-            new Dictionary<CollectibleObject, float?>(ReferenceEqualityComparer.Instance);
+        /// <summary>Settled answers per pricing. Null is an answer: nothing can price it.</summary>
+        private readonly Dictionary<CollectibleObject, float?>[] madeCost =
+        {
+            new Dictionary<CollectibleObject, float?>(ReferenceEqualityComparer.Instance),
+            new Dictionary<CollectibleObject, float?>(ReferenceEqualityComparer.Instance),
+        };
 
         /// <summary>What is being priced right now, so a loop in the recipes ends.</summary>
         private readonly HashSet<CollectibleObject> making =
@@ -98,51 +117,45 @@ namespace FoundriesFrontiers
         // --- the questions callers ask ------------------------------------------------
 
         /// <summary>
-        /// What one of these costs to make, the cheapest way the game knows, in pool value.
-        /// Null when the game has no route that can be priced, which is most raw goods.
+        /// What it honestly takes to make one of these from raw goods, in pool value, by
+        /// the cheapest route the game knows. Null when no route can be priced, which is
+        /// most raw goods.
         /// </summary>
-        public float? RecipeCost(CollectibleObject obj)
-        {
-            if (obj?.Code == null || !EnsureRecipeIndex()) return null;
-            if (madeCost.TryGetValue(obj, out float? known)) return known;
+        public float? CostToMake(CollectibleObject obj) => Settled(obj, Pricing.Honest);
 
-            float? cost = CostToMake(obj, 0, NewSet());
-
-            // Settled at the top whatever the recursion leaned on, because nothing above
-            // it was in progress. Deeper answers that leaned on an ancestor are not kept.
-            madeCost[obj] = cost;
-            return cost;
-        }
+        /// <summary>The least one of these could be put together for. See the class summary.</summary>
+        private float? LeastCostToMake(CollectibleObject obj) => Settled(obj, Pricing.Least);
 
         /// <summary>
-        /// What one item costs to take out of a village: its weight, or what the game says
-        /// it costs to make, whichever is more. Never less than the inputs, so the crate
-        /// cannot do a free crafting step, and never less than the weight, so a recipe
-        /// read wrongly cannot make a thing cheaper than the table says it is.
+        /// What one item costs to take out of a village: the higher of its weight and its
+        /// honest cost to make. Never less than the inputs, so the crate cannot do a free
+        /// crafting step, and never less than the weight, so a recipe read wrongly cannot
+        /// make a thing cheaper than the table says it is.
         /// </summary>
         public float WithdrawPrice(ItemStack stack, EnumVillageResource pool)
         {
             float w = UnitValue(stack, pool);
-            float? made = RecipeCost(stack?.Collectible);
+            float? made = CostToMake(stack?.Collectible);
             return made is float m && m > w ? m : w;
         }
 
         /// <summary>
-        /// What one item is worth when it is handed in: its weight, or what the game says
-        /// it costs to make, whichever is less. Never more than its inputs, so taking the
-        /// inputs out, crafting, and handing the result back cannot make value.
+        /// What one item is worth when it is handed in: the lower of its weight and the
+        /// least it could be made for. Never more than its inputs, so taking the inputs
+        /// out, crafting, and handing the result back cannot make value.
         /// </summary>
         public float DepositPrice(ItemStack stack, EnumVillageResource pool)
         {
             float w = UnitValue(stack, pool);
-            float? made = RecipeCost(stack?.Collectible);
+            float? made = LeastCostToMake(stack?.Collectible);
             return made is float m && m < w ? m : w;
         }
 
         /// <summary>
-        /// The cheapest concrete thing that satisfies this ingredient, and what it is worth.
-        /// For the block pricer, which prices one recipe level itself and needs wildcards
-        /// and tags resolved to something real rather than skipped as free.
+        /// The cheapest real thing that satisfies this ingredient, priced at the higher of
+        /// its weight and its honest cost to make. For the block pricer, which reads one
+        /// recipe level itself and needs wildcards and tags resolved to something real
+        /// rather than skipped as free.
         /// </summary>
         public bool CheapestMatch(CraftingRecipeIngredient ing, out CollectibleObject best, out float value)
         {
@@ -153,7 +166,7 @@ namespace FoundriesFrontiers
             float? bestValue = null;
             foreach (CollectibleObject c in Candidates(ing))
             {
-                float? v = CheapestToHave(c);
+                float? v = Max(WeightOf(c), CostToMake(c));
                 if (v is float f && (bestValue == null || f < bestValue))
                 {
                     bestValue = f;
@@ -165,20 +178,25 @@ namespace FoundriesFrontiers
             return true;
         }
 
-        /// <summary>The cheaper of a thing's weight and its cost to make, or null if neither exists.</summary>
-        public float? CheapestToHave(CollectibleObject obj)
-        {
-            if (obj?.Code == null) return null;
-            float? w = WeightOf(obj);
-            float? r = RecipeCost(obj);
-            return Min(w, r);
-        }
-
         /// <summary>The grid recipes that make exactly this thing.</summary>
         public IReadOnlyList<GridRecipe> GridRecipesMaking(CollectibleObject obj)
         {
             if (obj == null || !EnsureRecipeIndex()) return Array.Empty<GridRecipe>();
             return gridByOutput.TryGetValue(obj, out List<GridRecipe> list) ? list : Array.Empty<GridRecipe>();
+        }
+
+        private float? Settled(CollectibleObject obj, Pricing mode)
+        {
+            if (obj?.Code == null || !EnsureRecipeIndex()) return null;
+            Dictionary<CollectibleObject, float?> memo = madeCost[(int)mode];
+            if (memo.TryGetValue(obj, out float? known)) return known;
+
+            float? cost = Make(obj, mode, 0, NewSet());
+
+            // Settled at the top whatever the recursion leaned on, because nothing above
+            // it was in progress. Deeper answers that leaned on an ancestor are not kept.
+            memo[obj] = cost;
+            return cost;
         }
 
         // --- the recursion ------------------------------------------------------------
@@ -188,9 +206,10 @@ namespace FoundriesFrontiers
         /// in progress further up that this answer depended on through a loop or the depth
         /// limit; an answer that leaned on nothing is a fact and is kept.
         /// </summary>
-        private float? CostToMake(CollectibleObject obj, int depth, HashSet<CollectibleObject> leaned)
+        private float? Make(CollectibleObject obj, Pricing mode, int depth, HashSet<CollectibleObject> leaned)
         {
-            if (madeCost.TryGetValue(obj, out float? known)) return known;
+            Dictionary<CollectibleObject, float?> memo = madeCost[(int)mode];
+            if (memo.TryGetValue(obj, out float? known)) return known;
 
             if (depth > RecipeDepthLimit || making.Contains(obj))
             {
@@ -204,8 +223,6 @@ namespace FoundriesFrontiers
 
             void Consider(float? cost, HashSet<CollectibleObject> routeLeaned)
             {
-                // Made out of itself: a recycling route, not a way to make one.
-                if (routeLeaned.Contains(obj)) return;
                 mine.UnionWith(routeLeaned);
                 if (cost is float c && c >= 0 && float.IsFinite(c) && (best == null || c < best)) best = c;
             }
@@ -217,7 +234,7 @@ namespace FoundriesFrontiers
                     foreach (GridRecipe recipe in grids)
                     {
                         HashSet<CollectibleObject> l = NewSet();
-                        Consider(GridCost(recipe, obj, depth, l), l);
+                        Consider(GridCost(recipe, obj, mode, depth, l), l);
                     }
                 }
 
@@ -226,7 +243,7 @@ namespace FoundriesFrontiers
                     foreach (ClayFormingRecipe recipe in clays)
                     {
                         HashSet<CollectibleObject> l = NewSet();
-                        Consider(ClayCost(recipe, obj, depth, l), l);
+                        Consider(ClayCost(recipe, obj, mode, depth, l), l);
                     }
                 }
 
@@ -235,7 +252,7 @@ namespace FoundriesFrontiers
                     foreach (Transform t in transforms)
                     {
                         HashSet<CollectibleObject> l = NewSet();
-                        Consider(TransformCost(t, obj, depth, l), l);
+                        Consider(TransformCost(t, obj, mode, depth, l), l);
                     }
                 }
             }
@@ -246,36 +263,37 @@ namespace FoundriesFrontiers
 
             mine.Remove(obj);
             leaned.UnionWith(mine);
-            if (mine.Count == 0) madeCost[obj] = best;
+            if (mine.Count == 0) memo[obj] = best;
             return best;
         }
 
         /// <summary>
-        /// One candidate input, priced at the cheaper of its weight and its cost to make.
-        /// Null, and nothing added to <paramref name="leaned"/>, when pricing it went back
-        /// through <paramref name="forWhat"/>: that input is only reachable by recycling.
+        /// One candidate input, priced by <paramref name="mode"/> from its weight and its
+        /// own cost to make. Null, and nothing added to <paramref name="leaned"/>, when
+        /// pricing it went back through <paramref name="forWhat"/>: that input is only
+        /// reachable by recycling the thing being made.
         /// </summary>
-        private float? Have(CollectibleObject c, CollectibleObject forWhat, int depth, HashSet<CollectibleObject> leaned)
+        private float? Have(CollectibleObject c, CollectibleObject forWhat, Pricing mode, int depth, HashSet<CollectibleObject> leaned)
         {
-            if (c == null) return null;
-            if (ReferenceEquals(c, forWhat)) return null;
+            if (c?.Code == null || ReferenceEquals(c, forWhat)) return null;
 
             HashSet<CollectibleObject> l = NewSet();
-            float? r = CostToMake(c, depth + 1, l);
+            float? r = Make(c, mode, depth + 1, l);
             if (l.Contains(forWhat)) return null;
 
             leaned.UnionWith(l);
-            return Min(WeightOf(c), r);
+            float? w = WeightOf(c);
+            return mode == Pricing.Honest ? Max(w, r) : Min(w, r);
         }
 
         /// <summary>The cheapest candidate for one ingredient, each divided by what it yields.</summary>
-        private float? IngredientCost(CraftingRecipeIngredient ing, CollectibleObject forWhat, int depth,
+        private float? IngredientCost(CraftingRecipeIngredient ing, CollectibleObject forWhat, Pricing mode, int depth,
                                       HashSet<CollectibleObject> leaned, System.Func<CollectibleObject, float> yieldOf = null)
         {
             float? best = null;
             foreach (CollectibleObject c in Candidates(ing))
             {
-                float? v = Have(c, forWhat, depth, leaned);
+                float? v = Have(c, forWhat, mode, depth, leaned);
                 if (v is not float f) continue;
                 float per = yieldOf == null ? f : f / Math.Max(1f, yieldOf(c));
                 if (best == null || per < best) best = per;
@@ -283,7 +301,7 @@ namespace FoundriesFrontiers
             return best;
         }
 
-        private float? GridCost(GridRecipe recipe, CollectibleObject forWhat, int depth, HashSet<CollectibleObject> leaned)
+        private float? GridCost(GridRecipe recipe, CollectibleObject forWhat, Pricing mode, int depth, HashSet<CollectibleObject> leaned)
         {
             if (recipe?.ResolvedIngredients == null || !recipe.Enabled) return null;
             ItemStack made = recipe.Output?.ResolvedItemStack;
@@ -306,8 +324,8 @@ namespace FoundriesFrontiers
                 if (ing.RecipeAttributes?["requiresContent"]?.Exists == true) return null;
 
                 float? each = nugget
-                    ? IngredientCost(ing, forWhat, depth, leaned, NuggetsFrom)
-                    : IngredientCost(ing, forWhat, depth, leaned);
+                    ? IngredientCost(ing, forWhat, mode, depth, leaned, NuggetsFrom)
+                    : IngredientCost(ing, forWhat, mode, depth, leaned);
                 if (each is not float e) return null;
 
                 total += e * Math.Max(1, ing.Quantity);
@@ -325,7 +343,7 @@ namespace FoundriesFrontiers
             return Math.Max(1, units / 5);
         }
 
-        private float? ClayCost(ClayFormingRecipe recipe, CollectibleObject forWhat, int depth, HashSet<CollectibleObject> leaned)
+        private float? ClayCost(ClayFormingRecipe recipe, CollectibleObject forWhat, Pricing mode, int depth, HashSet<CollectibleObject> leaned)
         {
             ItemStack made = recipe?.Output?.ResolvedItemstack;
             CraftingRecipeIngredient ing = recipe?.Ingredient;
@@ -338,20 +356,20 @@ namespace FoundriesFrontiers
 
             int clay = Math.Max(1, (int)Math.Ceiling((filled - ClayFormFreeVoxels) / (double)ClayVoxelsPerItem));
 
-            float? each = IngredientCost(ing, forWhat, depth, leaned);
+            float? each = IngredientCost(ing, forWhat, mode, depth, leaned);
             if (each is not float e) return null;
             return e * clay / Math.Max(1, made.StackSize);
         }
 
-        private float? TransformCost(Transform t, CollectibleObject forWhat, int depth, HashSet<CollectibleObject> leaned)
+        private float? TransformCost(Transform t, CollectibleObject forWhat, Pricing mode, int depth, HashSet<CollectibleObject> leaned)
         {
-            float? input = Have(t.Input, forWhat, depth, leaned);
+            float? input = Have(t.Input, forWhat, mode, depth, leaned);
             if (input is not float i) return null;
 
             float perInput = i;
             if (t.KilnFired)
             {
-                float? fuel = KilnFuelPerItem(t.Input, forWhat, depth, leaned);
+                float? fuel = KilnFuelPerItem(t.Input, forWhat, mode, depth, leaned);
                 if (fuel is not float f) return null;
                 perInput += f;
             }
@@ -367,7 +385,8 @@ namespace FoundriesFrontiers
         /// The pit kiln's fuel for one load of this item, shared over as many as one load
         /// holds. Null when it cannot go in a pit kiln or its fuel cannot be priced.
         /// </summary>
-        private float? KilnFuelPerItem(CollectibleObject input, CollectibleObject forWhat, int depth, HashSet<CollectibleObject> leaned)
+        private float? KilnFuelPerItem(CollectibleObject input, CollectibleObject forWhat, Pricing mode, int depth,
+                                       HashSet<CollectibleObject> leaned)
         {
             int load = KilnLoad(input);
             if (load <= 0) return null;
@@ -401,7 +420,7 @@ namespace FoundriesFrontiers
                 foreach (JToken opt in options)
                 {
                     CollectibleObject fuel = Resolve(opt?["type"]?.ToString(), opt?["code"]?.ToString());
-                    float? v = Have(fuel, forWhat, depth, leaned);
+                    float? v = Have(fuel, forWhat, mode, depth, leaned);
                     if (v is not float f) continue;
                     int qty = opt?["quantity"]?.Type == JTokenType.Integer ? (int)opt["quantity"] : 1;
                     float cost = f * Math.Max(1, qty);
@@ -476,7 +495,7 @@ namespace FoundriesFrontiers
                 // Firing, smelting and baking in a firepit.
                 CombustibleProperties cp = obj.CombustibleProps;
                 ItemStack smelted = cp?.SmeltedStack?.ResolvedItemstack;
-                if (smelted?.Collectible != null && cp.SmeltedRatio > 0)
+                if (smelted?.Collectible != null && cp.SmeltedRatio > 0 && !ReferenceEquals(smelted.Collectible, obj))
                 {
                     Add(transformsByOutput, smelted.Collectible, new Transform
                     {
@@ -488,7 +507,7 @@ namespace FoundriesFrontiers
 
                 // A quern.
                 ItemStack ground = obj.GrindingProps?.GroundStack?.ResolvedItemstack;
-                if (ground?.Collectible != null)
+                if (ground?.Collectible != null && !ReferenceEquals(ground.Collectible, obj))
                 {
                     Add(transformsByOutput, ground.Collectible, new Transform
                     {
@@ -601,6 +620,69 @@ namespace FoundriesFrontiers
             if (a == null) return b;
             if (b == null) return a;
             return Math.Min(a.Value, b.Value);
+        }
+
+        private static float? Max(float? a, float? b)
+        {
+            if (a == null) return b;
+            if (b == null) return a;
+            return Math.Max(a.Value, b.Value);
+        }
+
+        // --- telling the log --------------------------------------------------------------
+
+        /// <summary>
+        /// Writes what every storehouse form costs to take out and is worth handed in,
+        /// and the weights that disagree most with the game's recipes, so the numbers can
+        /// be checked in a log rather than taken on trust. Server, once, after the
+        /// recipes are loaded.
+        /// </summary>
+        public void ReportRecipePrices()
+        {
+            if (!EnsureRecipeIndex()) return;
+
+            foreach (var kv in rules)
+            {
+                foreach (ResourceForm form in kv.Value.Forms)
+                {
+                    var loc = new AssetLocation(form.Code);
+                    CollectibleObject obj = (CollectibleObject)api.World.GetItem(loc) ?? api.World.GetBlock(loc);
+                    if (obj == null || obj is Block b && b.BlockId == 0) continue;
+                    var stack = new ItemStack(obj);
+                    float? made = CostToMake(obj);
+                    api.Logger.Notification(
+                        "[F&F] Storehouse {0} t{1}: takes {2:0.###} {3} to draw out, {4:0.###} handed in (weight {5:0.###}, cost to make {6}).",
+                        form.Code, form.Tier, WithdrawPrice(stack, kv.Key), kv.Key.ToString().ToLowerInvariant(),
+                        DepositPrice(stack, kv.Key), UnitValue(stack, kv.Key),
+                        made is float m ? m.ToString("0.###") : "none");
+                }
+            }
+
+            // The weights the game disagrees with by more than a fifth. Each one is a
+            // number somebody typed that the recipes say is wrong; worth a look, not an
+            // automatic fix, since some (a rock block at 1) are decisions.
+            const int Shown = 30;
+            var off = new List<(string code, float w, float made)>();
+            foreach (CollectibleObject obj in api.World.Collectibles)
+            {
+                if (obj?.Code == null || obj.IsMissing || obj is Block bl && bl.BlockId == 0) continue;
+                var stack = new ItemStack(obj);
+                EnumVillageResource? pool = Classify(stack);
+                if (pool == null) continue;
+                float? made = CostToMake(obj);
+                if (made is not float m || m <= 0) continue;
+                float w = UnitValue(stack, pool.Value);
+                if (Math.Abs(m - w) > 0.2f * Math.Max(m, w)) off.Add((obj.Code.ToShortString(), w, m));
+            }
+
+            off.Sort((a, b) => Math.Abs(b.made - b.w).CompareTo(Math.Abs(a.made - a.w)));
+            for (int i = 0; i < off.Count && i < Shown; i++)
+            {
+                api.Logger.Notification("[F&F] Weight disagrees with recipe: {0} weighs {1:0.###}, costs {2:0.###} to make.",
+                    off[i].code, off[i].w, off[i].made);
+            }
+            if (off.Count > Shown) api.Logger.Notification("[F&F] ...and {0} more weights disagree with their recipes.", off.Count - Shown);
+            if (off.Count == 0) api.Logger.Notification("[F&F] Every weighted item that has a recipe agrees with it.");
         }
     }
 }

@@ -312,6 +312,14 @@
       "orehandbook",
       "crystalizedore"
     ],
+    "valueAsSmelted": [
+      "metalbit",
+      "metalplate",
+      "metalchain",
+      "metallamellae",
+      "metalscale",
+      "metalnailsandstrips"
+    ],
     "excludeExact": [
       "ore-alum",
       "ore-lapislazuli",

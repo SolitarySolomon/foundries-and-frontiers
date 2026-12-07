@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using Vintagestory.API.Client;
 using Vintagestory.API.Common;
 using Vintagestory.API.Config;
@@ -54,6 +55,39 @@ namespace FoundriesFrontiers
         /// in what it was showing.
         /// </summary>
         private readonly float[] shownValue = new float[VillageResources.Count];
+
+        /// <summary>
+        /// How many of each shape the last rebuild put on each row, by item code.
+        ///
+        /// A withdrawal is counted in items, not read back as a change in the row's value,
+        /// because a shelf item is priced at what it costs to make and a handed-in one at
+        /// the least it is worth, and the two differ. Counting tells them apart.
+        /// </summary>
+        private readonly Dictionary<string, int>[] shelved = NewShelves();
+
+        /// <summary>What one of each shelved shape costs to draw out, from the last rebuild.</summary>
+        private readonly Dictionary<string, float> shelfPrice = new Dictionary<string, float>();
+
+        /// <summary>
+        /// Shelf goods taken out and paid for at the shelf price, by code, that may come
+        /// back at that price.
+        ///
+        /// Without it, picking up a stack of cobblestone by mistake and putting it back
+        /// would cost a village-full of stone: drawn at 4.5 apiece, which is what eight
+        /// stones and a clay make, handed back at the 1 a cobblestone is weighted. Bounded
+        /// by what was actually paid, so it can never credit more than it debited, and in
+        /// memory only: a reload forgets it, which errs towards the village.
+        /// </summary>
+        private readonly Dictionary<string, int> returnable = new Dictionary<string, int>();
+
+        private static Dictionary<string, int>[] NewShelves()
+        {
+            var rows = new Dictionary<string, int>[VillageResources.Count];
+            for (int i = 0; i < rows.Length; i++) rows[i] = new Dictionary<string, int>();
+            return rows;
+        }
+
+        private static string CodeOf(ItemStack stack) => stack?.Collectible?.Code?.ToShortString();
 
         /// <summary>Totals for the dialog, sent to the client with the block entity.</summary>
         private string[] displayTotals = new string[VillageResources.Count];
@@ -139,6 +173,7 @@ namespace FoundriesFrontiers
                 {
                     int first = StorehouseInventory.FirstSlotOf(pool);
                     for (int c = 0; c < StorehouseInventory.Columns; c++) inventory[first + c].Itemstack = null;
+                    shelved[(int)pool].Clear();
 
                     float held = v.Ledger.Get(pool);
                     shownValue[(int)pool] = 0;
@@ -167,7 +202,10 @@ namespace FoundriesFrontiers
                         ItemStack sample = StackFromCode(form.Code);
                         if (sample == null) continue;
 
-                        float perItem = Math.Max(0.01f, table.UnitValue(sample, pool));
+                        // What it costs to make, not what it weighs. A plank is a twelfth
+                        // of a log because that is what the saw makes, and a brick is four
+                        // clay and its share of a pit kiln's fuel.
+                        float perItem = Math.Max(0.01f, table.WithdrawPrice(sample, pool));
                         int count = (int)Math.Floor(budget / perItem);
                         count = Math.Min(count, sample.Collectible.MaxStackSize);
                         if (count <= 0) continue;
@@ -176,6 +214,11 @@ namespace FoundriesFrontiers
                         stack.StackSize = count;
                         inventory[slot].Itemstack = stack;
                         slot++;
+
+                        string code = CodeOf(stack);
+                        shelved[(int)pool].TryGetValue(code, out int already);
+                        shelved[(int)pool][code] = already + count;
+                        shelfPrice[code] = perItem;
 
                         placedTotal += count * perItem;
                     }
@@ -206,7 +249,10 @@ namespace FoundriesFrontiers
         /// back the best shape it can put that value into, which for wood is firewood in
         /// a hamlet and planks once it can saw. What it cannot do is hand you something
         /// its tier has not unlocked, so a founding settlement has no planks to give you
-        /// however many logs you push across the counter.
+        /// however many logs you push across the counter. Nor does it convert for free:
+        /// every shape costs what the game says it takes to make (see
+        /// ResourceTable.WithdrawPrice), so a log buys the twelve planks a saw makes from
+        /// it, not sixteen.
         /// </summary>
         /// <remarks>
         /// The tier is passed in rather than read off the village, because the one caller
@@ -248,34 +294,99 @@ namespace FoundriesFrontiers
 
             EnumVillageResource pool = StorehouseInventory.PoolForSlot(slotId);
             var table = Api.ModLoader.GetModSystem<ResourceTable>();
+            if (table == null) return;
 
-            float shown = 0;
+            // What is on the row now: shelf shapes counted by code, anything else valued
+            // as a fresh deposit. Every slot holds only shelf goods straight after a
+            // rebuild, so anything that is not one arrived since.
+            Dictionary<string, int> had = shelved[(int)pool];
+            var now = new Dictionary<string, int>();
+            var sampleOf = new Dictionary<string, ItemStack>();
+            float credit = 0;
             string newestCode = null;
+            bool newArrivals = false;
+
             int first = StorehouseInventory.FirstSlotOf(pool);
             for (int c = 0; c < StorehouseInventory.Columns; c++)
             {
                 ItemStack stack = inventory[first + c].Itemstack;
                 if (stack == null) continue;
-                shown += table?.ValueOf(stack) ?? stack.StackSize;
-                newestCode ??= stack.Collectible?.Code?.ToShortString();
+                string code = CodeOf(stack);
+
+                if (code != null && had.ContainsKey(code))
+                {
+                    now.TryGetValue(code, out int n);
+                    now[code] = n + stack.StackSize;
+                    sampleOf.TryAdd(code, stack);
+                    continue;
+                }
+
+                credit += table.ValueOf(stack);
+                newestCode ??= code;
+                newArrivals = true;
             }
 
-            float delta = shown - shownValue[(int)pool];
+            // Shelf shapes that moved. Taken ones are paid for at the shelf price. Ones
+            // put back come back at that price, up to what was paid for; any more than
+            // that are a deposit like any other and are worth what a deposit is worth.
+            float debit = 0;
+            bool moved = false;
+            var drawn = new Dictionary<string, int>();
+            var returned = new Dictionary<string, int>();
+            foreach (var kv in had)
+            {
+                now.TryGetValue(kv.Key, out int count);
+                int change = count - kv.Value;
+                if (change == 0) continue;
+                moved = true;
 
-            // Too small to be anything but rounding between how a rebuild and this sum the
-            // same stacks. Left out of shownValue rather than written into it, so a real
-            // but tiny change, a meal with a fraction of a serving say, adds up with the
-            // next one instead of being marked as seen, never credited, and then deleted
-            // by the next rebuild.
-            if (Math.Abs(delta) < 0.001f) return;
+                float price = shelfPrice.TryGetValue(kv.Key, out float p) ? p : 0;
+                if (change < 0)
+                {
+                    debit += -change * price;
+                    drawn[kv.Key] = -change;
+                    continue;
+                }
 
-            shownValue[(int)pool] = shown;
+                returnable.TryGetValue(kv.Key, out int owed);
+                int back = Math.Min(change, owed);
+                if (back > 0)
+                {
+                    credit += back * price;
+                    returned[kv.Key] = back;
+                }
+
+                int extra = change - back;
+                if (extra > 0 && sampleOf.TryGetValue(kv.Key, out ItemStack sample))
+                {
+                    ItemStack one = sample.Clone();
+                    one.StackSize = extra;
+                    credit += table.ValueOf(one);
+                }
+                newestCode ??= kv.Key;
+            }
+
+            // Nothing that matters changed: a slot was touched without anything moving,
+            // which a container does when it refreshes its contents. Rebuilding here
+            // would churn the shelves for nothing.
+            if (!moved && !newArrivals) return;
+
+            foreach (var kv in returned) returnable[kv.Key] -= kv.Value;
+
+            float delta = credit - debit;
+
+            // The pot a meal came in is paid for whatever else moved in the same click.
+            if (newArrivals) CreditContainers(v, pool, first, table);
 
             if (delta > 0)
             {
                 v.Ledger.Deposit(pool, delta, newestCode);
-                CreditContainers(v, pool, first, table);
-                Api.Logger.Notification("[F&F] {0} was given {1:0.#} {2}.", v.Name, delta, pool);
+                Api.Logger.Notification("[F&F] {0} was given {1:0.##} {2}.", v.Name, delta, pool);
+                OweReturns(drawn);
+            }
+            else if (delta == 0)
+            {
+                OweReturns(drawn);
             }
             else
             {
@@ -301,10 +412,15 @@ namespace FoundriesFrontiers
                 }
                 else
                 {
+                    // Paid for in full, so these may come back at what they cost. A short
+                    // withdrawal is not: the goods left for less than their price, and
+                    // crediting them back at full price would pay out the difference.
+                    OweReturns(drawn);
+
                     // No reputation system yet, so this is only recorded. G4 turns it into
                     // a standing hit, and the ledger already knows the stock went down
                     // without anybody depositing it, which is the signal it will read.
-                    Api.Logger.Notification("[F&F] {0} lost {1:0.#} {2} from its storehouse.", v.Name, -delta, pool);
+                    Api.Logger.Notification("[F&F] {0} lost {1:0.##} {2} from its storehouse.", v.Name, -delta, pool);
                 }
             }
 
@@ -312,6 +428,16 @@ namespace FoundriesFrontiers
             // keep taking stack after stack until the pool is actually empty, and it is
             // what absorbs a deposit larger than a slot could ever show.
             RebuildFromLedger();
+        }
+
+        /// <summary>Records shelf goods paid for at the shelf price, so they may come back at it.</summary>
+        private void OweReturns(Dictionary<string, int> drawn)
+        {
+            foreach (var kv in drawn)
+            {
+                returnable.TryGetValue(kv.Key, out int owed);
+                returnable[kv.Key] = owed + kv.Value;
+            }
         }
 
         /// <summary>
@@ -442,7 +568,7 @@ namespace FoundriesFrontiers
                     ItemStack sample = SampleStack(pool, tier);
                     if (sample == null) continue;
 
-                    float perItem = Math.Max(0.01f, table?.UnitValue(sample, pool) ?? 1f);
+                    float perItem = Math.Max(0.01f, table?.WithdrawPrice(sample, pool) ?? 1f);
                     int count = (int)Math.Floor(left / perItem);
                     int maxStack = Math.Max(1, sample.Collectible.MaxStackSize);
 

@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using Newtonsoft.Json;
 using Vintagestory.API.Common;
+using Vintagestory.API.Server;
 using Vintagestory.GameContent;
 
 namespace FoundriesFrontiers
@@ -60,6 +61,19 @@ namespace FoundriesFrontiers
 
         /// <summary>Worth per item when nothing in Weights matches.</summary>
         [JsonProperty] public float DefaultWeight = 1f;
+
+        /// <summary>
+        /// Codes containing any of these are worth what they melt back down into, read
+        /// from the game's own smelting properties rather than typed.
+        ///
+        /// For things that are made by smithing, which the recipe pricing cannot read, but
+        /// that the game melts back into something with a weight: a copper plate melts into
+        /// two copper ingots, twenty bits into one. One typed figure for every metal ("a
+        /// plate is 4") was wrong for every metal but one, and a plate priced under two
+        /// ingots dragged the ingot's own price down through the bits it chisels into.
+        /// Only one step: what it melts into must have an ordinary weight in the same pool.
+        /// </summary>
+        [JsonProperty] public string[] ValueAsSmelted = Array.Empty<string>();
 
         /// <summary>Every shape this pool's value can take, and the tier that unlocks it.</summary>
         [JsonProperty] public ResourceForm[] Forms = Array.Empty<ResourceForm>();
@@ -135,6 +149,17 @@ namespace FoundriesFrontiers
                     // not be reported as having failed to parse.
                     try { ReportOverlaps(api); }
                     catch (Exception e) { api.Logger.Warning("[F&F] Pool overlap check failed: {0}", e.Message); }
+
+                    // Recipes are not loaded yet at this point, so the price report waits
+                    // until the world is running.
+                    if (api is ICoreServerAPI sapi)
+                    {
+                        sapi.Event.ServerRunPhase(EnumServerRunPhase.RunGame, () =>
+                        {
+                            try { ReportRecipePrices(); }
+                            catch (Exception e) { sapi.Logger.Warning("[F&F] Storehouse price report failed: {0}", e.Message); }
+                        });
+                    }
                 }
             }
             catch (Exception e)
@@ -162,6 +187,7 @@ namespace FoundriesFrontiers
             rule.Match = Clean(rule.Match);
             rule.Exclude = Clean(rule.Exclude);
             rule.ExcludeExact = Clean(rule.ExcludeExact);
+            rule.ValueAsSmelted = Clean(rule.ValueAsSmelted);
 
             var weights = new Dictionary<string, float>();
             if (rule.Weights != null)
@@ -446,7 +472,10 @@ namespace FoundriesFrontiers
             float servings = ServingsIn(stack);
             if (servings > 0) return MealServingValue * servings * stack.StackSize;
 
-            return UnitValue(stack, r.Value) * stack.StackSize;
+            // Capped at the least the game says it could be made for, so a weight typed
+            // above its recipe cannot be farmed by crafting from goods drawn out of the
+            // crate and handing the result back.
+            return DepositPrice(stack, r.Value) * stack.StackSize;
         }
 
         /// <summary>
@@ -545,6 +574,12 @@ namespace FoundriesFrontiers
 
             string code = stack.Collectible.Code.ToShortString().ToLowerInvariant();
 
+            if (rule.ValueAsSmelted.Length > 0 && ContainsAny(code, rule.ValueAsSmelted)
+                && SmeltedValue(stack, r, out float smelted))
+            {
+                return smelted;
+            }
+
             // Longest fragment wins, so a specific rule beats a general one no matter
             // what order the config happens to list them in.
             float best = rule.DefaultWeight;
@@ -560,6 +595,37 @@ namespace FoundriesFrontiers
             return best;
         }
 
+        private static bool ContainsAny(string code, string[] fragments)
+        {
+            foreach (string f in fragments)
+            {
+                if (Subject(code, f).Contains(f)) return true;
+            }
+            return false;
+        }
+
+        /// <summary>
+        /// One of this stack's items, valued as what the game melts it into. False when it
+        /// does not melt into anything, or into something that is not an ordinary weighted
+        /// member of the same pool, in which case the typed weights decide.
+        /// </summary>
+        private bool SmeltedValue(ItemStack stack, EnumVillageResource r, out float value)
+        {
+            value = 0;
+            CombustibleProperties cp = stack.Collectible.CombustibleProps;
+            ItemStack into = cp?.SmeltedStack?.ResolvedItemstack;
+            if (into?.Collectible?.Code == null || cp.SmeltedRatio <= 0) return false;
+            if (ReferenceEquals(into.Collectible, stack.Collectible)) return false;
+
+            // One step only, so this can never chase its own tail.
+            string intoCode = into.Collectible.Code.ToShortString().ToLowerInvariant();
+            if (!rules.TryGetValue(r, out ResourceRule rule) || ContainsAny(intoCode, rule.ValueAsSmelted)) return false;
+            if (ClassifyByCode(into) != r) return false;
+
+            value = UnitValue(new ItemStack(into.Collectible), r) * Math.Max(1, into.StackSize) / cp.SmeltedRatio;
+            return IsWeight(value);
+        }
+
         /// <summary>
         /// What a village of this tier hands out of this pool.
         ///
@@ -567,7 +633,8 @@ namespace FoundriesFrontiers
         /// a hamlet and planks from a place with a sawmill. That is the whole point of
         /// the storehouse working as a converter: you bring a village raw material and
         /// take back whatever it has learned to make, and what it has learned is a
-        /// readable measure of how far it has come.
+        /// readable measure of how far it has come. It charges what the game says the
+        /// shape takes to make, through WithdrawPrice, so the conversion is never free.
         /// </summary>
         public string PrimaryFormFor(EnumVillageResource r, int tier)
         {
