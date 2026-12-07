@@ -100,9 +100,9 @@ namespace FoundriesFrontiers
             [JsonProperty] public bool GiveTradeToolsOnSpawn = true;
 
             /// <summary>
-            /// What the village spends replacing a worn out tool, by the tier of the tool
-            /// it is making. Index 0 is flint and stone, 1 and 2 copper and bronze, 3 and
-            /// up iron and steel.
+            /// What the village spends replacing a worn out tool, by what the tool is made
+            /// of (not its mining tier). Index 0 is flint and stone, 1 copper, 2 bronze,
+            /// gold and silver, 3 iron, 4 steel.
             ///
             /// Paired arrays rather than one number because a stone axe is knapped and an
             /// iron one is smelted, and the pools they come out of are the whole point.

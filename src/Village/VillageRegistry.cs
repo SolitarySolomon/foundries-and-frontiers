@@ -1350,6 +1350,45 @@ namespace FoundriesFrontiers
         /// that cannot pay leaves them bare handed, which is a real state with a real cost
         /// rather than a hidden one, and it says so in the log.
         /// </summary>
+        /// <summary>
+        /// Which row of the tool cost tables a tool is priced from: 0 for stone and
+        /// flint, 1 copper, 2 the bronzes, gold and silver, 3 iron, 4 steel.
+        ///
+        /// **By what it is made of, not by its mining tier.** ToolTier was used here, and
+        /// the game's tiers do not line up with the rows: a stone axe is tier 1 (so it
+        /// cost 6 metal and no stone), copper is 2, steel 5, and shears, knives, chisels,
+        /// hoes and shovels declare no tier at all, so copper shears cost 4 stone. A
+        /// founding village with no metal could never replace its axe.
+        /// </summary>
+        private static int CostRowFor(Item tool)
+        {
+            string material = tool.Variant?["material"] ?? tool.Variant?["metal"];
+            switch (material)
+            {
+                case "copper":
+                case "scrap":
+                    return 1;
+                case "tinbronze":
+                case "bismuthbronze":
+                case "blackbronze":
+                case "brass":
+                case "gold":
+                case "silver":
+                    return 2;
+                case "iron":
+                case "meteoriciron":
+                    return 3;
+                case "steel":
+                    return 4;
+                case null:
+                    // No material named: the old mapping, shifted so stone (tier 1) is row 0.
+                    return Math.Max(0, tool.ToolTier - 1);
+                default:
+                    // Every other material a tool comes in is a rock, flint or obsidian.
+                    return 0;
+            }
+        }
+
         public bool TryMakeTool(Village village, EnumTrade trade, out string outcome)
         {
             outcome = null;
@@ -1364,7 +1403,7 @@ namespace FoundriesFrontiers
             }
 
             var cfg = FFConfig.Current.Villager;
-            int tier = Math.Max(0, tool.ToolTier);
+            int tier = CostRowFor(tool);
 
             float metal = At(cfg.ToolMetalCostByTier, tier);
             float stone = At(cfg.ToolStoneCostByTier, tier);
