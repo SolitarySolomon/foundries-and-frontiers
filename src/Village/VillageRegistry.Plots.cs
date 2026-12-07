@@ -423,6 +423,33 @@ namespace FoundriesFrontiers
         }
 
         /// <summary>
+        /// Makes a villager's PlotId agree with the plot rosters, which are the record.
+        ///
+        /// Every path that takes a villager off a plot clears the id only on a villager
+        /// that is loaded at the time. One in an unloaded chunk when its plot was removed,
+        /// when the roster check let it go, or when its village was abandoned, came back
+        /// carrying the id of a plot that no longer existed or no longer listed it. Plot
+        /// ids restart at 1 in every village, so an orphan adopted by a second village
+        /// could even carry the id of one of that village's plots and look assigned to it.
+        /// Run whenever a villager loads or joins, and once a day over the loaded members.
+        /// </summary>
+        private void RevalidatePlot(FFVillager villager, Village village)
+        {
+            if (villager == null) return;
+
+            VillagePlot held = village != null && villager.VillageId == village.Id
+                ? PlotOf(village, villager.EntityId)
+                : null;
+            int want = held?.Id ?? 0;
+
+            // Written only when it differs: it is a watched attribute, and every write is
+            // a packet to every client near the villager.
+            if (villager.PlotId == want) return;
+            if (want == 0) villager.ClearPlot();
+            else villager.SetPlot(want);
+        }
+
+        /// <summary>
         /// Records that work happened here, both for the idle check and so a plot's worth
         /// to the village is a measured figure rather than a guess.
         /// </summary>
@@ -475,11 +502,20 @@ namespace FoundriesFrontiers
             {
                 for (int i = p.WorkerIds.Count - 1; i >= 0; i--)
                 {
-                    if (sapi.World.GetEntityById(p.WorkerIds[i]) is FFVillager f && f.VillageId == village.Id) continue;
-                    if (village.MemberIds.Contains(p.WorkerIds[i])) continue;   // just unloaded
+                    FFVillager f = sapi.World.GetEntityById(p.WorkerIds[i]) as FFVillager;
+                    if (f != null && f.VillageId == village.Id) continue;
+                    if (f == null && village.MemberIds.Contains(p.WorkerIds[i])) continue;   // just unloaded
                     p.WorkerIds.RemoveAt(i);
+
+                    // Loaded and somebody else's now: its own id goes with it, measured
+                    // against the village it does belong to.
+                    if (f != null) RevalidatePlot(f, Get(f.VillageId));
                 }
             }
+
+            // And the other direction: a loaded member whose id names a plot that has
+            // gone, or one that does not list them.
+            foreach (FFVillager member in LoadedMembers(village.Id)) RevalidatePlot(member, village);
         }
 
         // --- siting -----------------------------------------------------------------

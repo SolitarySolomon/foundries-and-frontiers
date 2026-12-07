@@ -650,6 +650,10 @@ namespace FoundriesFrontiers
             if (!village.MemberIds.Contains(villager.EntityId)) village.MemberIds.Add(villager.EntityId);
             village.MemberMissedDays.Remove(villager.EntityId);
             TrackLoaded(villager, village.Id);
+
+            // An orphan can arrive still carrying a plot id from the village it lost,
+            // and plot ids restart at 1 in every village.
+            RevalidatePlot(villager, village);
             villager.RefreshNameTag();
             return true;
         }
@@ -671,6 +675,9 @@ namespace FoundriesFrontiers
                 if (old != null) ReleasePlot(old, villager.EntityId);
             }
 
+            // Whatever plot they held was the old village's. ReleasePlot only clears it
+            // when the old village is still on the books.
+            villager.ClearPlot();
             villager.VillageId = 0;
             villager.RefreshNameTag();
         }
@@ -707,7 +714,9 @@ namespace FoundriesFrontiers
 
                 // The village this villager remembers is gone. That is an orphan, and
                 // the design says orphans look for a new home rather than vanishing.
+                // Its plot went with the village.
                 villager.VillageId = 0;
+                villager.ClearPlot();
                 villager.RefreshNameTag();
                 return;
             }
@@ -715,6 +724,11 @@ namespace FoundriesFrontiers
             if (!village.MemberIds.Contains(villager.EntityId)) village.MemberIds.Add(villager.EntityId);
             village.MemberMissedDays.Remove(villager.EntityId);
             TrackLoaded(villager, id);
+
+            // The load-time sweep. A plot removed, retired or handed on while this
+            // villager was unloaded could not clear its id, so it is checked here, the
+            // first moment the villager is in memory again.
+            RevalidatePlot(villager, village);
         }
 
         private void OnEntityDespawn(Entity entity, EntityDespawnData reason)
@@ -747,6 +761,13 @@ namespace FoundriesFrontiers
                 Village v = Get(id);
                 v?.MemberIds.Remove(villager.EntityId);
                 v?.MemberMissedDays.Remove(villager.EntityId);
+
+                // Off the plot roster now rather than at the next daily prune, so the
+                // worker slot is free for somebody alive today.
+                if (v?.Plots != null)
+                {
+                    foreach (VillagePlot p in v.Plots) p.WorkerIds.Remove(villager.EntityId);
+                }
                 if (why == EnumDespawnReason.Death) DevStats.Bump(DevStats.VillagersDied);
             }
         }
