@@ -295,8 +295,27 @@ namespace FoundriesFrontiers
         }
 
         /// <summary>
-        /// The animals that may be culled from this herd, best first. Adults only, and
-        /// none at all unless the herd is over its cap.
+        /// The animals that may be culled from this herd, best first. Adults only, none at
+        /// all unless the herd is over its cap, and never one the herd needs to breed.
+        ///
+        /// **What breeding needs, read from the 1.22.7 assets and EntityBehaviorMultiply.**
+        /// A sheep, goat or pig carries its sex in a `gender` variant, so the code ends in
+        /// `-male` or `-female`, and a chicken carries it in its `age` variant as `hen` or
+        /// `rooster`. The engine has no other notion of sex. Only the female's multiply
+        /// behaviour is enabled, and it will not take unless an adult male whose code
+        /// matches `requiresNearbyEntityCode(s)` stands within `requiresNearbyEntityRange`
+        /// (10 blocks for the hooved animals, 12 for the rooster a hen needs to lay a
+        /// fertile egg). The required code carries the female's `{type}`, so a bighorn ewe
+        /// needs a bighorn ram and a mouflon ram is no use to her. Hence the grouping by
+        /// breed below. A pig's `elder` boar also counts, so a breed's males are counted
+        /// whatever their age.
+        ///
+        /// Within each breed: one male is always kept, the youngest there is. At least
+        /// MinFemalesKept females are kept, the youngest there are. Everything else is
+        /// surplus, culled in this order: old surplus males, surplus males, old surplus
+        /// females, surplus females. An animal whose sex cannot be read (another mod's
+        /// livestock with no such variant) takes the female ranks and no floor, which is
+        /// exactly how every animal was treated before sex was read at all.
         /// </summary>
         private List<Entity> CullOrder(List<Entity> herd, int cap)
         {
@@ -304,11 +323,174 @@ namespace FoundriesFrontiers
             int over = herd.Count - cap;
             if (over <= 0) return order;
 
+            var breeds = new Dictionary<string, Breed>();
             foreach (Entity animal in herd)
             {
-                if (IsAdult(animal)) order.Add(animal);
+                if (!IsAdult(animal)) continue;
+
+                string key = BreedOf(animal);
+                if (!breeds.TryGetValue(key, out Breed breed)) breeds[key] = breed = new Breed();
+
+                switch (SexOf(animal))
+                {
+                    case EnumSex.Male: breed.Males.Add(animal); break;
+                    case EnumSex.Female: breed.Females.Add(animal); break;
+                    default: breed.Unknown.Add(animal); break;
+                }
             }
+
+            var ranked = new List<(Entity animal, int rank, int breedSize)>();
+            foreach (Breed breed in breeds.Values)
+            {
+                int size = breed.Males.Count + breed.Females.Count + breed.Unknown.Count;
+
+                // Old first, so what is kept is the young and what is culled is the old.
+                // A stable sort keeps the census order among equals, which is what the
+                // cull went by before.
+                SortOldFirst(breed.Males);
+                SortOldFirst(breed.Females);
+
+                // The last male in the list is the youngest, and he stays.
+                for (int i = 0; i < breed.Males.Count - 1; i++)
+                {
+                    Entity m = breed.Males[i];
+                    ranked.Add((m, IsOld(m) ? 0 : 1, size));
+                }
+
+                for (int i = 0; i < breed.Females.Count - MinFemalesKept; i++)
+                {
+                    Entity f = breed.Females[i];
+                    ranked.Add((f, IsOld(f) ? 2 : 3, size));
+                }
+
+                foreach (Entity u in breed.Unknown)
+                {
+                    ranked.Add((u, IsOld(u) ? 2 : 3, size));
+                }
+            }
+
+            // Best first by rank; among equals, from the biggest breed, so a pasture with
+            // two breeds in it is thinned where it is thickest. Insertion order breaks
+            // the last tie so the result does not depend on the sort's mood.
+            var indexed = new List<(Entity animal, int rank, int breedSize, int at)>(ranked.Count);
+            for (int i = 0; i < ranked.Count; i++)
+            {
+                indexed.Add((ranked[i].animal, ranked[i].rank, ranked[i].breedSize, i));
+            }
+            indexed.Sort((a, b) =>
+            {
+                int c = a.rank.CompareTo(b.rank);
+                if (c != 0) return c;
+                c = b.breedSize.CompareTo(a.breedSize);
+                return c != 0 ? c : a.at.CompareTo(b.at);
+            });
+
+            foreach (var r in indexed) order.Add(r.animal);
             return order;
+        }
+
+        /// <summary>
+        /// Females of each breed never culled. With the one male kept, this is the four
+        /// head KeepAtLeast describes: the smallest herd that still breeds.
+        /// </summary>
+        private const int MinFemalesKept = KeepAtLeast - 1;
+
+        private enum EnumSex { Unknown, Male, Female }
+
+        /// <summary>One breed's adults in a pasture, sorted by sex.</summary>
+        private sealed class Breed
+        {
+            public readonly List<Entity> Males = new List<Entity>();
+            public readonly List<Entity> Females = new List<Entity>();
+            public readonly List<Entity> Unknown = new List<Entity>();
+        }
+
+        /// <summary>
+        /// Code segments that say an animal's sex, from the vanilla 1.22.7 entity files:
+        /// the `gender` variant of sheep, goat and pig, and the chicken's `age` variant.
+        /// </summary>
+        private static readonly Dictionary<string, EnumSex> SexWords = new Dictionary<string, EnumSex>
+        {
+            ["male"] = EnumSex.Male,
+            ["female"] = EnumSex.Female,
+            ["rooster"] = EnumSex.Male,
+            ["hen"] = EnumSex.Female
+        };
+
+        /// <summary>Code segments that are a life stage rather than part of the breed.</summary>
+        private static readonly HashSet<string> AgeWords = new HashSet<string>
+        {
+            "adult", "elder", "old", "baby", "juvenile", "henpoult", "roosterpoult"
+        };
+
+        /// <summary>
+        /// An animal's sex, from its variant if the entity type declares a `gender` or
+        /// `sex` group, otherwise from the segments of its code. Unknown when neither
+        /// says, which is the fallback for another mod's livestock.
+        /// </summary>
+        private static EnumSex SexOf(Entity e)
+        {
+            var variant = e.Properties?.Variant;
+            if (variant != null)
+            {
+                if (variant.TryGetValue("gender", out string g) && SexWords.TryGetValue(g ?? "", out EnumSex s1)) return s1;
+                if (variant.TryGetValue("sex", out string x) && SexWords.TryGetValue(x ?? "", out EnumSex s2)) return s2;
+            }
+
+            string path = e.Code?.Path;
+            if (path == null) return EnumSex.Unknown;
+
+            EnumSex found = EnumSex.Unknown;
+            foreach (string seg in path.Split('-'))
+            {
+                if (!SexWords.TryGetValue(seg, out EnumSex s)) continue;
+
+                // Two different answers in one code is not something to guess at.
+                if (found != EnumSex.Unknown && found != s) return EnumSex.Unknown;
+                found = s;
+            }
+            return found;
+        }
+
+        /// <summary>
+        /// Which animals can breed with which: the code with its sex and life stage taken
+        /// out, so sheep-bighorn-adult-male and sheep-bighorn-adult-female are both
+        /// sheep-bighorn, and chicken-hen and chicken-rooster are both chicken. This is
+        /// the same match the multiply behaviour makes through `{type}`.
+        /// </summary>
+        private static string BreedOf(Entity e)
+        {
+            string path = e.Code?.Path ?? "";
+            var keep = new List<string>();
+            foreach (string seg in path.Split('-'))
+            {
+                if (SexWords.ContainsKey(seg) || AgeWords.Contains(seg)) continue;
+                keep.Add(seg);
+            }
+            return (e.Code?.Domain ?? "") + ":" + string.Join("-", keep);
+        }
+
+        /// <summary>Old, by the game's own life stage. Vanilla has one: the elder pig.</summary>
+        private static bool IsOld(Entity e)
+        {
+            string path = e.Code?.Path;
+            if (path == null) return false;
+            foreach (string seg in path.Split('-'))
+            {
+                if (seg == "elder" || seg == "old") return true;
+            }
+            return false;
+        }
+
+        /// <summary>Stable sort, old animals first.</summary>
+        private static void SortOldFirst(List<Entity> animals)
+        {
+            var old = new List<Entity>();
+            var young = new List<Entity>();
+            foreach (Entity a in animals) (IsOld(a) ? old : young).Add(a);
+            animals.Clear();
+            animals.AddRange(old);
+            animals.AddRange(young);
         }
 
         /// <summary>
@@ -683,11 +865,16 @@ namespace FoundriesFrontiers
         /// <summary>
         /// Grown, by the game's own growth attribute where there is one. Codes ending in
         /// a life stage such as chicken-baby are the other half of the same question.
+        ///
+        /// A poult is a half-grown chicken (chicken-henpoult, chicken-roosterpoult), which
+        /// grows for 72 or 80 hours. The growth test alone called it grown after 24, so the
+        /// herder culled young hens and counted a young rooster as the flock's male.
         /// </summary>
         private static bool IsAdult(Entity e)
         {
             string path = e.Code?.Path ?? "";
             if (path.Contains("-baby") || path.Contains("-chick") || path.Contains("-lamb")) return false;
+            if (path.EndsWith("poult", StringComparison.Ordinal)) return false;
 
             ITreeAttribute grow = e.WatchedAttributes?.GetTreeAttribute("grow");
             if (grow == null) return true;
