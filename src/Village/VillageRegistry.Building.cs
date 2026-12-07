@@ -995,6 +995,13 @@ namespace FoundriesFrontiers
                 if (!village.Contains(new BlockPos(x, minY, z, 0))) continue;
                 if (!village.Contains(new BlockPos(x + w - 1, minY + height - 1, z + d - 1, 0))) continue;
 
+                // And inside the facility band, which is narrower than the claim box
+                // (10 down and 20 up against 24 and 40 by default). A house sited 11 to
+                // 24 below the centre was built, counted as built, and never had its bed
+                // or hearth filed, so it housed nobody.
+                FacilityBand(village, out int bandMin, out int bandMax);
+                if (minY < bandMin || minY + height - 1 > bandMax) continue;
+
                 // Near the centre and flat. A village grows outward from its square, so
                 // wanting to be close to it is most of what makes a settlement read as one
                 // place rather than scattered huts.
