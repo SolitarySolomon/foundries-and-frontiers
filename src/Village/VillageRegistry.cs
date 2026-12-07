@@ -4,6 +4,7 @@ using System.Text;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 using Vintagestory.API.Common;
+using Vintagestory.API.Config;
 using Vintagestory.API.Common.Entities;
 using Vintagestory.API.MathTools;
 using Vintagestory.API.Server;
@@ -366,6 +367,8 @@ namespace FoundriesFrontiers
             // misfire, but they were never removed either and simply accumulated.
             surveyRetryDay.Remove(v.Id);
             surveyRetryAttempt.Remove(v.Id);
+            repairRefusals.Remove((v.Id, RepairCairn));
+            repairRefusals.Remove((v.Id, RepairStorehouse));
             ForgetStubbornWells(v.Id);
         }
 
@@ -1240,15 +1243,17 @@ namespace FoundriesFrontiers
             // unloaded ground on its own, but charging and refunding every day for a
             // village nobody is near is churn in the ledger for no reason. Tomorrow will
             // do; the ground will be there when somebody is.
-            if (!v.HasMarker && MarkerGroundLoaded(v))
+            if (v.HasMarker) repairRefusals.Remove((v.Id, RepairCairn));
+            else if (!RepairWaiting(v, RepairCairn) && MarkerGroundLoaded(v))
             {
                 if (!Spend(v, EnumVillageResource.Stone, cfg.MarkerRepairStone))
                 {
                     sapi.Logger.VerboseDebug(
                         "[F&F] {0} wants its stones back up and is short of stone.", v.Name);
                 }
-                else if (PlaceMarker(v) != null)
+                else if (PlaceMarker(v, out string refusal) != null)
                 {
+                    repairRefusals.Remove((v.Id, RepairCairn));
                     sapi.Logger.Notification(
                         "[F&F] {0} put its stones back up for {1} stone.", v.Name, cfg.MarkerRepairStone);
                 }
@@ -1257,26 +1262,116 @@ namespace FoundriesFrontiers
                     // Nowhere to put it. Give the stone back rather than charging for a
                     // cairn that never appeared.
                     Unspend(v, EnumVillageResource.Stone, cfg.MarkerRepairStone);
+                    NoteRepairRefused(v, RepairCairn, refusal);
                 }
             }
 
-            if (!v.HasStorehouse && StorehouseGroundLoaded(v))
+            if (v.HasStorehouse) repairRefusals.Remove((v.Id, RepairStorehouse));
+            else if (!RepairWaiting(v, RepairStorehouse) && StorehouseGroundLoaded(v))
             {
                 if (!Spend(v, EnumVillageResource.Wood, cfg.StorehouseRepairWood))
                 {
                     sapi.Logger.VerboseDebug(
                         "[F&F] {0} wants its storehouse back and is short of wood.", v.Name);
                 }
-                else if (PlaceStorehouse(v) != null)
+                else if (PlaceStorehouse(v, out string storeRefusal) != null)
                 {
+                    repairRefusals.Remove((v.Id, RepairStorehouse));
                     sapi.Logger.Notification(
                         "[F&F] {0} rebuilt its storehouse for {1} wood.", v.Name, cfg.StorehouseRepairWood);
                 }
                 else
                 {
                     Unspend(v, EnumVillageResource.Wood, cfg.StorehouseRepairWood);
+                    NoteRepairRefused(v, RepairStorehouse, storeRefusal);
                 }
             }
+        }
+
+        private const string RepairCairn = "cairn";
+        private const string RepairStorehouse = "storehouse";
+
+        /// <summary>The longest a refused repair waits before it looks again, in game days.</summary>
+        private const int RepairBackoffMaxDays = 8;
+
+        /// <summary>A cairn or storehouse repair the ground refused, and what was said about it.</summary>
+        private sealed class RepairRefusal
+        {
+            public double NotBefore;
+            public int Tries;
+            public string Reason;
+            public bool Told;
+        }
+
+        /// <summary>
+        /// Repairs the ground has refused, per village and part. Session only: a restart
+        /// is a fair reason to look once more, and to say once more why not.
+        /// </summary>
+        private readonly Dictionary<(long Village, string Part), RepairRefusal> repairRefusals =
+            new Dictionary<(long, string), RepairRefusal>();
+
+        private bool RepairWaiting(Village v, string part)
+            => repairRefusals.TryGetValue((v.Id, part), out RepairRefusal r)
+               && sapi.World.Calendar.TotalDays < r.NotBefore;
+
+        /// <summary>
+        /// **A refused repair says why, once, and then asks less often.**
+        ///
+        /// A cairn whose centre column is open water was refused, refunded and tried
+        /// again the next morning, every morning, and nothing anywhere said so: the
+        /// player saw a village that had simply lost its cairn. Now the reason goes to
+        /// the log and to the players near the village the first time it is given, and
+        /// again only if it changes, and the retry waits one day, then two, four and
+        /// eight, so ground that will not change is not charged and refunded daily. A
+        /// null reason is ground that was not in memory, which is a "not yet" and
+        /// neither counts nor backs off.
+        /// </summary>
+        private void NoteRepairRefused(Village v, string part, string reason)
+        {
+            if (v == null || reason == null) return;
+
+            var key = (v.Id, part);
+            if (!repairRefusals.TryGetValue(key, out RepairRefusal r))
+            {
+                r = new RepairRefusal();
+                repairRefusals[key] = r;
+            }
+
+            r.Tries++;
+            int days = Math.Min(1 << Math.Min(r.Tries - 1, 4), RepairBackoffMaxDays);
+            r.NotBefore = sapi.World.Calendar.TotalDays + days;
+
+            string message = v.Name + " cannot put its " + part + " back: " + reason
+                           + ". Nothing was charged. It will look again in " + days
+                           + (days == 1 ? " day." : " days.");
+
+            if (r.Reason != reason)
+            {
+                r.Reason = reason;
+                r.Told = false;
+                sapi.Logger.Warning("[F&F] {0}", message);
+            }
+
+            // Told counts only once somebody has heard it. With nobody near, the next
+            // attempt tries again, so the first player to come by learns why.
+            if (!r.Told && TellNear(v, message) > 0) r.Told = true;
+        }
+
+        /// <summary>Sends a line to every player in or near the village's claim. Returns how many.</summary>
+        private int TellNear(Village v, string message)
+        {
+            double reach = v.ClaimRadius + 32;
+            int told = 0;
+            foreach (IPlayer plr in sapi.World.AllOnlinePlayers)
+            {
+                if (plr is not IServerPlayer sp || sp.Entity == null) continue;
+                double dx = sp.Entity.Pos.X - v.CentreX;
+                double dz = sp.Entity.Pos.Z - v.CentreZ;
+                if (Math.Abs(dx) > reach || Math.Abs(dz) > reach) continue;
+                sp.SendMessage(GlobalConstants.GeneralChatGroup, message, EnumChatType.Notification);
+                told++;
+            }
+            return told;
         }
 
         /// <summary>
@@ -1775,8 +1870,16 @@ namespace FoundriesFrontiers
                 "[F&F] {0} builds in {1} and {2}.", village.Name, village.WoodType, village.RockType);
         }
 
-        public BlockPos PlaceMarker(Village village)
+        public BlockPos PlaceMarker(Village village) => PlaceMarker(village, out _);
+
+        /// <summary>
+        /// Puts the cairn up on the centre column. <paramref name="refusal"/> says why
+        /// not, in words a player can read, when the ground itself refused it; it stays
+        /// null for an unloaded column, which is not a refusal but a "not yet".
+        /// </summary>
+        public BlockPos PlaceMarker(Village village, out string refusal)
         {
+            refusal = null;
             if (village == null) return null;
 
             IBlockAccessor ba = sapi.World.BlockAccessor;
@@ -1786,6 +1889,7 @@ namespace FoundriesFrontiers
             if (cairn == null)
             {
                 sapi.Logger.Warning("[F&F] villagecairn block did not resolve. Is the blocktype JSON loading?");
+                refusal = "the cairn block is missing from the game, so the mod is not loading properly";
                 return null;
             }
 
@@ -1800,11 +1904,19 @@ namespace FoundriesFrontiers
 
             // Up out of any solid ground first.
             for (int i = 0; i < 8 && !IsFree(ba, pos); i++) pos.Y++;
-            if (!IsFree(ba, pos)) return null;
+            if (!IsFree(ba, pos))
+            {
+                refusal = "the centre of the village is buried, with no open space within eight blocks above it";
+                return null;
+            }
 
             // Then back down onto whatever is under it, so it never floats.
             for (int i = 0; i < 8 && IsFree(ba, pos.DownCopy()); i++) pos.Y--;
-            if (OverLiquid(ba, pos)) return null;
+            if (OverLiquid(ba, pos))
+            {
+                refusal = "the centre of the village is in water, and a cairn will not stand on water";
+                return null;
+            }
 
             ba.SetBlock(cairn.BlockId, pos);
 
@@ -1815,6 +1927,7 @@ namespace FoundriesFrontiers
             {
                 if (ba.GetBlock(pos)?.BlockId == cairn.BlockId) ba.SetBlock(0, pos);
                 sapi.Logger.Warning("[F&F] {0}'s cairn did not take at {1}. Nothing was placed.", village.Name, pos);
+                refusal = "the cairn would not stand at " + pos;
                 return null;
             }
 
@@ -1974,14 +2087,22 @@ namespace FoundriesFrontiers
         /// storehouse is its stores, and in Phase C the storehouse becomes a real
         /// building that wants its own ground.
         /// </summary>
-        public BlockPos PlaceStorehouse(Village village)
+        public BlockPos PlaceStorehouse(Village village) => PlaceStorehouse(village, out _);
+
+        /// <summary>
+        /// <see cref="PlaceStorehouse(Village)"/>, saying why not when the ground refused
+        /// it. Null for an unloaded ring, which is a "not yet" rather than a refusal.
+        /// </summary>
+        public BlockPos PlaceStorehouse(Village village, out string refusal)
         {
+            refusal = null;
             if (village == null) return null;
 
             Block crate = sapi.World.GetBlock(new AssetLocation(FoundriesFrontiersMod.ModId, "storehouse"));
             if (crate == null)
             {
                 sapi.Logger.Warning("[F&F] storehouse block did not resolve. Is the blocktype JSON loading?");
+                refusal = "the storehouse block is missing from the game, so the mod is not loading properly";
                 return null;
             }
 
@@ -2036,6 +2157,7 @@ namespace FoundriesFrontiers
                     {
                         if (ba.GetBlock(pos)?.BlockId == crate.BlockId) ba.SetBlock(0, pos);
                         sapi.Logger.Warning("[F&F] {0}'s storehouse did not take at {1}. Nothing was placed.", village.Name, pos);
+                        refusal = "the storehouse would not stand at " + pos;
                         return null;
                     }
 
@@ -2051,7 +2173,8 @@ namespace FoundriesFrontiers
                 }
             }
 
-            sapi.Logger.Warning("[F&F] No room for {0}'s storehouse near {1}.", village.Name, village.Centre);
+            sapi.Logger.Notification("[F&F] No room for {0}'s storehouse near {1}.", village.Name, village.Centre);
+            refusal = "there is no open, dry ground for it two to four blocks out from the centre";
             return null;
         }
 
