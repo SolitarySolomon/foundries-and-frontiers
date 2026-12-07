@@ -2241,7 +2241,7 @@ namespace FoundriesFrontiers
                 if (root["Villages"] is not JArray list)
                 {
                     saveUnreadable = true;
-                    KeepUnreadable(raw);
+                    KeepUnreadable(raw, Fingerprint(raw));
                     sapi.Logger.Warning("[F&F] Village save data was unreadable. Starting empty, and not saving villages this session.");
                     return;
                 }
@@ -2289,8 +2289,6 @@ namespace FoundriesFrontiers
                             tid, e);
                     }
                 }
-                if (lostAny) KeepUnreadable(raw);
-
                 List<VillageRemains> remains = null;
                 try
                 {
@@ -2306,9 +2304,13 @@ namespace FoundriesFrontiers
                     // withdrawal and every tool handed out came back a second time.
                     unreadRemains = root["Remains"]?.DeepClone();
                     lostAny = true;
-                    KeepUnreadable(raw);
                     sapi.Logger.Error("[F&F] Village remains could not be read; they are kept in the save as they were: {0}", e);
                 }
+
+                // Once, after both lists have been read, and named after what failed
+                // rather than after the whole file: the readable villages change every
+                // day, the unread records are written back exactly as they came.
+                if (lostAny) KeepUnreadable(raw, UnreadFingerprint());
                 if (remains != null)
                 {
                     foreach (VillageRemains r in remains)
@@ -2343,7 +2345,7 @@ namespace FoundriesFrontiers
                 // written over it. The next save used to replace every village with an
                 // empty list.
                 saveUnreadable = true;
-                KeepUnreadable(raw);
+                KeepUnreadable(raw, Fingerprint(raw));
                 sapi.Logger.Error("[F&F] Village save data failed to load: {0}", e);
                 sapi.Logger.Error("[F&F] Continuing with the {0} village(s) read so far so the world still opens. Villages will not be saved this session.", byId.Count);
             }
@@ -2360,13 +2362,28 @@ namespace FoundriesFrontiers
         /// Keeps a copy of village data that could not be read in full, under its own key,
         /// before the next save writes over it with whatever did load. Recoverable by hand;
         /// without this it was simply gone.
+        ///
+        /// **Once per failure, not once per load.** The key used to carry the day number,
+        /// so every session opened on a new day stored another full copy of the save, and
+        /// a world with one bad record grew by the size of its whole village file each
+        /// time it was played, for good. The key now names what failed, so the same
+        /// failure finds its copy already there and stores nothing; a different failure
+        /// gets a copy of its own. The first copy is the one kept, because it is the one
+        /// taken before this build had written anything over the readable part.
         /// </summary>
-        private void KeepUnreadable(byte[] raw)
+        private void KeepUnreadable(byte[] raw, string fingerprint)
         {
             if (raw == null || raw.Length == 0) return;
             try
             {
-                string key = SaveKey + "-unreadable-" + (long)sapi.World.Calendar.TotalDays;
+                string key = SaveKey + "-unreadable-" + (fingerprint ?? Fingerprint(raw));
+                byte[] had = sapi.WorldManager.SaveGame.GetData(key);
+                if (had != null && had.Length > 0)
+                {
+                    sapi.Logger.Warning("[F&F] The unreadable village data is already kept in the save under '{0}'.", key);
+                    return;
+                }
+
                 sapi.WorldManager.SaveGame.StoreData(key, raw);
                 sapi.Logger.Warning("[F&F] Kept a copy of the unreadable village data in the save under '{0}'.", key);
             }
@@ -2374,6 +2391,47 @@ namespace FoundriesFrontiers
             {
                 sapi.Logger.Error("[F&F] Could not keep a copy of the unreadable village data: {0}", e.Message);
             }
+        }
+
+        /// <summary>A short, stable name for some bytes: the first 16 hex digits of their SHA-256.</summary>
+        private static string Fingerprint(byte[] bytes)
+        {
+            if (bytes == null) return "none";
+            byte[] hash = System.Security.Cryptography.SHA256.HashData(bytes);
+            return Convert.ToHexString(hash, 0, 8).ToLowerInvariant();
+        }
+
+        /// <summary>
+        /// The fingerprint of what did not read, and nothing else: the unread village
+        /// records, and of the remains only the entries that will not read on their own.
+        ///
+        /// Both are written back verbatim on every save, so the next load sees the same
+        /// records and arrives at the same name. The readable remains are left out because
+        /// a save appends this session's new ones to the unread list, and counting them
+        /// would make every session's failure look new.
+        /// </summary>
+        private string UnreadFingerprint()
+        {
+            var sb = new StringBuilder();
+            foreach (JToken t in unreadVillages) sb.Append(t.ToString(Formatting.None)).Append('\n');
+
+            sb.Append("remains\n");
+            if (unreadRemains is JArray arr)
+            {
+                foreach (JToken r in arr)
+                {
+                    bool reads;
+                    try { r?.ToObject<VillageRemains>(); reads = true; }
+                    catch { reads = false; }
+                    if (!reads) sb.Append(r.ToString(Formatting.None)).Append('\n');
+                }
+            }
+            else if (unreadRemains != null)
+            {
+                sb.Append(unreadRemains.ToString(Formatting.None));
+            }
+
+            return Fingerprint(Encoding.UTF8.GetBytes(sb.ToString()));
         }
 
         /// <summary>
