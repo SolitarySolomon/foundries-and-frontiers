@@ -87,7 +87,15 @@ namespace FoundriesFrontiers
             if (NeedsTilling(block, pos)) return true;
             if (NeedsSowing(block, pos)) return true;
 
-            if (block is BlockCrop) sawGrowing = true;
+            // Only a crop that can grow. Below 0.1 moisture the engine never advances
+            // one (BlockEntityFarmland), and a dry field kept alive by a crop that will
+            // never ripen would never age out for a better one.
+            if (block is BlockCrop
+                && entity.World.BlockAccessor.GetBlockEntity(pos.DownCopy()) is BlockEntityFarmland under
+                && under.MoistureLevel >= 0.1f)
+            {
+                sawGrowing = true;
+            }
 
             return false;
         }
@@ -104,6 +112,14 @@ namespace FoundriesFrontiers
         /// out as Exhausted with the crop still standing, and nothing ever reaped it. A
         /// scan that finds crops still growing now counts as the field being in use.
         /// </summary>
+        protected override BlockPos FindWork(Village village, VillagePlot plot)
+        {
+            // Per scan. Left over from a scan that went on to find work, it credited the
+            // next empty one with a crop that may since have been reaped.
+            sawGrowing = false;
+            return base.FindWork(village, plot);
+        }
+
         protected override void OnNothingToDo(Village village, VillagePlot plot)
         {
             if (sawGrowing && village != null && plot != null) Registry.NotePlotWorked(village, plot, 0f);
