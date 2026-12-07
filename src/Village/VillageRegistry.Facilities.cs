@@ -378,6 +378,17 @@ namespace FoundriesFrontiers
                 return;
             }
 
+            // A crate that is not the one on record is not the village's storehouse, only
+            // something carrying its id (a WorldEdit copy, most likely). Let it come apart:
+            // its block entity clears the shelf copy rather than spilling it, and does not
+            // put it back, which would repoint the village's storehouse at the copy.
+            // Nor does it drop a crate of its own: it was never anybody's to pick up.
+            if (IsUnrecordedStorehouse(crate))
+            {
+                dropQuantityMultiplier = 0;
+                return;
+            }
+
             // PreventDefault, not PreventSubsequent. Subsequent only stops other handlers
             // from running; Default is the one that stops the block coming apart.
             handling = EnumHandling.PreventDefault;

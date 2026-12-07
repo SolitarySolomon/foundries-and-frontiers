@@ -145,6 +145,22 @@ namespace FoundriesFrontiers
                 {
                     api.Event.EnqueueMainThreadTask(() => Registry?.SettleOrphan(this), "ffsettleorphan");
                 }
+
+                // A crate carrying a living village's id that is not the one on record,
+                // while the recorded one stands: a WorldEdit copy. Checked once the chunk is
+                // in, when the registry can see both.
+                if (!Abandoned && VillageId != 0)
+                {
+                    api.Event.EnqueueMainThreadTask(() =>
+                    {
+                        if (Api?.World?.BlockAccessor.GetBlockEntity(Pos) != this) return;
+                        if (Registry?.IsCopyOfLiveStorehouse(this) != true) return;
+                        Api.Logger.Warning(
+                            "[F&F] The storehouse at {0} is a copy of {1}'s, which stands elsewhere. Emptied and unlinked.",
+                            Pos, Village?.Name ?? ("#" + VillageId));
+                        Unbind();
+                    }, "ffcheckcopy");
+                }
             }
         }
 
@@ -530,6 +546,20 @@ namespace FoundriesFrontiers
                         return;
                     }
                 }
+
+                // A copy of a living village's crate is not a second door into its stores.
+                // Without this a copied crate was a full window onto the ledger anywhere in
+                // the world, and breaking it put the village's storehouse record on the copy.
+                if (Registry?.IsCopyOfLiveStorehouse(this) == true)
+                {
+                    string owner = Village?.Name ?? "another village";
+                    Unbind();
+                    (player as IServerPlayer)?.SendMessage(GlobalConstants.GeneralChatGroup,
+                        "This crate is a copy of " + owner + "'s storehouse, which stands elsewhere. It has been emptied and is now an ordinary crate.",
+                        EnumChatType.Notification);
+                    Api.Logger.Warning("[F&F] Unlinked a copy of {0}'s storehouse at {1}.", owner, Pos);
+                    return;
+                }
                 RebuildFromLedger();
             }
 
@@ -610,6 +640,36 @@ namespace FoundriesFrontiers
             VillageId = 0;
             MarkDirty(true);
             return placed;
+        }
+
+        /// <summary>
+        /// Cuts this crate loose from a village it only claims to belong to: a copy made
+        /// with WorldEdit carries the village id along with the block.
+        ///
+        /// Its shelves are a copy of the ledger, not goods, so they are emptied rather than
+        /// left behind as loot, and it becomes an ordinary empty crate. Nothing is taken
+        /// from the ledger: the slot changes happen with the crate already unlinked, and the
+        /// rebuilding flag keeps OnSlotModified out of it either way.
+        /// </summary>
+        public void Unbind()
+        {
+            VillageId = 0;
+            VillageName = "";
+            rebuilding = true;
+            try
+            {
+                inventory.Clear();
+            }
+            finally
+            {
+                rebuilding = false;
+            }
+            foreach (var row in shelved) row.Clear();
+            shelfPrice.Clear();
+            returnable.Clear();
+            for (int i = 0; i < displayTotals.Length; i++) displayTotals[i] = "";
+            Array.Clear(shownValue);
+            MarkDirty(true);
         }
 
         /// <summary>
@@ -737,6 +797,11 @@ namespace FoundriesFrontiers
             {
                 // The shelves are a copy of the ledger, so they must not spill.
                 Inventory?.Clear();
+
+                // Not the crate on record: a copy, or one left behind by a record that moved.
+                // Putting it back would repoint the village's storehouse here, so it is let
+                // go. The break refusal lets these through on purpose.
+                if (registry.IsUnrecordedStorehouse(this)) return;
 
                 // Second line of defence. The break should already have been refused
                 // before the engine got this far, so reaching here means something let it
