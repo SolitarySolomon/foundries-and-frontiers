@@ -659,6 +659,7 @@ namespace FoundriesFrontiers
             double bestDist = double.MaxValue;
             int checkedColumns = 0;
             var probe = new BlockPos(0, 0, 0, 0);
+            var cell = new BlockPos(0, 0, 0, 0);
 
             for (int step = 0; step < totalColumns; step++)
             {
@@ -724,18 +725,27 @@ namespace FoundriesFrontiers
 
                 for (int y = top + VerticalSearch; y >= top - VerticalSearch; y--)
                 {
-                    var pos = new BlockPos(x, y, z, 0);
+                    // One scratch position for the whole scan, copied only when it wins.
+                    // This used to be a new BlockPos for every block looked at, up to
+                    // 13 a column and 400 columns a pass. No IsTarget keeps the position
+                    // it is handed; they read the world at it and return.
+                    var pos = cell.Set(x, y, z);
                     if (IsSkipped(pos)) continue;
 
                     Block block = ba.GetBlock(pos);
                     if (block == null || block.Id == 0) continue;
                     if (!IsTarget(block, pos)) continue;
 
-                    double d = entity.Pos.SquareDistanceTo(pos.ToVec3d().Add(0.5, 0, 0.5));
+                    // EntityPos.SquareDistanceTo(pos.ToVec3d().Add(0.5, 0, 0.5)) written
+                    // out, without the Vec3d. Dimension 0, so the block's InternalY is y.
+                    double ex = entity.Pos.X - (x + 0.5);
+                    double ey = entity.Pos.InternalY - y;
+                    double ez = entity.Pos.Z - (z + 0.5);
+                    double d = ex * ex + ey * ey + ez * ez;
                     if (d >= bestDist) continue;
 
                     bestDist = d;
-                    best = pos;
+                    best = pos.Copy();
                     break;
                 }
             }
