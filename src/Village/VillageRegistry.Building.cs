@@ -466,7 +466,7 @@ namespace FoundriesFrontiers
             var layout = plan.LayoutFor(sapi.World, site.Rotation);
             int w = Math.Max(1, plan.SizeXFor(sapi.World, site.Rotation));
             int d = Math.Max(1, plan.SizeZFor(sapi.World, site.Rotation));
-            int[,] floors = ColumnFloors(layout, w, d);
+            int floor = FloorOf(layout);
             int maxFill = Math.Max(1, FFConfig.Current.Build.FlatnessTolerance + 1);
             BlockPos origin = site.Origin;
 
@@ -475,7 +475,7 @@ namespace FoundriesFrontiers
             {
                 for (int dz = 0; dz < d; dz++)
                 {
-                    hollows += HollowDepth(origin.X + dx, origin.Y + floors[dx, dz], origin.Z + dz, maxFill, ref unseen);
+                    hollows += HollowDepth(origin.X + dx, origin.Y + floor, origin.Z + dz, maxFill, ref unseen);
                 }
             }
             if (hollows == 0) return cost;
@@ -491,7 +491,16 @@ namespace FoundriesFrontiers
             return cost;
         }
 
-        /// <summary>The building's lowest course, read off the turned layout. Zero for an empty one.</summary>
+        /// <summary>
+        /// The building's lowest course, read off the turned layout. Zero for an empty one.
+        ///
+        /// **One floor for the whole footprint, on purpose.** A per-column floor (the lowest
+        /// block the plan puts in each column) was tried and is wrong for every shipped
+        /// schematic: none has a floor course, so inside a room the lowest block in a column
+        /// is the roof, and the rooms were counted as hollows and packed with cobblestone up
+        /// to the rafters. A single floor cannot dig a pit either: schematic offsets are
+        /// never negative, cuts only happen at or above this course, and fill only below it.
+        /// </summary>
         private static int FloorOf(List<(BlockPos Offset, Block Block)> layout)
         {
             int floor = int.MaxValue;
@@ -500,35 +509,6 @@ namespace FoundriesFrontiers
                 if (b != null && b.Id != 0 && o.Y < floor) floor = o.Y;
             }
             return floor == int.MaxValue ? 0 : floor;
-        }
-
-        /// <summary>
-        /// The floor of each column of the footprint: the lowest block the plan puts in that
-        /// column, or, in a column where it puts none, the building's base course
-        /// (the origin, or the lowest course if the plan starts higher).
-        ///
-        /// Per column rather than one floor for the whole box. With one floor, a plan with a
-        /// single block lower than the rest (a well shaft, a cellar, a sunk post, a stray
-        /// block in a hand export) had the whole footprint dug out to that depth and every
-        /// floor position the plan leaves open turned into a pit.
-        /// </summary>
-        private static int[,] ColumnFloors(List<(BlockPos Offset, Block Block)> layout, int w, int d)
-        {
-            int open = Math.Max(0, FloorOf(layout));
-            var floors = new int[w, d];
-            for (int x = 0; x < w; x++) for (int z = 0; z < d; z++) floors[x, z] = int.MaxValue;
-
-            foreach ((BlockPos o, Block b) in layout)
-            {
-                if (b == null || b.Id == 0) continue;
-                if (o.X < 0 || o.X >= w || o.Z < 0 || o.Z >= d) continue;
-                if (o.Y < floors[o.X, o.Z]) floors[o.X, o.Z] = o.Y;
-            }
-
-            for (int x = 0; x < w; x++)
-                for (int z = 0; z < d; z++)
-                    if (floors[x, z] == int.MaxValue) floors[x, z] = open;
-            return floors;
         }
 
         /// <summary>
@@ -1038,7 +1018,6 @@ namespace FoundriesFrontiers
             budget = Math.Max(1, budget);
 
             int floor = FloorOf(layout);
-            int[,] floors = ColumnFloors(layout, w, d);
             var own = new HashSet<(int, int, int)>();
             foreach ((BlockPos o, Block b) in layout)
             {
@@ -1062,8 +1041,7 @@ namespace FoundriesFrontiers
                     {
                         for (int dz = 0; dz < d; dz++)
                         {
-                            int cf = floors[dx, dz];
-                            if (dy < cf || (dy == cf && !own.Contains((dx, dy, dz)))) continue;
+                            if (dy == floor && !own.Contains((dx, dy, dz))) continue;
 
                             pos.Set(origin.X + dx, origin.Y + dy, origin.Z + dz);
                             if (!ba.IsValidPos(pos)) continue;
@@ -1099,13 +1077,13 @@ namespace FoundriesFrontiers
                     for (int dz = 0; dz < d; dz++)
                     {
                         // The same count the payment reserved for.
-                        int depth = HollowDepth(origin.X + dx, origin.Y + floors[dx, dz], origin.Z + dz, maxFill, ref unseen);
+                        int depth = HollowDepth(origin.X + dx, origin.Y + floor, origin.Z + dz, maxFill, ref unseen);
 
                         for (int k = depth; k >= 1; k--)
                         {
                             if (worked >= budget) { site.Holdup = LevellingHoldup; return worked; }
 
-                            pos.Set(origin.X + dx, origin.Y + floors[dx, dz] - k, origin.Z + dz);
+                            pos.Set(origin.X + dx, origin.Y + floor - k, origin.Z + dz);
                             if (!TryFill(village, site, pos, ref fill, out string why))
                             {
                                 if (worked == 0) Stuck(village, site, why);
@@ -1202,7 +1180,6 @@ namespace FoundriesFrontiers
             int under = Math.Max(1, FFConfig.Current.Build.FlatnessTolerance + 1) + 1;
 
             int floor = FloorOf(layout);
-            int[,] floors = ColumnFloors(layout, w, d);
             var own = new HashSet<(int, int, int)>();
             foreach ((BlockPos o, Block b) in layout)
             {
@@ -1249,11 +1226,7 @@ namespace FoundriesFrontiers
 
                             int bdx = below.X - origin.X, bdy = below.Y - origin.Y, bdz = below.Z - origin.Z;
 
-                            // The floor of the column the support would be in; a sideways
-                            // slide out of the footprint is judged by the block's own column.
-                            bool belowInside = bdx >= 0 && bdx < w && bdz >= 0 && bdz < d;
-                            int belowFloor = belowInside ? floors[bdx, bdz] : floors[dx, dz];
-                            bool belowIsUnderFloor = bdy < belowFloor;
+                            bool belowIsUnderFloor = bdy < floor;
 
                             // Under the floor: fill it if it can be filled, and otherwise leave
                             // it. Never cut it, which would open a hole through the floor down to
@@ -1286,7 +1259,7 @@ namespace FoundriesFrontiers
                             bool ownPlaced = own.Contains((dx, dy, dz))
                                 && (!pending.Contains((dx, dy, dz)) || site.Restarted);
 
-                            if (!ownPlaced && dy > floors[dx, dz] && IsTerraceSpoil(pos, b)
+                            if (!ownPlaced && dy > floor && IsTerraceSpoil(pos, b)
                                 && !SafeDrops.Throws(b)
                                 && b.GetRequiredMiningTier(sapi.World, pos) <= (builder?.ToolTier ?? 0))
                             {
