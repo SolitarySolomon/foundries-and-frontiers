@@ -141,9 +141,11 @@ namespace FoundriesFrontiers
 
             // A new id handed out now could be one the unread data already uses, and it
             // would go onto a crate, a cairn and villagers that outlive the session.
-            if (saveUnreadable)
+            // Unread villages too: their centres and claims are not in memory, so the
+            // spacing test below could found a village on top of one.
+            if (saveUnreadable || unreadVillages.Count > 0)
             {
-                error = "The village save data did not load, so no village can be founded until it is fixed. The log says why.";
+                error = "Some village save data did not load, so no village can be founded until it is fixed. The log says why.";
                 return null;
             }
 
@@ -2116,7 +2118,7 @@ namespace FoundriesFrontiers
 
         /// <summary>
         /// Set when the save could not be read as a whole: not parseable at all, no
-        /// village list in it, or remains that would not read. The world still opens, but
+        /// village list in it. The world still opens, but
         /// nothing this session knows is complete, so the save key is never written over
         /// and no village is founded (its id could collide with one in the lost data, and
         /// crates and villagers in the world carry those ids).
@@ -2131,6 +2133,9 @@ namespace FoundriesFrontiers
         /// </summary>
         private readonly List<JToken> unreadVillages = new List<JToken>();
 
+        /// <summary>The saved remains list, verbatim, when it did not read. Written back on save.</summary>
+        private JToken unreadRemains;
+
         private bool warnedNotSaving;
 
         private void OnSaveGameLoaded()
@@ -2139,6 +2144,7 @@ namespace FoundriesFrontiers
             loadedMembers.Clear();
             remainsPending.Clear();
             unreadVillages.Clear();
+            unreadRemains = null;
             saveUnreadable = false;
             warnedNotSaving = false;
             nextId = 1;
@@ -2163,7 +2169,14 @@ namespace FoundriesFrontiers
                 // Read as a tree first and each village on its own. Deserialising the whole
                 // SaveData in one call meant a single record with a field of the wrong type
                 // threw for the entire file, and the per-village catch below never ran.
-                JObject root = JObject.Parse(Encoding.UTF8.GetString(raw));
+                // Dates left as strings. JObject.Parse turns any ISO-date-shaped string into
+                // a DateTime and writes it back reformatted, which a village name could be.
+                JObject root;
+                using (var reader = new JsonTextReader(new System.IO.StringReader(Encoding.UTF8.GetString(raw)))
+                       { DateParseHandling = DateParseHandling.None })
+                {
+                    root = JObject.Load(reader);
+                }
                 if (root["Villages"] is not JArray list)
                 {
                     saveUnreadable = true;
@@ -2225,12 +2238,15 @@ namespace FoundriesFrontiers
                 catch (Exception e)
                 {
                     // Remains are instructions for crates and cairns that have not run yet.
-                    // Writing the save without them would leave those crates looking like
-                    // living stores forever, so treat this like a file that did not read.
-                    saveUnreadable = true;
+                    // Kept exactly as they were and written back, the same as an unread
+                    // village. Not saving at all instead, as this first did, let the villages
+                    // run a whole session whose ledger, tool rack and builds were then rolled
+                    // back while the players' and villagers' inventories were not: every
+                    // withdrawal and every tool handed out came back a second time.
+                    unreadRemains = root["Remains"]?.DeepClone();
                     lostAny = true;
                     KeepUnreadable(raw);
-                    sapi.Logger.Error("[F&F] Village remains could not be read; not saving villages this session: {0}", e);
+                    sapi.Logger.Error("[F&F] Village remains could not be read; they are kept in the save as they were: {0}", e);
                 }
                 if (remains != null)
                 {
@@ -2357,7 +2373,7 @@ namespace FoundriesFrontiers
                 data.Remains.AddRange(remainsPending);
 
                 string json;
-                if (unreadVillages.Count == 0)
+                if (unreadVillages.Count == 0 && unreadRemains == null)
                 {
                     json = JsonConvert.SerializeObject(data, Formatting.None);
                 }
@@ -2368,6 +2384,20 @@ namespace FoundriesFrontiers
                     JObject root = JObject.FromObject(data);
                     var list = (JArray)root["Villages"];
                     foreach (JToken t in unreadVillages) list.Add(t.DeepClone());
+
+                    // Unread remains: an array goes back with this session's new ones
+                    // added; anything else goes back as it was, and this session's new
+                    // remains are lost rather than the old ones.
+                    if (unreadRemains is JArray oldRemains)
+                    {
+                        var merged = (JArray)oldRemains.DeepClone();
+                        foreach (JToken r in (JArray)root["Remains"]) merged.Add(r);
+                        root["Remains"] = merged;
+                    }
+                    else if (unreadRemains != null)
+                    {
+                        root["Remains"] = unreadRemains.DeepClone();
+                    }
                     json = root.ToString(Formatting.None);
                 }
                 sapi.WorldManager.SaveGame.StoreData(SaveKey, Encoding.UTF8.GetBytes(json));
