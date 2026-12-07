@@ -535,16 +535,38 @@ namespace FoundriesFrontiers
         public void SiteUnreachable(Village village, VillageBuildSite site)
         {
             if (village == null || site == null || !site.IsOpen) return;
-            Stuck(village, site, UnreachableHoldup);
+
+            // Its own clock, not the obstruction one. Sharing BlockedSinceTotalDays let a
+            // single arrival reset an obstructed site's clock, so a site that was both
+            // obstructed and now and then unreachable never reached its give-up time.
+            // Session only: a restart gives an unreachable site one more full period.
+            double now = sapi.World.Calendar.TotalDays;
+            if (!unreachableSince.TryGetValue(site, out double since) || since > now)
+            {
+                since = now;
+                unreachableSince[site] = since;
+            }
+
+            double giveUp = FFConfig.Current.Build.ObstructedGiveUpDays;
+            if (now - since >= giveUp)
+            {
+                unreachableSince.Remove(site);
+                Abandon(village, site, UnreachableHoldup + ", for " + giveUp.ToString("0.#") + " days");
+                return;
+            }
+
+            site.Holdup = UnreachableHoldup;
         }
 
         /// <summary>The builder got there, so an earlier failure to reach it no longer counts.</summary>
         public void SiteReached(VillageBuildSite site)
         {
-            if (site == null || site.Holdup != UnreachableHoldup) return;
-            site.Holdup = "";
-            site.BlockedSinceTotalDays = -1;
+            if (site == null) return;
+            unreachableSince.Remove(site);
+            if (site.Holdup == UnreachableHoldup) site.Holdup = "";
         }
+
+        private readonly Dictionary<VillageBuildSite, double> unreachableSince = new Dictionary<VillageBuildSite, double>();
 
         private void Stuck(Village village, VillageBuildSite site, string why)
         {
@@ -1248,7 +1270,11 @@ namespace FoundriesFrontiers
                 // ground is free. One with blocks on it is a ruin the village paid for and
                 // left standing, so putting a new house through it would
                 // cost the player a salvage they were entitled to.
-                if (s.State == EnumBuildState.Abandoned && s.Placed <= 0) continue;
+                // Except one given up because nobody could reach it: the ground is as
+                // unreachable as it was, and siting (which scores the same spot the same
+                // way) would put the next house straight back on it.
+                if (s.State == EnumBuildState.Abandoned && s.Placed <= 0
+                    && !(s.Holdup ?? "").StartsWith(UnreachableHoldup)) continue;
 
                 // The size recorded when it was sited, because the plan may have gone.
                 // A site from before that was recorded asks the plan, and with no plan
