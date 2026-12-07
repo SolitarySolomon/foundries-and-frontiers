@@ -207,6 +207,13 @@ namespace FoundriesFrontiers
 
         public int ScanFacilities(Village v)
         {
+            long t0 = DevStats.FacilityScan.Begin();
+            try { return ScanFacilitiesUntimed(v); }
+            finally { DevStats.FacilityScan.End(t0); }
+        }
+
+        private int ScanFacilitiesUntimed(Village v)
+        {
             if (v == null) return 0;
 
             // Ownership is worth keeping across a rescan. Losing everyone's bed because

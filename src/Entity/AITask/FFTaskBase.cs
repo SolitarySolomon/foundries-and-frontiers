@@ -51,8 +51,19 @@ namespace FoundriesFrontiers
             // and the load stays evenly spread rather than re-clumping.
             stagger = (entity.EntityId % 97) / 97f;
 
+            // One lookup per task per villager, here, so the hot path only ever touches
+            // the timer objects themselves.
+            string name = "ai." + GetType().Name.Replace("AiTaskVillager", "").ToLowerInvariant();
+            thinkTimer = DevStats.Timer(name + ".think");
+            startTimer = DevStats.Timer(name + ".start");
+            tickTimer = DevStats.Timer(name + ".tick");
+
             baseConfig(taskConfig);
         }
+
+        private readonly PerfTimer thinkTimer;
+        private readonly PerfTimer startTimer;
+        private readonly PerfTimer tickTimer;
 
         private void baseConfig(JsonObject cfg)
         {
@@ -91,7 +102,9 @@ namespace FoundriesFrontiers
             // Not counted here. ShouldExecute is a bid: the engine can still refuse it
             // (an OnShouldExecuteTask veto) and, with the list out of priority order, a
             // task could start and be cancelled the same tick. StartExecute is the start.
-            return ShouldRun();
+            long t0 = thinkTimer.Begin();
+            try { return ShouldRun(); }
+            finally { thinkTimer.End(t0); }
         }
 
         /// <summary>Cheap check for whether any player is close enough for this to matter.</summary>
@@ -107,7 +120,9 @@ namespace FoundriesFrontiers
         {
             DevStats.Bump(DevStats.TasksStarted);
             base.StartExecute();
-            OnStart();
+            long t0 = startTimer.Begin();
+            try { OnStart(); }
+            finally { startTimer.End(t0); }
         }
 
         /// <summary>
@@ -119,7 +134,9 @@ namespace FoundriesFrontiers
 
         public sealed override bool ContinueExecute(float dt)
         {
-            return OnTick(dt);
+            long t0 = tickTimer.Begin();
+            try { return OnTick(dt); }
+            finally { tickTimer.End(t0); }
         }
 
         public sealed override void FinishExecute(bool cancelled)

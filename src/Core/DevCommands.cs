@@ -53,8 +53,10 @@ namespace FoundriesFrontiers
                 .EndSubCommand()
 
                 .BeginSubCommand("debug")
-                    .WithDescription("Toggle live state labels above every villager")
-                    .HandleWith(args => OnDebugToggle(sapi, mod))
+                    .WithDescription("Toggle live state labels above every villager. /ff debug perf [reset] shows the time each system costs")
+                    .WithArgs(sapi.ChatCommands.Parsers.OptionalWord("what"),
+                              sapi.ChatCommands.Parsers.OptionalWord("reset"))
+                    .HandleWith(args => OnDebug(sapi, mod, args))
                 .EndSubCommand()
 
                 .BeginSubCommand("goto")
@@ -477,6 +479,22 @@ namespace FoundriesFrontiers
             return TextCommandResult.Success(
                 "Advanced " + days + " day(s). Now day " + (int)after + ".\n" +
                 "Note: this moves the world clock, so weather, crops and hunger jump too.");
+        }
+
+        private static TextCommandResult OnDebug(ICoreServerAPI sapi, FoundriesFrontiersMod mod, TextCommandCallingArgs args)
+        {
+            string what = (args[0] as string)?.ToLowerInvariant();
+            if (what == "perf")
+            {
+                if ((args[1] as string)?.ToLowerInvariant() == "reset")
+                {
+                    DevStats.ResetTiming();
+                    return TextCommandResult.Success("Timings reset.");
+                }
+                return TextCommandResult.Success(DevStats.TimingReport());
+            }
+            if (!string.IsNullOrEmpty(what)) return TextCommandResult.Error("/ff debug, or /ff debug perf [reset].");
+            return OnDebugToggle(sapi, mod);
         }
 
         private static TextCommandResult OnDebugToggle(ICoreServerAPI sapi, FoundriesFrontiersMod mod)

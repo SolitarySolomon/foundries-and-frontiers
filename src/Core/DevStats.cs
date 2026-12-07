@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Text;
 
 namespace FoundriesFrontiers
@@ -49,7 +50,101 @@ namespace FoundriesFrontiers
         public static void Reset()
         {
             lock (counters) { counters.Clear(); }
+            ResetTiming();
             since = DateTime.UtcNow;
+        }
+
+        /// <summary>Zeroes the timers only, leaving the counters alone.</summary>
+        public static void ResetTiming()
+        {
+            lock (timers)
+            {
+                foreach (PerfTimer t in timers.Values) t.Clear();
+            }
+            timingSince = DateTime.UtcNow;
+        }
+
+        // --- timing ------------------------------------------------------------------
+        //
+        // Wall time spent in each of the mod's systems, so the cost of a village can be
+        // read in game instead of guessed at. Every site asks for its timer once, when it
+        // is built or first used, and keeps the object: the per-call cost is two reads of
+        // the high resolution clock and four field writes, with no lookup, no lock and no
+        // allocation. Nothing at all when Performance.MeasureTiming is off.
+
+        private static readonly Dictionary<string, PerfTimer> timers = new Dictionary<string, PerfTimer>();
+        private static DateTime timingSince = DateTime.UtcNow;
+
+        /// <summary>Whether timers record. Set from config at load and on reload.</summary>
+        public static bool TimingOn = true;
+
+        // The system-level timers. Declared after the dictionary on purpose: static
+        // fields initialise in the order they are written. AI tasks get theirs by class,
+        // from FFTaskBase.
+        public static readonly PerfTimer PathSearch = Timer("path.search");
+        public static readonly PerfTimer DayCheck = Timer("day.check_every_5s");
+        public static readonly PerfTimer DaySimulate = Timer("day.simulate");
+        public static readonly PerfTimer WorkScan = Timer("scan.work_targets");
+        public static readonly PerfTimer FacilityScan = Timer("scan.facilities");
+        public static readonly PerfTimer ClaimPlot = Timer("scan.plot_claim_and_siting");
+        public static readonly PerfTimer Save = Timer("save.registry");
+
+        /// <summary>The timer of this name, made on first ask. Call once and keep it.</summary>
+        public static PerfTimer Timer(string name)
+        {
+            lock (timers)
+            {
+                if (!timers.TryGetValue(name, out PerfTimer t))
+                {
+                    t = new PerfTimer(name);
+                    timers[name] = t;
+                }
+                return t;
+            }
+        }
+
+        /// <summary>
+        /// The timing table: calls, share of wall time, average and worst single call,
+        /// most expensive first.
+        /// </summary>
+        public static string TimingReport()
+        {
+            if (!TimingOn) return "Timing is off (Performance.MeasureTiming in the config).";
+
+            double seconds = Math.Max(1.0, (DateTime.UtcNow - timingSince).TotalSeconds);
+            var rows = new List<PerfTimer>();
+            lock (timers)
+            {
+                foreach (PerfTimer t in timers.Values) if (t.Calls > 0) rows.Add(t);
+            }
+            if (rows.Count == 0) return "No timings recorded yet.";
+
+            rows.Sort((a, b) => b.Ticks.CompareTo(a.Ticks));
+
+            var sb = new StringBuilder();
+            sb.AppendLine("Timings over " + (int)seconds + " s. ms/s is milliseconds of server time per real");
+            sb.AppendLine("second: the server has 1000 to spend, about 33 per tick.");
+            sb.AppendLine("  " + "system".PadRight(36) + "calls".PadLeft(9) + "ms/s".PadLeft(9)
+                          + "avg us".PadLeft(10) + "max ms".PadLeft(9));
+
+            double total = 0;
+            foreach (PerfTimer t in rows)
+            {
+                double ms = t.Ticks * 1000.0 / Stopwatch.Frequency;
+                double maxMs = t.MaxTicks * 1000.0 / Stopwatch.Frequency;
+                double avgUs = ms * 1000.0 / t.Calls;
+                total += ms;
+                sb.AppendLine("  " + t.Name.PadRight(36) + t.Calls.ToString().PadLeft(9)
+                              + (ms / seconds).ToString("0.000").PadLeft(9)
+                              + avgUs.ToString("0.0").PadLeft(10)
+                              + maxMs.ToString("0.00").PadLeft(9));
+            }
+
+            // Plot siting can run inside a work task's think, and a work scan inside a
+            // work task's tick, so the rows overlap and the sum is an upper bound.
+            sb.Append("  " + "total (upper bound, rows overlap)".PadRight(45)
+                      + (total / seconds).ToString("0.000").PadLeft(9));
+            return sb.ToString();
         }
 
         public static string Report()
@@ -79,5 +174,32 @@ namespace FoundriesFrontiers
                 return sb.ToString().TrimEnd();
             }
         }
+    }
+
+    /// <summary>
+    /// Accumulated wall time for one system. Main thread only, like everything it times.
+    /// </summary>
+    public sealed class PerfTimer
+    {
+        public readonly string Name;
+        public long Calls;
+        public long Ticks;
+        public long MaxTicks;
+
+        internal PerfTimer(string name) { Name = name; }
+
+        /// <summary>The start stamp to hand back to End, or zero when timing is off.</summary>
+        public long Begin() => DevStats.TimingOn ? Stopwatch.GetTimestamp() : 0;
+
+        public void End(long started)
+        {
+            if (started == 0) return;
+            long took = Stopwatch.GetTimestamp() - started;
+            Calls++;
+            Ticks += took;
+            if (took > MaxTicks) MaxTicks = took;
+        }
+
+        internal void Clear() { Calls = 0; Ticks = 0; MaxTicks = 0; }
     }
 }

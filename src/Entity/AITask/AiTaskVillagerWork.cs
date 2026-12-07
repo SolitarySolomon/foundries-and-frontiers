@@ -326,7 +326,10 @@ namespace FoundriesFrontiers
 
             scanTruncated = false;
 
-            BlockPos found = FindWork(village, Plot);
+            long scanStarted = DevStats.WorkScan.Begin();
+            BlockPos found;
+            try { found = FindWork(village, Plot); }
+            finally { DevStats.WorkScan.End(scanStarted); }
             if (found == null)
             {
                 // Nothing to do here today. Not a failure, and not worth walking to the

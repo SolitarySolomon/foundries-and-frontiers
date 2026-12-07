@@ -75,6 +75,11 @@ public class VillagerAStarNew
 	public const string StatUnloaded = "path.search_unloaded";
 	public const string StatExhausted = "path.search_exhausted";
 
+	// Nodes taken off the open set, summed over every search. Divided by path.found plus
+	// path.failed it is the average size of a search, the number that decides what the
+	// pathfinder costs.
+	public const string StatExpansions = "path.expansions";
+
 	public const float stepHeight = 1.2f;
 
 	// Capped at 2 so villagers don't ragdoll off 3-5 block ledges. The traversable()
@@ -135,6 +140,14 @@ public class VillagerAStarNew
 	/// avoidance. Excluded from its own crowd.</param>
 	public List<VillagerPathNode> FindPath(BlockPos start, BlockPos end, Vintagestory.API.Common.Entities.Entity owner = null, int searchDepth = 12000)
 	{
+		// CHANGED FROM UPSTREAM: timed, for /ff debug perf.
+		long t0 = DevStats.PathSearch.Begin();
+		try { return FindPathUntimed(start, end, owner, searchDepth); }
+		finally { DevStats.PathSearch.End(t0); }
+	}
+
+	private List<VillagerPathNode> FindPathUntimed(BlockPos start, BlockPos end, Vintagestory.API.Common.Entities.Entity owner, int searchDepth)
+	{
 		if (start == null || end == null) return null;
 
 		// CHANGED FROM UPSTREAM: Begin() was never called. The accessor caches the last two
@@ -189,7 +202,10 @@ public class VillagerAStarNew
 			closedSet.Add(current);
 
 			if (current.BlockPos.Equals(end))
+			{
+				DevStats.Bump(StatExpansions, iterations);
 				return current.RetracePath();
+			}
 
 			foreach (Cardinal cardinal in Cardinal.ALL)
 			{
@@ -234,6 +250,8 @@ public class VillagerAStarNew
 		}
 
 		DevStats.Bump(StatExhausted);
+		// The loop condition counts one past the last expansion on its way out.
+		DevStats.Bump(StatExpansions, iterations - 1);
 		Refuse(refusalKey, nowMs);
 		return null;
 	}
