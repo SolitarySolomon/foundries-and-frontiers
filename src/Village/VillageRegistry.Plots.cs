@@ -711,10 +711,12 @@ namespace FoundriesFrontiers
             // while the crate was missing: the corners of that square were never
             // somewhere the crate could go.
             //
-            // **Held whether or not the crate is standing.** Held only while it was
-            // missing, a house could go up across an arm while the crate stood, and when
-            // the crate was later lost the repair walked that arm, found the air in the
-            // house's room free, and put the crate on its floor or its roof.
+            // Only while the crate is missing. Held always, it left a tier 0 lumberjack
+            // four possible woodlot centres in a claim of 24 (a plot within nine blocks
+            // of either axis crosses an arm), and still did not keep a crate out of a
+            // house that predated it. PlaceStorehouse now refuses any spot inside a
+            // building site or a plot itself, which covers both.
+            if (!village.HasStorehouse)
             {
                 int cx = village.CentreX, cz = village.CentreZ;
                 int reach = StorehouseReach, side = StorehouseAccess;

@@ -126,6 +126,7 @@ namespace FoundriesFrontiers
                     case EnumWellResult.Dug: dug++; refusedTiles?.Remove((x, z)); break;
                     case EnumWellResult.AlreadyWet: refusedTiles?.Remove((x, z)); break;
                     case EnumWellResult.Unreachable: unreachable++; break;
+                    case EnumWellResult.Occupied: unreachable++; refusedTiles?.Remove((x, z)); break;
                     case EnumWellResult.Refused:
                         refused++;
                         (refusedTiles ??= new HashSet<(int, int)>()).Add((x, z));
@@ -406,7 +407,9 @@ namespace FoundriesFrontiers
             {
                 switch (DigWell(ba, water, x, z))
                 {
-                    case EnumWellResult.Dug: dug++; break;
+                    case EnumWellResult.Dug: dug++; refusedHere.Remove((x, z)); break;
+                    case EnumWellResult.AlreadyWet: refusedHere.Remove((x, z)); break;
+                    case EnumWellResult.Occupied: unreachable++; refusedHere.Remove((x, z)); break;
                     case EnumWellResult.Unreachable: unreachable++; break;
                     case EnumWellResult.Refused: refused++; refusedHere.Add((x, z)); break;
                 }
@@ -469,7 +472,17 @@ namespace FoundriesFrontiers
             Unreachable,
 
             /// <summary>Water is already here. Settled, and nothing was refused.</summary>
-            AlreadyWet
+            AlreadyWet,
+
+            /// <summary>
+            /// A crop is standing on it. Not settled, like Unreachable, but the column
+            /// was seen and nothing refuses it for good, so a record that it was refused
+            /// is out of date. Kept apart from Unreachable for exactly that: a column
+            /// refused once for a reason that later went away was sown by the farmer, and
+            /// read as merely unseen it stayed in the refused record, was never held bare
+            /// again, and the field never latched.
+            /// </summary>
+            Occupied
         }
 
         private EnumWellResult DigWell(IBlockAccessor ba, Block water, int x, int z)
@@ -509,6 +522,20 @@ namespace FoundriesFrontiers
             // them refused all four wells, got flagged watered, and stayed dry forever.
             // A tilled square is ground this village made and is free to unmake.
             if (ba.GetBlockEntity(at) != null && ba.GetBlock(at) is not BlockFarmland)
+            {
+                return EnumWellResult.Refused;
+            }
+
+            // **Nor under anything standing on it.** The ground search stops at the soil,
+            // not at a chest, sign or barrel sitting on the soil, so the block-entity
+            // test above looked at the soil and the well was dug underneath, leaving the
+            // chest standing over water. A crop or a dead crop is asked about below, and
+            // anything a body walks through (tall grass, a snow layer) is not in the way.
+            Block onTop = ba.GetBlock(at.UpCopy());
+            if (onTop != null && onTop.BlockId != 0
+                && onTop is not BlockCrop
+                && !(onTop.Code != null && onTop.FirstCodePart() == "deadcrop")
+                && (onTop.EntityClass != null || onTop.Replaceable < 6000))
             {
                 return EnumWellResult.Refused;
             }
@@ -566,7 +593,7 @@ namespace FoundriesFrontiers
             Block standing = ba.GetBlock(at.UpCopy());
             if (standing is BlockCrop || (standing?.Code != null && standing.FirstCodePart() == "deadcrop"))
             {
-                return EnumWellResult.Unreachable;
+                return EnumWellResult.Occupied;
             }
 
             // Solid layer emptied, fluid layer filled. Writing water into the solid layer

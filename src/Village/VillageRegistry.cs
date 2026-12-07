@@ -1335,11 +1335,14 @@ namespace FoundriesFrontiers
         /// Forgets the backoff on a village's repairs. A forced day is somebody asking for
         /// the repair to run now, and the calendar does not move for one, so without this
         /// every forced day after a refusal skipped the repair in silence.
+        /// Only the wait is lifted. The reason, whether anybody was told, and the try
+        /// count stay, so ten forced days on a shoreline are ten quiet retries rather
+        /// than ten warnings and ten chat lines.
         /// </summary>
         private void ResetRepairBackoff(Village v)
         {
-            repairRefusals.Remove((v.Id, RepairCairn));
-            repairRefusals.Remove((v.Id, RepairStorehouse));
+            if (repairRefusals.TryGetValue((v.Id, RepairCairn), out RepairRefusal c)) c.NotBefore = 0;
+            if (repairRefusals.TryGetValue((v.Id, RepairStorehouse), out RepairRefusal s)) s.NotBefore = 0;
         }
 
         /// <summary>
@@ -2172,6 +2175,14 @@ namespace FoundriesFrontiers
                         village.CentreY,
                         village.CentreZ + facing.Normali.Z * dist, 0);
 
+                    // **Not inside anything already laid out.** IsFree reads the air in a
+                    // house's room as free, so a spot under a building put the crate on
+                    // its floor or, after the climb, on its roof; a spot in a field put
+                    // it among the crops. Asked here, at the one place a crate is placed,
+                    // because a reservation at siting cannot cover a building that
+                    // predates it or one placed by hand.
+                    if (StorehouseSpotTaken(village, pos.X, pos.Z)) continue;
+
                     for (int i = 0; i < 8 && !IsFree(ba, pos); i++) pos.Y++;
                     if (!IsFree(ba, pos)) continue;
                     for (int i = 0; i < 8 && IsFree(ba, pos.DownCopy()); i++) pos.Y--;
@@ -2206,6 +2217,22 @@ namespace FoundriesFrontiers
             sapi.Logger.Notification("[F&F] No room for {0}'s storehouse near {1}.", village.Name, village.Centre);
             refusal = "there is no open, dry ground for it two to four blocks out from the centre";
             return null;
+        }
+
+        /// <summary>
+        /// Whether a crate spot, with the step around it a hauler stands on, falls in any
+        /// village's building site (built or waiting) or live plot.
+        /// </summary>
+        private bool StorehouseSpotTaken(Village village, int x, int z)
+        {
+            int a = StorehouseAccess;
+            if (OverlapsASite(village, x - a, z - a, a * 2 + 1, a * 2 + 1)) return true;
+
+            foreach (Village v in byId.Values)
+            {
+                if (OverlappingIn(v, x, z, x, z, a) != null) return true;
+            }
+            return false;
         }
 
         /// <summary>
