@@ -502,39 +502,58 @@ namespace FoundriesFrontiers
         }
 
         /// <summary>
-        /// Where to send a worker to act on a block: the block itself if a body can
-        /// occupy it, otherwise the space on top of it if that is open.
+        /// Where to send a worker to act on a block. The block itself, except for a field
+        /// worker whose target is full-height ground: then the cell on top of it.
         ///
         /// **The pathfinder only arrives at its goal cell exactly, and it only ever puts a
         /// node where feet go.** It expands sideways from the start and settles each node
-        /// on the air above solid ground, so a goal inside the ground is never matched:
-        /// the search runs its full twelve thousand expansions, is refused, and the
-        /// refusal is cached. A till or sow target is the soil or farmland block itself,
-        /// so every walk to one failed, and farmers only ever worked the squares already
-        /// within arm's reach of where they stood. A fresh superflat field is nothing but
-        /// such targets, which is why it showed there. Crops and logs stand above the
-        /// ground and were reachable all along. A block with something solid on top (a
-        /// quarry face) keeps the old goal; that is a separate matter.
+        /// on the air above solid ground, so a goal inside full-height ground is never
+        /// matched: the search runs out, is refused, and the refusal is cached. A till
+        /// target is the soil block itself, so every walk to one failed, and farmers only
+        /// worked the squares already within reach of where they stood. A fresh superflat
+        /// field is nothing but such targets, which is why it showed there.
+        ///
+        /// **Only full-height ground, and only for fields.** Stepping onto a block shorter
+        /// than one (farmland, a hen box, a trough, a loose stone, a snow layer) leaves the
+        /// node inside that block's own cell, so those are reached at their own cell and
+        /// raising the goal would break them; farmland is sown at its own cell from a
+        /// farmland start, as it always was. And a digger, quarrier or miner sent on top
+        /// of the block it is about to cut would cut the ground from under itself and sink
+        /// out of reach of the next one, so every other trade keeps the old goal.
+        ///
+        /// A snow layer on the soil is walked in, not on, so the cell above the soil is
+        /// still the goal under snow, as long as the cell over that is open.
         /// </summary>
         private BlockPos WalkGoalFor(BlockPos target)
         {
-            if (target == null) return null;
+            if (target == null || PlotKind != EnumPlotKind.Field) return target;
             IBlockAccessor ba = entity.World.BlockAccessor;
 
-            if (!Solid(ba, target)) return target;
+            if (CollisionTop(ba, target) < 1f) return target;
 
             BlockPos up = target.UpCopy();
-            if (Solid(ba, up)) return target;
             if (ba.GetBlock(up, BlockLayersAccess.Fluid)?.IsLiquid() == true) return target;
+            if (CollisionTop(ba, up) >= 1f) return target;
+            if (CollisionTop(ba, up.UpCopy()) > 0f) return target;
             return up;
         }
 
-        private static bool Solid(IBlockAccessor ba, BlockPos pos)
+        /// <summary>
+        /// The top of a block's collision in its own cell: 0 for nothing solid, 1 for a
+        /// full block, between for a slab, farmland or a snow layer.
+        /// </summary>
+        private static float CollisionTop(IBlockAccessor ba, BlockPos pos)
         {
             Block b = ba.GetBlock(pos);
-            if (b == null || b.Id == 0) return false;
+            if (b == null || b.Id == 0) return 0f;
             Cuboidf[] boxes = b.GetCollisionBoxes(ba, pos);
-            return boxes != null && boxes.Length > 0;
+            if (boxes == null) return 0f;
+            float top = 0f;
+            foreach (Cuboidf box in boxes)
+            {
+                if (box != null && box.Y2 > top) top = box.Y2;
+            }
+            return top;
         }
 
         private bool TickWorking(Village village)
