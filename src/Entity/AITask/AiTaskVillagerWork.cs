@@ -407,7 +407,7 @@ namespace FoundriesFrontiers
             Target = found;
             Step = EnumWorkStep.Travelling;
             stepStartedAt = Now;
-            Villager.OrderGoto(Target, MoveSpeeds.Walk);
+            Villager.OrderGoto(WalkGoalFor(Target), MoveSpeeds.Walk);
             return true;
         }
 
@@ -432,9 +432,10 @@ namespace FoundriesFrontiers
 
             if (Now - stepStartedAt > FFConfig.Current.Work.GiveUpAfterSec)
             {
+                string reason = Villager.GotoTarget == null ? Villager.LastGotoResult : "still walking";
                 Villager.CancelGoto();
                 DevStats.Bump(StatGaveUpWalking);
-                GiveUpOnTarget("could not reach " + Target + " in time");
+                GiveUpOnTarget("could not reach " + Target + " in time", reason);
                 return true;
             }
 
@@ -448,11 +449,11 @@ namespace FoundriesFrontiers
                 if (failuresHere > 3)
                 {
                     GiveUpOnTarget("gave up on " + Target + " after " + failuresHere + " tries ("
-                                   + Villager.LastGotoResult + ")");
+                                   + Villager.LastGotoResult + ")", Villager.LastGotoResult);
                     return true;
                 }
                 nextGotoRetryAt = Now + GotoRetrySec;
-                Villager.OrderGoto(Target, MoveSpeeds.Walk);
+                Villager.OrderGoto(WalkGoalFor(Target), MoveSpeeds.Walk);
             }
 
             return true;
@@ -465,13 +466,19 @@ namespace FoundriesFrontiers
         /// On a superflat world seven farmers each logged "gave up on x, 2, z after 4
         /// tries" several times a second: every target in the field was refused, the
         /// four retries all hit the pathfinder's cached refusal inside a second, and the
-        /// next target was chosen at once and refused the same way. Now the first give-up
-        /// of a run is logged, then one line at the fifth with the pathfinder's last
-        /// reason, and nothing more until a target is reached; and each give-up in a row
-        /// doubles the pause before the next target is chosen, from 5 seconds to 2
+        /// next target was chosen at once and refused the same way. (The refusals
+        /// themselves were the goal cell: see <see cref="WalkGoalFor"/>.) Now the first
+        /// give-up of a run is logged, then one line at the fifth with the pathfinder's
+        /// last reason, and nothing more until a target is reached; and each give-up in a
+        /// row doubles the pause before the next target is chosen, from 5 seconds to 2
         /// minutes.
+        ///
+        /// The target is skipped for longer than the pause. With the skip shorter, from
+        /// the sixth give-up on every target came back into play before the next choice,
+        /// and a worker who had not moved alternated between the same two nearest
+        /// unreachable targets for good, never trying a reachable one further off.
         /// </summary>
-        private void GiveUpOnTarget(string why)
+        private void GiveUpOnTarget(string why, string gotoReason)
         {
             unreachableStreak++;
 
@@ -480,17 +487,54 @@ namespace FoundriesFrontiers
             {
                 Note("cannot reach any of its last " + unreachableStreak + " targets"
                      + (Plot != null ? " in plot #" + Plot.Id : "")
-                     + ", last because: " + Villager.LastGotoResult
+                     + ", last because: " + gotoReason
                      + ". Slowing down and not saying so again until one is reached");
             }
 
-            Skip(Target, SkipUnreachableSec);
+            double pause = Math.Min(UnreachableBackoffMaxSec, 5.0 * Math.Pow(2, Math.Min(unreachableStreak - 1, 10)));
+
+            Skip(Target, Math.Max(SkipUnreachableSec, pause * 3));
             Target = null;
             failuresHere = 0;
             Step = EnumWorkStep.Choosing;
 
-            double pause = Math.Min(UnreachableBackoffMaxSec, 5.0 * Math.Pow(2, Math.Min(unreachableStreak - 1, 10)));
             nextActionAt = Math.Max(nextActionAt, Now + pause);
+        }
+
+        /// <summary>
+        /// Where to send a worker to act on a block: the block itself if a body can
+        /// occupy it, otherwise the space on top of it if that is open.
+        ///
+        /// **The pathfinder only arrives at its goal cell exactly, and it only ever puts a
+        /// node where feet go.** It expands sideways from the start and settles each node
+        /// on the air above solid ground, so a goal inside the ground is never matched:
+        /// the search runs its full twelve thousand expansions, is refused, and the
+        /// refusal is cached. A till or sow target is the soil or farmland block itself,
+        /// so every walk to one failed, and farmers only ever worked the squares already
+        /// within arm's reach of where they stood. A fresh superflat field is nothing but
+        /// such targets, which is why it showed there. Crops and logs stand above the
+        /// ground and were reachable all along. A block with something solid on top (a
+        /// quarry face) keeps the old goal; that is a separate matter.
+        /// </summary>
+        private BlockPos WalkGoalFor(BlockPos target)
+        {
+            if (target == null) return null;
+            IBlockAccessor ba = entity.World.BlockAccessor;
+
+            if (!Solid(ba, target)) return target;
+
+            BlockPos up = target.UpCopy();
+            if (Solid(ba, up)) return target;
+            if (ba.GetBlock(up, BlockLayersAccess.Fluid)?.IsLiquid() == true) return target;
+            return up;
+        }
+
+        private static bool Solid(IBlockAccessor ba, BlockPos pos)
+        {
+            Block b = ba.GetBlock(pos);
+            if (b == null || b.Id == 0) return false;
+            Cuboidf[] boxes = b.GetCollisionBoxes(ba, pos);
+            return boxes != null && boxes.Length > 0;
         }
 
         private bool TickWorking(Village village)
@@ -514,7 +558,7 @@ namespace FoundriesFrontiers
             {
                 Step = EnumWorkStep.Travelling;
                 stepStartedAt = Now;
-                Villager.OrderGoto(Target, MoveSpeeds.Walk);
+                Villager.OrderGoto(WalkGoalFor(Target), MoveSpeeds.Walk);
                 return true;
             }
 
