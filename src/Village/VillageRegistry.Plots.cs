@@ -398,6 +398,8 @@ namespace FoundriesFrontiers
         {
             if (village?.Plots == null) return;
 
+            double today = sapi.World.Calendar.TotalDays;
+
             foreach (EnumPlotKind kind in (EnumPlotKind[])Enum.GetValues(typeof(EnumPlotKind)))
             {
                 int cap = PlotCapFor(village, kind);
@@ -410,30 +412,10 @@ namespace FoundriesFrontiers
                     else if (p.State == EnumPlotState.Exhausted) exhausted++;
                 }
 
-                if (workable > cap)
-                {
-                    VillagePlot spare = FurthestIdle(village, kind, p => p.IsWorkable);
-                    if (spare != null)
-                    {
-                        if (Regrows(kind))
-                        {
-                            spare.State = EnumPlotState.Exhausted;
-                            spare.QuietUntilTotalDays = -1;
-                            exhausted++;
-                            Retired(village, spare, "is more than it needs and rests until it is wanted");
-                        }
-                        else if (spare.LifetimeYield <= 0)
-                        {
-                            spare.State = EnumPlotState.Abandoned;
-                            Retired(village, spare, "is more than it needs and was never worked, so the ground is given back");
-                        }
-                        workable--;
-                    }
-                }
-
-                // Kept ground waiting to be taken back, but never more than the village
-                // could take back at once. The rest goes.
-                if (Regrows(kind) && exhausted > 0 && workable + exhausted > cap)
+                // Kept ground waiting to be taken back: as much as the village could want
+                // at once, no more. Counted before today's retirement, so a plot rested
+                // today is not given up in the same breath.
+                if (Regrows(kind) && exhausted > cap)
                 {
                     VillagePlot old = FurthestIdle(village, kind, p => p.State == EnumPlotState.Exhausted);
                     if (old != null)
@@ -442,8 +424,38 @@ namespace FoundriesFrontiers
                         Retired(village, old, "has not been wanted and its ground is given back");
                     }
                 }
+
+                if (workable > cap)
+                {
+                    // Only a plot that has sat unworked for days, and is not merely resting
+                    // between jobs. A worker between plots, a trade that is momentarily
+                    // short of hands, or a plot sited by hand an hour ago is not surplus.
+                    VillagePlot spare = FurthestIdle(village, kind,
+                        p => p.IsWorkable && !p.IsQuiet(today) && today - p.LastWorkedTotalDays >= RetireIdleDays);
+                    if (spare != null)
+                    {
+                        if (Regrows(kind))
+                        {
+                            spare.State = EnumPlotState.Exhausted;
+                            spare.QuietUntilTotalDays = -1;
+                            Retired(village, spare, "is more than it needs and rests until it is wanted");
+                        }
+                        else if (spare.LifetimeYield <= 0)
+                        {
+                            spare.State = EnumPlotState.Abandoned;
+                            Retired(village, spare, "is more than it needs and was never worked, so the ground is given back");
+                        }
+                    }
+                }
             }
         }
+
+        /// <summary>
+        /// How long a workable plot must have gone unworked before it can be called
+        /// surplus. Long enough that a worker between plots, a trade briefly without
+        /// hands, or a plot just sited by command is not given up.
+        /// </summary>
+        private const double RetireIdleDays = 3;
 
         private void Retired(Village village, VillagePlot plot, string why)
         {
