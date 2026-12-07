@@ -480,11 +480,14 @@ namespace FoundriesFrontiers
 
                 if (workable > cap)
                 {
-                    // Only a plot that has sat unworked for days, and is not merely resting
-                    // between jobs. A worker between plots, a trade that is momentarily
-                    // short of hands, or a plot sited by hand an hour ago is not surplus.
+                    // Only a plot nothing has been produced on for days. A worker between
+                    // plots, a trade briefly short of hands, or a plot sited by hand an hour
+                    // ago is not surplus. Resting (quiet) does not protect it: a plot goes
+                    // quiet exactly when a worker swept it and found nothing to do, which is
+                    // the best sign it is not needed, and protecting it kept a surplus plot
+                    // cycling between quiet and claimed so it never retired.
                     VillagePlot spare = FurthestIdle(village, kind,
-                        p => p.IsWorkable && !p.IsQuiet(today) && today - p.LastWorkedTotalDays >= RetireIdleDays);
+                        p => p.IsWorkable && today - p.LastWorkedTotalDays >= RetireIdleDays);
                     if (spare != null)
                     {
                         if (Regrows(kind))
@@ -1160,9 +1163,10 @@ namespace FoundriesFrontiers
                 && village.CentreX >= minX && village.CentreX <= maxX
                 && village.CentreZ >= minZ && village.CentreZ <= maxZ) return true;
 
-            // The spots PlaceStorehouse can choose, and the step around each. It searches
-            // straight out along the four directions, not a square, so this is a cross
-            // three wide reaching four out, rather than the nine by nine it used to hold
+            // The spots PlaceStorehouse can choose, and the gap round each that its spot
+            // test asks of a building (StorehouseClearance on every side, the tips
+            // included). It searches straight out along the four directions, not a
+            // square, so this is a cross, rather than the nine by nine it used to hold
             // while the crate was missing: the corners of that square were never
             // somewhere the crate could go.
             //
@@ -1174,7 +1178,7 @@ namespace FoundriesFrontiers
             if (!village.HasStorehouse)
             {
                 int cx = village.CentreX, cz = village.CentreZ;
-                int reach = StorehouseReach, side = StorehouseClearance;
+                int side = StorehouseClearance, reach = StorehouseReach + side;
                 if (Overlaps(minX, minZ, maxX, maxZ, cx - reach, cz - side, cx + reach, cz + side)) return true;
                 if (Overlaps(minX, minZ, maxX, maxZ, cx - side, cz - reach, cx + side, cz + reach)) return true;
             }
