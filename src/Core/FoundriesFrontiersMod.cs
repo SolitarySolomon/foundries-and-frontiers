@@ -119,6 +119,7 @@ namespace FoundriesFrontiers
             // loads a different world gets the first world's blocks built into the
             // second one's houses.
             MaterialRemap.Reset();
+            SafeDrops.Reset();
             this.sapi = sapi;
 
             Log("Foundries & Frontiers {0} starting (game {1})",

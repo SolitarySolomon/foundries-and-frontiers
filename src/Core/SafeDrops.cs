@@ -19,6 +19,30 @@ namespace FoundriesFrontiers
     {
         private static readonly HashSet<string> warned = new HashSet<string>();
 
+        /// <summary>
+        /// Ids of the blocks that threw. Block ids belong to one world, so this is emptied
+        /// at every server start by <see cref="Reset"/>.
+        /// </summary>
+        private static readonly HashSet<int> throwing = new HashSet<int>();
+
+        /// <summary>Forgets everything, for a new world.</summary>
+        public static void Reset()
+        {
+            lock (warned) { warned.Clear(); throwing.Clear(); }
+        }
+
+        /// <summary>
+        /// Whether this block has thrown when asked for its drops. The engine's own break
+        /// asks the same question, so a job must leave such a block alone entirely, not
+        /// just treat it as dropping nothing. Cheap when nothing has ever thrown, which
+        /// is the normal case, because the scans ask it of every block they look at.
+        /// </summary>
+        public static bool Throws(Block block)
+        {
+            if (block == null) return false;
+            lock (warned) return throwing.Count > 0 && throwing.Contains(block.Id);
+        }
+
         public static ItemStack[] Of(Block block, IWorldAccessor world, BlockPos pos)
         {
             if (block == null) return null;
@@ -30,7 +54,11 @@ namespace FoundriesFrontiers
             {
                 string code = block.Code?.ToShortString() ?? "?";
                 bool first;
-                lock (warned) first = warned.Add(code);
+                lock (warned)
+                {
+                    first = warned.Add(code);
+                    throwing.Add(block.Id);
+                }
                 if (first)
                 {
                     world?.Logger?.Warning(

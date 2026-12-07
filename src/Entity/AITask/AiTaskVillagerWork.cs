@@ -431,7 +431,7 @@ namespace FoundriesFrontiers
             // trunk first and the rest of the tree comes down after it, so the block that
             // was the target is gone while the work very much is not.
             Block block = entity.World.BlockAccessor.GetBlock(Target);
-            if (!IsTarget(block, Target) && !StillBusyAt(Target))
+            if ((!IsTarget(block, Target) && !StillBusyAt(Target)) || SafeDrops.Throws(block))
             {
                 Target = null;
                 Step = EnumWorkStep.Choosing;
@@ -717,7 +717,7 @@ namespace FoundriesFrontiers
 
                     Block block = ba.GetBlock(pos);
                     if (block == null || block.Id == 0) continue;
-                    if (!IsTarget(block, pos)) continue;
+                    if (SafeDrops.Throws(block) || !IsTarget(block, pos)) continue;
 
                     double d = entity.Pos.SquareDistanceTo(pos.ToVec3d().Add(0.5, 0, 0.5));
                     if (d >= bestDist) continue;
@@ -1042,6 +1042,11 @@ namespace FoundriesFrontiers
             if (!ToolIsGoodEnough(block, pos)) return 0;
 
             ItemStack[] drops = SafeDrops.Of(block, entity.World, pos) ?? Array.Empty<ItemStack>();
+
+            // A block that threw when asked for its drops throws again inside the engine's
+            // own break, which asks the same question, so it is left standing. The scan and
+            // the target check skip it from now on.
+            if (SafeDrops.Throws(block)) return 0;
 
             // Break it with a drop multiplier of zero, because we have already taken the
             // drops above and are about to put them in the villager's hands. Breaking it
