@@ -62,6 +62,9 @@ public class VillagerAStarNew
 	private const byte DoorSwingOpen = 5;
 	private readonly Dictionary<(int, int, int, int), byte> doorVerdicts = new Dictionary<(int, int, int, int), byte>();
 
+	// The walker's village for this search, for the door claim test. Null for none.
+	private Village claimVillage;
+
 	// CHANGED FROM UPSTREAM: upstream kept the pathfinding entity in a field and set it
 	// once, because upstream had one pathfinder per villager. This mod has one shared
 	// pathfinder for the whole server, so there was no correct value to put in a field,
@@ -221,6 +224,9 @@ public class VillagerAStarNew
 
 		// Door state is read fresh for every search; see doorVerdicts.
 		doorVerdicts.Clear();
+		// CHANGED FROM UPSTREAM: whose doors these are depends on who walks. A land claim
+		// of the village's founder lets that village through; see LandClaims.
+		claimVillage = LandClaims.VillageOf(owner);
 
 		// Probe near block centre so narrow collision (fences, posts) is reliably detected, no diagonal slip-through.
 		centerOffsetX = 0.45 + _rng.NextDouble() * 0.10;
@@ -425,7 +431,7 @@ public class VillagerAStarNew
 		if (door == null) verdict = DoorNone;
 		else if (door.SwingCell) verdict = door.IsOpen ? DoorSwingOpen : DoorNone;
 		else if (door.IsOpen) verdict = DoorOpen;
-		else if (DoorPassage.MayOpen(world, reinforcement, door)) verdict = DoorOpenable;
+		else if (DoorPassage.MayOpen(world, reinforcement, door, claimVillage)) verdict = DoorOpenable;
 		else verdict = DoorShut;
 
 		doorVerdicts[key] = verdict;

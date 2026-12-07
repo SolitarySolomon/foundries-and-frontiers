@@ -248,7 +248,7 @@ namespace FoundriesFrontiers
                 if (door == null || door.IsOpen) continue;
 
                 ModSystemCache.Get(entity.Api, ref reinforcement);
-                if (!DoorPassage.MayOpen(world, reinforcement, door))
+                if (!DoorPassage.MayOpen(world, reinforcement, door, LandClaims.VillageOf(entity)))
                 {
                     Fail("door shut to villagers");
                     return false;

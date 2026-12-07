@@ -187,6 +187,17 @@ namespace FoundriesFrontiers
             return null;
         }
 
+        /// <summary>
+        /// The village a villager belongs to, for the founder exemption, or null for a
+        /// non-villager, one with no village, or one whose village has gone. Null is the
+        /// strict answer: every claim then stops it.
+        /// </summary>
+        public static Village VillageOf(Vintagestory.API.Common.Entities.Entity e)
+        {
+            if (e is not FFVillager v || v.VillageId == 0) return null;
+            return e.Api?.ModLoader?.GetModSystem<VillageRegistry>()?.Get(v.VillageId);
+        }
+
         /// <summary>Who to name in a message about this claim.</summary>
         public static string OwnerName(LandClaim claim)
         {

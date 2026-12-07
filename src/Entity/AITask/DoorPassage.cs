@@ -57,7 +57,8 @@ namespace FoundriesFrontiers
     ///    reinforcement system follows a multiblock back to its door);
     ///  - a door inside a land claim that does not allow use or traverse to everyone,
     ///    which is the engine's own rule for a null player (WorldMap.TestBlockAccess, the
-    ///    Traverse branch);
+    ///    Traverse branch), unless it is the founder's own claim and the config lets the
+    ///    founder's village in (see LandClaims);
     ///  - a story-locked door, a barred door still barred, a door that is not
     ///    handopenable (the heavy metal ones);
     ///  - a door with a breakOnTriggerChance (the crude door, 8%). With a null player
@@ -120,7 +121,7 @@ namespace FoundriesFrontiers
         /// <summary>
         /// Whether a villager may open this door. Read per call, never remembered.
         /// </summary>
-        public static bool MayOpen(IWorldAccessor world, ModSystemBlockReinforcement reinforcement, DoorRef d)
+        public static bool MayOpen(IWorldAccessor world, ModSystemBlockReinforcement reinforcement, DoorRef d, Village village = null)
         {
             if (world == null || d == null) return false;
 
@@ -130,15 +131,15 @@ namespace FoundriesFrontiers
             // of its own. An open one is still walked through, as a player could.
             if (d.Door == null || d.SwingCell) return false;
 
-            if (!DoorFree(world, reinforcement, d.Door)) return false;
+            if (!DoorFree(world, reinforcement, d.Door, village)) return false;
 
             // ToggleDoorState swings the pair too, so the pair has to be free as well. If
             // the pair cannot be looked at safely, the door is not opened.
             if (!TryPartner(world, d.Door, out BEBehaviorDoor pair)) return false;
-            return pair == null || DoorFree(world, reinforcement, pair);
+            return pair == null || DoorFree(world, reinforcement, pair, village);
         }
 
-        private static bool DoorFree(IWorldAccessor world, ModSystemBlockReinforcement reinforcement, BEBehaviorDoor door)
+        private static bool DoorFree(IWorldAccessor world, ModSystemBlockReinforcement reinforcement, BEBehaviorDoor door, Village village)
         {
             BlockBehaviorDoor bh = door?.doorBh;
             if (bh == null || door.Block == null || door.Pos == null) return false;
@@ -154,27 +155,22 @@ namespace FoundriesFrontiers
             bool free = true;
             bh.IterateOverEach(door.Pos, door.RotateYRad, door.InvertHandles, cell =>
             {
-                if (!CellFree(world, reinforcement, cell)) { free = false; return false; }
+                if (!CellFree(world, reinforcement, cell, village)) { free = false; return false; }
                 return true;
             });
             return free;
         }
 
-        private static bool CellFree(IWorldAccessor world, ModSystemBlockReinforcement reinforcement, BlockPos cell)
+        private static bool CellFree(IWorldAccessor world, ModSystemBlockReinforcement reinforcement, BlockPos cell, Village village)
         {
             // Any reinforcement at all, locked or not. A player who reinforced a door
             // meant it to be theirs.
             if (reinforcement != null && reinforcement.GetReinforcment(cell) != null) return false;
 
-            LandClaim[] claims = world.Claims?.Get(cell);
-            if (claims != null)
-            {
-                foreach (LandClaim claim in claims)
-                {
-                    if (claim != null && !claim.AllowUseEveryone && !claim.AllowTraverseEveryone) return false;
-                }
-            }
-            return true;
+            // The engine's Traverse rule for a null player, through the shared check, so the
+            // founder's own claims let their village through its own doors. With no village
+            // known (an opener since unloaded), every claim that refuses traverse refuses.
+            return LandClaims.Allows(village, cell, ClaimAccess.Traverse);
         }
 
         /// <summary>

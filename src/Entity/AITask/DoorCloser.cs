@@ -46,6 +46,7 @@ namespace FoundriesFrontiers
         {
             public BlockPos Pos;
             public long OpenerId;
+            public long VillageId;
             public long OpenedAtMs;
             public bool Passed;
         }
@@ -73,6 +74,7 @@ namespace FoundriesFrontiers
             {
                 Pos = doorPos.Copy(),
                 OpenerId = opener.EntityId,
+                VillageId = (opener as FFVillager)?.VillageId ?? 0,
                 OpenedAtMs = sapi.World.ElapsedMilliseconds,
             });
         }
@@ -125,7 +127,8 @@ namespace FoundriesFrontiers
             // Asked again: a door locked or claimed since it was opened is not touched.
             // A neighbouring chunk not loaded yet is a reason to wait, not a lock.
             if (!DoorPassage.PairLookupSafe(world, d)) return false;
-            if (!DoorPassage.MayOpen(world, reinforcement, d)) return true;
+            if (!DoorPassage.MayOpen(world, reinforcement, d,
+                sapi.ModLoader.GetModSystem<VillageRegistry>()?.Get(p.VillageId))) return true;
 
             if (!DoorPassage.SetOpen(world, d, false, opener))
             {
