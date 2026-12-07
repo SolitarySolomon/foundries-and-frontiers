@@ -548,7 +548,14 @@ namespace FoundriesFrontiers
                     Block ground = ba.GetBlock(new BlockPos(x, y, z, 0));
                     Block above = ba.GetBlock(new BlockPos(x, y + 1, z, 0));
 
-                    if (ground?.IsLiquid() == true || above?.IsLiquid() == true) wet++;
+                    // The fluid layer as well. A water plant (coontail, seagrass, reeds) sits
+                    // in the solid layer with the water in the fluid layer, and GetBlock
+                    // answers the plant, so a weedy pond read as dry ground.
+                    if (ground?.IsLiquid() == true || above?.IsLiquid() == true
+                        || ba.GetBlock(new BlockPos(x, y + 1, z, 0), BlockLayersAccess.Fluid)?.IsLiquid() == true)
+                    {
+                        wet++;
+                    }
                     if (WantsThisGround(kind, ground, above)) wanted++;
                 }
             }
