@@ -633,6 +633,17 @@ namespace FoundriesFrontiers
 
             if (Now < nextActionAt) { SwingAnimation(); return true; }
 
+            // Asked again at the swing: a claim can be laid between the scan and the walk
+            // ending. Not a failure of this block, so it is skipped for the long spell an
+            // unworkable one gets, and the next scan leaves the column alone anyway.
+            if (!LandClaims.AreaAllows(village, Target.X, Target.Z, Target.X, Target.Z))
+            {
+                Skip(Target, SkipUnworkableSec);
+                Target = null;
+                Step = EnumWorkStep.Choosing;
+                return true;
+            }
+
             BlockPos done = Target;
             DeferForFullHands = false;
             bool did = Work(done);
@@ -844,6 +855,10 @@ namespace FoundriesFrontiers
                 double dz = z + 0.5 - entity.Pos.Z;
                 double flat = dx * dx + dz * dz;
                 if (flat >= bestDist) continue;
+
+                // Nothing in a player's land claim is work, at any height in the column.
+                // One dictionary lookup for a column no claim reaches. See LandClaims.
+                if (!LandClaims.AreaAllows(village, x, z, x, z)) continue;
 
                 // **Per column, and walked to the ground that is actually there.**
                 //
@@ -1218,6 +1233,11 @@ namespace FoundriesFrontiers
             IBlockAccessor ba = entity.World.BlockAccessor;
             Block block = ba.GetBlock(pos);
             if (block == null || block.Id == 0) return 0;
+
+            // **And the claim gate.** Every job that breaks through here has already asked
+            // in its scan and at the swing; this is the last word, so a job that one day
+            // forgets cannot take a block out of a player's claim.
+            if (!LandClaims.AreaAllows(Home, pos.X, pos.Z, pos.X, pos.Z)) return 0;
 
             // **The tool gate lives here, not in each job.** Every block on the digger's
             // and the forager's lists is tier 0 today, so leaving the gate to the callers
