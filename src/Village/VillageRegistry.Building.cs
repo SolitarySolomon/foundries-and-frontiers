@@ -58,6 +58,8 @@ namespace FoundriesFrontiers
                 return null;
             }
 
+            ranked = AfterAGiveUp(village, ranked);
+
             string firstError = null;
             foreach (BuildingPlan plan in ranked)
             {
@@ -131,6 +133,11 @@ namespace FoundriesFrontiers
         public void ConsiderBuilding(Village village)
         {
             if (village == null) return;
+
+            // Before the open-site test, because a site waiting on materials is an open
+            // site, and the test is what kept a village from ever choosing again.
+            ExpireWaitingSites(village);
+
             if (OpenSites(village) > 0) return;
             if (Buildings == null || Buildings.Count == 0) return;
 
@@ -150,6 +157,91 @@ namespace FoundriesFrontiers
             {
                 sapi.Logger.VerboseDebug("[F&F] {0} is not building: {1}", village.Name, error);
             }
+        }
+
+        /// <summary>
+        /// Gives up any site that has waited too long for the village to afford it.
+        ///
+        /// A site is paid for in one go before the first block, and until then it sits in
+        /// Waiting holding the village's build slot. A village that had chosen something
+        /// beyond its means therefore never chose again: no time-out, and the daily choice
+        /// returns early while any site is open. Nothing was paid, so nothing is refunded,
+        /// but the refund path is the ordinary one in case a site was somehow paid and left
+        /// in Waiting.
+        /// </summary>
+        private void ExpireWaitingSites(Village village)
+        {
+            if (village?.BuildSites == null) return;
+
+            double now = sapi.World.Calendar.TotalDays;
+            double limit = FFConfig.Current.Build.WaitingGiveUpDays;
+
+            foreach (VillageBuildSite s in village.BuildSites)
+            {
+                if (s.State != EnumBuildState.Waiting || s.Paid) continue;
+
+                // Stamped in the future by a calendar rollback or a restored save: start the
+                // wait from today rather than never giving up.
+                if (s.StartedTotalDays > now) s.StartedTotalDays = now;
+                if (now - s.StartedTotalDays < limit) continue;
+
+                BuildingPlan plan = Buildings?.Get(s.PlanCode);
+
+                // Affordable today means the builder pays for it the moment they arrive.
+                // A site that waits for some other reason (nobody to build it, nobody able
+                // to reach it) is not one the village is priced out of, and the unreachable
+                // case has its own clock.
+                if (plan != null && BuildingCatalogue.CanAfford(village, plan)) continue;
+
+                string why = plan == null
+                    ? "its plan no longer exists"
+                    : "the village could not afford it for " + limit.ToString("0.#") + " days (short "
+                      + BuildingCatalogue.Shortfall(village, plan) + ")";
+
+                Abandon(village, s, why);
+                // Only once the abandon really happened: Abandon refuses a site that is not
+                // open, and a flag set regardless would mark a plan as waited out that was not.
+                if (s.State == EnumBuildState.Abandoned) s.GaveUpWaiting = true;
+            }
+        }
+
+        /// <summary>
+        /// The ranked plans, reordered when the village has recently given up waiting for
+        /// something: what it can afford today first, in rank order, then the rest, with
+        /// the plans it just gave up on last of all. Without this the plan it gave up on
+        /// ranks first again the next morning, is sited again, and is waited on again.
+        /// The window is the waiting time itself, after which a village that has saved up
+        /// in the meantime may want the expensive building back.
+        /// </summary>
+        private List<BuildingPlan> AfterAGiveUp(Village village, List<BuildingPlan> ranked)
+        {
+            if (village?.BuildSites == null || ranked == null || ranked.Count < 2) return ranked;
+
+            double now = sapi.World.Calendar.TotalDays;
+            double window = FFConfig.Current.Build.WaitingGiveUpDays;
+
+            var gaveUpOn = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (VillageBuildSite s in village.BuildSites)
+            {
+                if (!s.GaveUpWaiting || s.AbandonedTotalDays < 0) continue;
+                double ago = now - s.AbandonedTotalDays;
+                if (ago >= 0 && ago < window) gaveUpOn.Add(s.PlanCode ?? "");
+            }
+            if (gaveUpOn.Count == 0) return ranked;
+
+            var affordable = new List<BuildingPlan>();
+            var rest = new List<BuildingPlan>();
+            var last = new List<BuildingPlan>();
+            foreach (BuildingPlan p in ranked)
+            {
+                if (gaveUpOn.Contains(p.Code ?? "")) last.Add(p);
+                else if (BuildingCatalogue.CanAfford(village, p)) affordable.Add(p);
+                else rest.Add(p);
+            }
+
+            affordable.AddRange(rest);
+            affordable.AddRange(last);
+            return affordable;
         }
 
         public static int OpenSites(Village village)
@@ -934,6 +1026,7 @@ namespace FoundriesFrontiers
             }
 
             site.State = EnumBuildState.Abandoned;
+            site.AbandonedTotalDays = sapi.World.Calendar.TotalDays;
             site.BuilderEntityId = 0;
             site.Holdup = why ?? "";
 

@@ -133,6 +133,16 @@ namespace FoundriesFrontiers
         /// <summary>Still inside the stretch the first attempt had already built.</summary>
         [JsonIgnore] public bool Restarted => Placed < PlacedBeforeRestart;
 
+        /// <summary>When it was given up, in total days, or -1 if it never was.</summary>
+        [JsonProperty] public double AbandonedTotalDays = -1;
+
+        /// <summary>
+        /// Given up because the village could not afford it in time. The next choice then
+        /// puts what the village can pay for first, so it does not site the same thing and
+        /// wait on it all over again.
+        /// </summary>
+        [JsonProperty] public bool GaveUpWaiting;
+
         /// <summary>Who is working on it, or 0 for nobody.</summary>
         [JsonProperty] public long BuilderEntityId;
 
