@@ -58,6 +58,49 @@ namespace BlueprintForge
                         }
                     }
                     return 0;
+                case "catalogue":
+                {
+                    var cat = new BlockCatalogue(game, EngineClassesFile(repo));
+                    if (!cat.HasEngineClasses) Console.WriteLine("warn: " + EngineClassesFile(repo) + " is missing; support from block classes will be reported as unknown");
+                    string dir = CatalogueDir(repo);
+                    int n = CatalogueWriter.Write(cat, game, Path.Combine(dir, "blockcatalogue.json"));
+                    Console.WriteLine("wrote " + n + " block codes to tools/BlueprintForge/catalogue/blockcatalogue.json");
+                    foreach (string note in game.Notes) Console.WriteLine("  note: " + note);
+                    int g = Gallery.Write(cat, game, Path.Combine(dir, "gallery.html"));
+                    Console.WriteLine("wrote " + g + " families to tools/BlueprintForge/catalogue/gallery.html");
+                    return 0;
+                }
+                case "gallery":
+                {
+                    // One group of the gallery on its own page, for a quick look.
+                    string grp = args.Skip(1).FirstOrDefault(a => !a.StartsWith("--") && a != command) ?? "Walls";
+                    var cat = new BlockCatalogue(game, EngineClassesFile(repo));
+                    string outFile = Option(args, "--out") ?? Path.Combine(CatalogueDir(repo), "gallery-" + grp.ToLowerInvariant().Replace(' ', '-') + ".html");
+                    int g = Gallery.Write(cat, game, outFile, grp);
+                    Console.WriteLine("wrote " + g + " families to " + outFile);
+                    return 0;
+                }
+                case "kinds":
+                {
+                    // Which blocktypes fall in a kind (or carry an unread note containing the text).
+                    string want = args.Skip(1).FirstOrDefault(a => !a.StartsWith("--") && a != command) ?? "";
+                    var cat = new BlockCatalogue(game, EngineClassesFile(repo));
+                    foreach (var g in cat.All().Where(i => i.Kind == want || i.Unknown.Any(u => u.Contains(want)))
+                                 .GroupBy(i => i.BaseCode).OrderBy(g => g.Key))
+                        Console.WriteLine(string.Format("  {0,5}  {1}   e.g. {2}", g.Count(), g.Key, g.First().Code));
+                    return 0;
+                }
+                case "block":
+                {
+                    // One code's catalogue entry, the quick way to look a block up.
+                    var cat = new BlockCatalogue(game, EngineClassesFile(repo));
+                    foreach (string c in args.Skip(1).Where(a => !a.StartsWith("--") && a != command))
+                    {
+                        var info = cat.Get(c);
+                        Console.WriteLine(c + ": " + (info == null ? "not a block in this install" : CatalogueWriter.ToJson(info).ToString(Formatting.Indented)));
+                    }
+                    return 0;
+                }
                 case "show":
                     string file = args.Skip(1).FirstOrDefault(a => !a.StartsWith("--") && a != command);
                     return file == null ? 2 : Show(file);
@@ -69,6 +112,8 @@ namespace BlueprintForge
 
         private static string SpecDir(string repo) => Path.Combine(repo, "tools", "BlueprintForge", "specs");
         private static string OutDir(string repo) => Path.Combine(repo, "assets", "foundriesfrontiers", "worldgen", "schematics");
+        public static string CatalogueDir(string repo) => Path.Combine(repo, "tools", "BlueprintForge", "catalogue");
+        public static string EngineClassesFile(string repo) => Path.Combine(CatalogueDir(repo), "engine-classes.json");
         public static string ManifestFragment(string repo) => Path.Combine(repo, "tools", "BlueprintForge", "manifest-entries.json");
 
         private static int Build(string repo, GameAssets game)
