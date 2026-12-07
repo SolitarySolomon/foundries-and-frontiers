@@ -136,6 +136,11 @@ namespace FoundriesFrontiers
             var registry = CachedRegistry;
             if (loose && registry != null && registry.InsideABuilding(pos.X, pos.Z)) return false;
 
+            // And never what a player set down, anywhere. A stone a player placed is the
+            // same block as one worldgen scattered, so this is a record of where players
+            // put them (see PlayerPlacements), read per position and never cached.
+            if ((loose || wildBush) && PlayerPlacements.Server?.IsPlayerPlaced(pos) == true) return false;
+
             // A stone worker standing in only gathers stone and ore. Berries and reeds
             // are the forager's, and a quarrier picking mushrooms is not the bootstrap.
             if (Villager != null && Villager.Trade != EnumTrade.Forager)
