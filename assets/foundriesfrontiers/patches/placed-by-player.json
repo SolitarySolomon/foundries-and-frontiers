@@ -28,5 +28,23 @@
     "path": "/behaviors/-",
     "value": { "name": "foundriesfrontiers.PlacedByPlayer" },
     "file": "game:blocktypes/plant/fruitingbush.json"
+  },
+  {
+    "op": "add",
+    "path": "/behaviors/-",
+    "value": { "name": "foundriesfrontiers.PlacedByPlayer" },
+    "file": "game:blocktypes/plant/mushroom-side.json"
+  },
+  {
+    "op": "add",
+    "path": "/behaviors",
+    "value": [ { "name": "foundriesfrontiers.PlacedByPlayer" } ],
+    "file": "game:blocktypes/plant/mushroom.json"
+  },
+  {
+    "op": "add",
+    "path": "/behaviors",
+    "value": [ { "name": "foundriesfrontiers.PlacedByPlayer" } ],
+    "file": "game:blocktypes/plant/reedpapyrus.json"
   }
 ]

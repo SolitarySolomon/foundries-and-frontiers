@@ -7,8 +7,9 @@ using Vintagestory.API.Server;
 namespace FoundriesFrontiers
 {
     /// <summary>
-    /// Remembers where a player put down a loose stone, boulder, surface ore, stick or
-    /// wild berry bush, so a forager can tell the player's from what worldgen scattered.
+    /// Remembers where a player put down anything a forager might take (a loose stone,
+    /// boulder, surface ore, stick, wild berry bush, mushroom or reed bed), so a forager
+    /// can tell the player's from what worldgen scattered.
     ///
     /// **Why a record, and why it has to be ours.** In 1.22.7 a loose stone a player sets
     /// down is the identical block worldgen scatters: `ItemStone` with shift held calls
@@ -76,17 +77,6 @@ namespace FoundriesFrontiers
         }
 
         /// <summary>
-        /// Whether a block is one this record watches. The same list the forager takes
-        /// from, plus the wild berry bush, which a creative player can place.
-        /// </summary>
-        public static bool Watches(Block block)
-        {
-            string path = block?.Code?.Path;
-            if (path == null) return false;
-            return AiTaskVillagerForager.IsLooseCode(path) || path.StartsWith("fruitingbush-wild-");
-        }
-
-        /// <summary>
         /// 26 bits of x, 26 of z, 12 of y. World coordinates are never negative and a
         /// default world is about two million blocks across, well inside 67 million.
         /// </summary>
@@ -101,6 +91,10 @@ namespace FoundriesFrontiers
         private void OnSaveGameLoaded()
         {
             placed = new HashSet<long>();
+
+            // First, not last: the early return below for a world with no record yet
+            // must still count as loaded.
+            loaded = true;
             try
             {
                 byte[] raw = sapi.WorldManager.SaveGame.GetData(SaveKey);
@@ -115,16 +109,23 @@ namespace FoundriesFrontiers
             {
                 // An unreadable record means the forager may take a stone a player put
                 // down, which is the pre-0.18 behaviour, not a broken world. Say so and
-                // carry on with an empty one.
-                sapi.Logger.Warning("[F&F] Could not read the record of player-placed loose blocks, starting it empty: {0}", e.Message);
+                // carry on with an empty one, which the next save writes over it.
+                sapi.Logger.Warning("[F&F] Could not read the record of player-placed blocks; starting it empty, and the next save replaces the unreadable one: {0}", e.Message);
                 placed = new HashSet<long>();
             }
         }
 
+        /// <summary>Set once the saved record has been read. A save before then writes nothing.</summary>
+        private bool loaded;
+
         private void OnGameWorldSave()
         {
+            // Before the load has run, the empty set in memory is not the record, and
+            // writing it would erase the real one.
+            if (!loaded) return;
+
             // Never throw into the save event: other mods' handlers run there too. If
-            // this fails, the record from the last good save stays, the safe side.
+            // writing fails, what was last stored stays, the safe side.
             try
             {
                 // Drop what is no longer there, but only where the chunk is loaded and
@@ -137,7 +138,10 @@ namespace FoundriesFrontiers
                 {
                     Unkey(key, pos);
                     if (ba.GetChunkAtBlockPos(pos) == null) continue;
-                    if (!Watches(ba.GetBlock(pos))) gone.Add(key);
+                    // Air means it was picked up or broken. Anything else standing there
+                    // is kept: a stale entry under some other block only ever makes the
+                    // forager leave that spot alone.
+                    if ((ba.GetBlock(pos)?.Id ?? 0) == 0) gone.Add(key);
                 }
                 foreach (long key in gone) placed.Remove(key);
 

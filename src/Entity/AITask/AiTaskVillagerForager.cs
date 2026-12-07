@@ -138,14 +138,17 @@ namespace FoundriesFrontiers
 
             // And never what a player set down, anywhere. A stone a player placed is the
             // same block as one worldgen scattered, so this is a record of where players
-            // put them (see PlayerPlacements), read per position and never cached.
-            if ((loose || wildBush) && PlayerPlacements.Server?.IsPlayerPlaced(pos) == true) return false;
+            // put them (see PlayerPlacements), read per position and never cached. Asked of
+            // everything, not only stones: a cattail or a mushroom a player set beside
+            // their house is theirs just the same. One hash lookup, and none at all while
+            // the record is empty.
+            if (PlayerPlacements.Server?.IsPlayerPlaced(pos) == true) return false;
 
             // A stone worker standing in only gathers stone and ore. Berries and reeds
             // are the forager's, and a quarrier picking mushrooms is not the bootstrap.
             if (Villager != null && Villager.Trade != EnumTrade.Forager)
             {
-                return loose && WorthTaking(block, pos) && !InPlayerClaim(pos);
+                return loose && !InPlayerClaim(pos) && WorthTaking(block, pos);
             }
 
             // Ripe berries. An unripe bush is left standing, which is the difference
@@ -161,7 +164,7 @@ namespace FoundriesFrontiers
             // it unchanged.
             if (wildBush)
             {
-                return RipeWildBush(block, pos) != null && WorthTaking(block, pos) && !InPlayerClaim(pos);
+                return RipeWildBush(block, pos) != null && !InPlayerClaim(pos) && WorthTaking(block, pos);
             }
 
             // Mushrooms, reeds and the small ground plants worth bending down for. Worth
@@ -189,7 +192,7 @@ namespace FoundriesFrontiers
             // because it lies about in the same places as loose stone, and whether a
             // nugget is worth bending down for is a question the resource table answers
             // rather than one settled here.
-            return candidate && WorthTaking(block, pos) && !InPlayerClaim(pos);
+            return candidate && !InPlayerClaim(pos) && WorthTaking(block, pos);
         }
 
         protected override bool Work(BlockPos pos)
@@ -216,13 +219,16 @@ namespace FoundriesFrontiers
         private readonly BlockIdCache wildBushTypes = new BlockIdCache();
 
         /// <summary>
-        /// Whether this position is inside a land claim. The mod never makes claims, so
-        /// any claim is a player's (or another mod's on a player's behalf): a fenced and
-        /// claimed berry patch, a claimed garden, a claimed yard with stones set out.
-        /// The forager takes nothing from one, whether or not anybody placed it.
+        /// Whether this position is inside a land claim. The mod never makes claims, so a
+        /// claim is a player's (a fenced and claimed berry patch, a claimed garden) or
+        /// the server's protecting a story structure. The forager takes from neither,
+        /// whether or not anybody placed what is there.
         ///
-        /// Asked last in IsTarget, after every cheap test has passed, because it walks
-        /// the world's claims. Per position, never cached.
+        /// Asked after the cheap code tests and before WorthTaking, which rolls drops.
+        /// It is a dictionary lookup by map region. Per position, never cached.
+        ///
+        /// Only the forager asks this. Plot siting and the other jobs do not check
+        /// claims yet, which the merge notes flag.
         /// </summary>
         private bool InPlayerClaim(BlockPos pos)
         {
