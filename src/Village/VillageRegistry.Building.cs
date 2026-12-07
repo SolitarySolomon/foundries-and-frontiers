@@ -480,6 +480,27 @@ namespace FoundriesFrontiers
             return true;
         }
 
+        /// <summary>
+        /// Whether a building this village has sited and not yet paid for is waiting on
+        /// more of this pool than the storehouse holds. What tells a forager that cutting
+        /// grass is worth more today than picking up sticks: only while a house is waiting
+        /// on earth, so the grass, which is everywhere, does not crowd out the stone and
+        /// wood the same villager is the only source of.
+        /// </summary>
+        public bool ABuildingWaitsOn(Village village, EnumVillageResource pool)
+        {
+            if (village?.BuildSites == null || Buildings == null) return false;
+            float have = village.Ledger.Get(pool);
+            foreach (VillageBuildSite s in village.BuildSites)
+            {
+                if (s.State != EnumBuildState.Waiting || s.Paid) continue;
+                BuildingPlan plan = Buildings.Get(s.PlanCode);
+                if (plan == null) continue;
+                if (plan.LedgerCost[(int)pool] > have) return true;
+            }
+            return false;
+        }
+
         private static bool CanAffordAll(Village village, float[] cost)
         {
             foreach (EnumVillageResource r in VillageResources.All)
