@@ -71,7 +71,7 @@ namespace FoundriesFrontiers
     /// Kept as data rather than a switch statement because the alternative is a hundred
     /// hardcoded item codes that break whenever the game or another mod adds a food.
     /// </summary>
-    public class ResourceTable : ModSystem
+    public partial class ResourceTable : ModSystem
     {
         private readonly Dictionary<EnumVillageResource, ResourceRule> rules =
             new Dictionary<EnumVillageResource, ResourceRule>();

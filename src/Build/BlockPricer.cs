@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using Newtonsoft.Json;
 using Vintagestory.API.Common;
+using Vintagestory.API.MathTools;
 using Vintagestory.API.Server;
 
 namespace FoundriesFrontiers
@@ -162,96 +163,183 @@ namespace FoundriesFrontiers
         /// held in the grid is asking for a tool, not spending one, and charging a village
         /// for the hammer every time it lays a block would be nonsense.
         ///
-        /// The result is divided by how many the recipe makes, so four planks from one log
-        /// is one wood each rather than four.
+        /// The result is divided by how many the recipe makes, so a planks block made of
+        /// four planks costs four planks' worth rather than four blocks'.
         ///
-        /// One level deep on purpose. An ingredient that is itself crafted almost always
-        /// has a storehouse price already (planks, bricks, logs), and chasing the chain
-        /// further risks a loop for very little.
+        /// The recipe is read one level deep here, and each ingredient is priced by the
+        /// resource table at the lower of its weight and what the game says it costs to
+        /// make, which walks further down where it has to and stops on a loop.
         /// </summary>
         private bool FromRecipeOf(Block block, out EnumVillageResource pool, out float value)
         {
             pool = default;
             value = 0;
 
-            GridRecipe recipe = FindRecipeFor(block);
+            // The cheapest recipe that prices, the same rule the storehouse uses. The
+            // first one found used to win, which made the answer depend on file order.
+            bool found = false;
+            foreach (GridRecipe recipe in RecipesFor(block))
+            {
+                if (!PriceRecipe(recipe, block, out EnumVillageResource p, out float v)) continue;
+                if (!found || v < value)
+                {
+                    found = true;
+                    pool = p;
+                    value = v;
+                }
+            }
+            return found;
+        }
+
+        /// <summary>
+        /// Adds up one recipe. Lenient where the storehouse is strict: an ingredient
+        /// nothing can price is left out rather than sinking the recipe, because a
+        /// building needs some price for a block more than it needs a perfect one, and
+        /// the material rung below is a rougher guess than most partial recipes.
+        /// </summary>
+        private bool PriceRecipe(GridRecipe recipe, Block block, out EnumVillageResource pool, out float value)
+        {
+            pool = default;
+            value = 0;
             if (recipe?.ResolvedIngredients == null) return false;
 
             var totals = new float[VillageResources.Count];
+            float unattributed = 0;
             bool anything = false;
 
             foreach (CraftingRecipeIngredient ing in recipe.ResolvedIngredients)
             {
                 if (ing == null) continue;
-                if (ing.IsTool || !ing.Consume) continue;
+                if (ing.IsTool || !ing.Consume || ing.ReturnedStack != null) continue;
 
-                ItemStack stack = ing.ResolvedItemStack;
-                if (stack == null) continue;
+                // A bucket of water: the bucket is not used up and the water has no price.
+                if (ing.RecipeAttributes?["requiresContent"]?.Exists == true) continue;
 
-                EnumVillageResource? r = table?.Classify(stack);
-                float per;
-
-                if (r != null)
-                {
-                    per = table.UnitValue(stack, r.Value);
-                }
-                else if (stack.Block != null
-                         && ByMaterial.TryGetValue(stack.Block.BlockMaterial.ToString(), out BuildCost m)
-                         && m != null
-                         && VillageResources.Parse(m.Pool) is EnumVillageResource mr2)
-                {
-                    r = mr2;
-                    per = m.Value;
-                }
-                else continue;
+                if (!PriceIngredient(ing, out EnumVillageResource? r, out float per)) continue;
 
                 // A negative weight would subtract from the recipe's total, and a zero one
                 // adds nothing: neither is a price to add up.
                 if (!(per > 0) || float.IsInfinity(per)) continue;
 
-                int count = Math.Max(1, ing.Quantity);
-                totals[(int)r.Value] += per * count;
+                float cost = per * Math.Max(1, ing.Quantity);
+                if (r is EnumVillageResource known) totals[(int)known] += cost;
+                else unattributed += cost;
                 anything = true;
             }
 
             if (!anything) return false;
 
-            int made = Math.Max(1, recipe.Output?.Quantity ?? 1);
+            int made = Math.Max(1, recipe.Output?.ResolvedItemStack?.StackSize ?? recipe.Output?.Quantity ?? 1);
 
             // Charge it to whichever pool the bulk of it came from. A bed is mostly wood
             // with a little cloth, and splitting one block across two pools would make a
-            // village unable to build a house for want of a scrap of linen.
+            // village unable to build a house for want of a scrap of linen. An input that
+            // belongs to no pool (a crafted part, say) still counts toward the price, but
+            // not toward choosing the pool.
             int best = 0;
             for (int i = 1; i < totals.Length; i++) if (totals[i] > totals[best]) best = i;
-            if (totals[best] <= 0) return false;
 
-            float sum = 0;
+            if (totals[best] > 0)
+            {
+                pool = (EnumVillageResource)best;
+            }
+            else if (ByMaterial.TryGetValue(block.BlockMaterial.ToString(), out BuildCost mat)
+                     && mat != null
+                     && VillageResources.Parse(mat.Pool) is EnumVillageResource mp)
+            {
+                pool = mp;
+            }
+            else return false;
+
+            float sum = unattributed;
             foreach (float t in totals) sum += t;
 
-            pool = (EnumVillageResource)best;
             value = sum / made;
-            return value > 0;
+            return value > 0 && !float.IsInfinity(value);
         }
 
         /// <summary>
-        /// The first grid recipe whose output is this block.
+        /// One ingredient's price and pool.
         ///
-        /// Walked rather than indexed because it happens once per distinct block at load
-        /// and the list is a few thousand entries, which is nothing next to reading the
-        /// schematics themselves.
+        /// A wildcard or a tag has no resolved stack, and used to be skipped as if free,
+        /// which made linen, planks, mudbrick and cob far too cheap. The resource table
+        /// now finds the cheapest real thing that satisfies it, priced at the lower of its
+        /// weight and what the game says it costs to make. Only when nothing can price it
+        /// does a block fall back to what it is made of.
         /// </summary>
-        private GridRecipe FindRecipeFor(Block block)
+        private bool PriceIngredient(CraftingRecipeIngredient ing, out EnumVillageResource? pool, out float per)
         {
-            List<GridRecipe> recipes = api?.World?.GridRecipes;
-            if (recipes == null) return null;
+            pool = null;
+            per = 0;
 
-            foreach (GridRecipe recipe in recipes)
+            if (table != null && table.CheapestMatch(ing, out CollectibleObject best, out float value))
             {
-                ItemStack made = recipe?.Output?.ResolvedItemStack;
-                if (made?.Block == null) continue;
-                if (made.Block.BlockId == block.BlockId) return recipe;
+                per = value;
+                pool = table.Classify(new ItemStack(best));
+                if (pool == null && best is Block bb && MaterialPool(bb, out EnumVillageResource bp, out _)) pool = bp;
+                return true;
             }
-            return null;
+
+            if (ing.ResolvedItemStack?.Block is Block b && MaterialPool(b, out EnumVillageResource mp, out float mv))
+            {
+                pool = mp;
+                per = mv;
+                return true;
+            }
+            return false;
+        }
+
+        private bool MaterialPool(Block block, out EnumVillageResource pool, out float value)
+        {
+            pool = default;
+            value = 0;
+            if (!ByMaterial.TryGetValue(block.BlockMaterial.ToString(), out BuildCost m) || m == null) return false;
+            if (VillageResources.Parse(m.Pool) is not EnumVillageResource r) return false;
+            pool = r;
+            value = m.Value;
+            return true;
+        }
+
+        /// <summary>
+        /// The grid recipes that make this block, or failing that one of its rotations.
+        ///
+        /// Recipes make the north-facing (or otherwise default) variant, and a schematic
+        /// is full of the other three: a bed facing south, east and west plank stairs,
+        /// slanted roofing on every side of a roof. Those never matched a recipe and fell
+        /// to the material rung. The block's own rotation and flip answers, which are the
+        /// ones WorldEdit and schematic placement use, lead back to the variant a recipe
+        /// actually makes.
+        /// </summary>
+        private List<GridRecipe> RecipesFor(Block block)
+        {
+            var found = new List<GridRecipe>();
+            if (table == null) return found;
+
+            found.AddRange(table.GridRecipesMaking(block));
+            if (found.Count > 0) return found;
+
+            var seen = new HashSet<int> { block.BlockId };
+            foreach (AssetLocation code in TurnedCodes(block))
+            {
+                if (code == null) continue;
+                Block turned = api.World.GetBlock(code);
+                if (turned == null || turned.BlockId == 0 || !seen.Add(turned.BlockId)) continue;
+                found.AddRange(table.GridRecipesMaking(turned));
+            }
+            return found;
+        }
+
+        private static IEnumerable<AssetLocation> TurnedCodes(Block block)
+        {
+            var codes = new List<AssetLocation>();
+            foreach (int angle in new[] { 90, 180, 270 })
+            {
+                try { codes.Add(block.GetRotatedBlockCode(angle)); } catch { }
+            }
+            try { codes.Add(block.GetHorizontallyFlippedBlockCode(EnumAxis.X)); } catch { }
+            try { codes.Add(block.GetHorizontallyFlippedBlockCode(EnumAxis.Z)); } catch { }
+            try { codes.Add(block.GetVerticallyFlippedBlockCode()); } catch { }
+            return codes;
         }
 
         private bool FromCodeTable(Block block, out EnumVillageResource pool, out float value)
