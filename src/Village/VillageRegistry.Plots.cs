@@ -824,7 +824,10 @@ namespace FoundriesFrontiers
 
             switch (b.BlockMaterial)
             {
-                case EnumBlockMaterial.Snow:
+                // Snow is not here any more. Layers are cover through Replaceable above,
+                // and worldgen lays a full snowblock as the surface, never on top of it,
+                // so one standing above the ground was put there by a player: an igloo
+                // read as clear ground for a field.
                 case EnumBlockMaterial.Leaves:
                     return Column.Clear;
 
@@ -856,7 +859,12 @@ namespace FoundriesFrontiers
         {
             "soil", "forestfloor", "bonysoil", "rawclay", "peat",
             "muddygravel", "sludgygravel", "gravel", "dirtygravel",
-            "sand", "sandwavy", "rock", "crackedrock", "ore", "regolith"
+            "sand", "sandwavy", "rock", "crackedrock", "ore", "regolith",
+
+            // The polar surface. Worldgen lays one as the top block below -16, and once
+            // the ground search stops on it rather than under it, anything not on this
+            // list would read every polar site as built on.
+            "snowblock"
         };
 
         /// <summary>The first code parts of wood that grows rather than wood that was put there.</summary>

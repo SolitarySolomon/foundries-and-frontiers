@@ -38,9 +38,15 @@ namespace FoundriesFrontiers
             // engine already keeps that judgement on the block itself.
             if (b.Replaceable >= 6000) return false;
 
+            // Snow is not excluded here. Snow layers are cover by the test above (6100);
+            // the only Snow block that reaches this line is a full snowblock, which
+            // worldgen lays as the polar surface (blocklayers.json, below -16) and which
+            // weather never makes (it stops at snowlayer-3). Excluding it sent every
+            // ground search one block down into the ice or rock under it, and put walk
+            // targets inside it. IsTerrain still refuses Snow, so a climb from the soil
+            // does not follow a player's snow wall.
             return b.BlockMaterial != EnumBlockMaterial.Plant
-                && b.BlockMaterial != EnumBlockMaterial.Leaves
-                && b.BlockMaterial != EnumBlockMaterial.Snow;
+                && b.BlockMaterial != EnumBlockMaterial.Leaves;
         }
 
         /// <summary>
