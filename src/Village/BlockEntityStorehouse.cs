@@ -1,6 +1,7 @@
 using System;
 using Vintagestory.API.Client;
 using Vintagestory.API.Common;
+using Vintagestory.API.Config;
 using Vintagestory.API.Datastructures;
 using Vintagestory.API.MathTools;
 using Vintagestory.API.Server;
@@ -381,7 +382,15 @@ namespace FoundriesFrontiers
                     // what is taken. When the data is fixed the village rebuilds the
                     // shelves from a ledger that never lost anything, and the goods exist
                     // twice. Breaking it is already refused for the same reason.
-                    if (Registry?.MustHoldCrateOf(VillageId) == true) return;
+                    // The client has already drawn the shelves by now, and the server drops
+                    // every click, so say why rather than let the goods look takeable.
+                    if (Registry?.MustHoldCrateOf(VillageId) == true)
+                    {
+                        (player as IServerPlayer)?.SendMessage(GlobalConstants.GeneralChatGroup,
+                            "This storehouse is sealed until its village's records are settled.",
+                            EnumChatType.Notification);
+                        return;
+                    }
                 }
                 RebuildFromLedger();
             }
