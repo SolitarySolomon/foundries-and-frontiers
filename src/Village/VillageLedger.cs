@@ -65,6 +65,18 @@ namespace FoundriesFrontiers
         /// </summary>
         [JsonProperty] private string[] lastItemCode = new string[VillageResources.Count];
 
+        /// <summary>
+        /// What Withdraw let a pool off, per pool, and has not yet been kept back.
+        ///
+        /// Withdraw accepts a pool up to <see cref="Epsilon"/> short and takes what is
+        /// there, so a withdrawal can move a hair less than it was asked for. Every
+        /// caller refunds the figure it asked for, not the figure that moved, so a
+        /// refund used to hand back up to 0.01 more than was ever taken. Remembering the
+        /// difference lets Refund keep it, which makes a withdrawal followed by its
+        /// refund exactly neutral. Saved, so a restart between the two does not lose it.
+        /// </summary>
+        [JsonProperty] private float[] forgiven = new float[VillageResources.Count];
+
         // --- reading ---------------------------------------------------------------
 
         public float Get(EnumVillageResource r) => At(stock, r);
@@ -242,6 +254,7 @@ namespace FoundriesFrontiers
             float taken = Math.Min(stock[i], amount);
             stock[i] -= taken;
             outToday[i] += taken;
+            if (taken < amount) forgiven[i] += amount - taken;
             return true;
         }
 
@@ -255,14 +268,25 @@ namespace FoundriesFrontiers
         /// this whole class exists to make impossible. So the stock comes back and the
         /// spending is unwound, and nothing else moves.
         /// </summary>
+        /// <remarks>
+        /// A refund never returns more than was taken. Whatever Withdraw let the pool off
+        /// under its tolerance that day is kept back out of the next refund to the same pool,
+        /// because callers refund the cost they asked for, not the slightly smaller
+        /// amount that actually left the pool.
+        /// </remarks>
         public void Refund(EnumVillageResource r, float amount)
         {
             if (!IsAmount(amount)) return;
             int i = (int)r;
             Grow();
 
-            stock[i] += amount;
-            outToday[i] = Math.Max(0, outToday[i] - amount);
+            float keptBack = Math.Min(amount, Math.Max(0, forgiven[i]));
+            forgiven[i] -= keptBack;
+            float back = amount - keptBack;
+            if (!(back > 0)) return;
+
+            stock[i] += back;
+            outToday[i] = Math.Max(0, outToday[i] - back);
         }
 
         /// <summary>
@@ -307,6 +331,11 @@ namespace FoundriesFrontiers
                 net[i] = inToday[i] - outToday[i];
                 inToday[i] = 0;
                 outToday[i] = 0;
+
+                // A tolerance shortfall is held against a refund for the same job, which
+                // comes the same day or not at all in practice. Carried for ever it piled up
+                // from withdrawals nobody refunded and docked unrelated refunds days later.
+                forgiven[i] = 0;
             }
 
             samplesToday = 0;
@@ -349,6 +378,7 @@ namespace FoundriesFrontiers
             inToday = Resize(inToday);
             outToday = Resize(outToday);
             lifetimeIn = Resize(lifetimeIn);
+            forgiven = Resize(forgiven);
 
             // History rows are deliberately NOT padded.
             //

@@ -26,6 +26,7 @@ namespace FoundriesFrontiers
         {
             if (stack == null) return false;
             if (table == null) return false;
+            if (inventory is StorehouseInventory s && s.IsSealed != null && s.IsSealed()) return false;
             return table.Classify(stack) == Pool;
         }
 
@@ -90,5 +91,34 @@ namespace FoundriesFrontiers
         }
 
         public static int FirstSlotOf(EnumVillageResource r) => (int)r * Columns;
+
+        /// <summary>
+        /// Says whether the grid is currently a picture of a ledger rather than real goods.
+        /// Set by the block entity, which is the only thing that knows.
+        /// </summary>
+        public Func<bool> IsMirror;
+
+        /// <summary>
+        /// Says whether the crate takes nothing at all: one carrying a village's id that is not
+        /// the crate on record. Its shelves are emptied on every rebuild, so anything a hopper
+        /// pushed into it would be deleted, not credited. Set by the block entity, server side.
+        /// </summary>
+        public Func<bool> IsSealed;
+
+        /// <summary>
+        /// Nothing on a ledger's shelf ages.
+        ///
+        /// The shelf is a picture. Left to tick, bread on it went stale and then rotten, the
+        /// rot replaced the bread in its slot, and the slot change was read back as the bread
+        /// being taken out: the village's food quietly drained through a crate nobody had
+        /// touched. The ledger's own stores do not spoil, so neither does their picture. This
+        /// is what the game's own trader inventory does with its stock. A crate whose village
+        /// is gone holds real goods again, and those rot like anything else.
+        /// </summary>
+        public override float GetTransitionSpeedMul(EnumTransitionType transType, ItemStack stack)
+        {
+            if (IsMirror != null && IsMirror()) return 0f;
+            return base.GetTransitionSpeedMul(transType, stack);
+        }
     }
 }

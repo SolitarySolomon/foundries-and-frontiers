@@ -550,6 +550,45 @@ namespace FoundriesFrontiers
         }
 
         /// <summary>
+        /// True when a crate carries a living village's id but is not the crate the village
+        /// has on record. A WorldEdit copy of a storehouse carries its village id with it,
+        /// and until now nothing ever asked whether a crate claiming a village was the one
+        /// that village knew about. Says nothing about whether the recorded one still
+        /// stands, which is what IsCopyOfLiveStorehouse adds.
+        /// </summary>
+        public bool IsUnrecordedStorehouse(BlockEntityStorehouse crate)
+        {
+            if (crate == null || crate.Abandoned || crate.VillageId == 0 || crate.Pos == null) return false;
+            Village v = Get(crate.VillageId);
+            if (v == null) return false;
+
+            // A village with no storehouse on record has no crate at all, so anything
+            // carrying its id is not it. Read the other way, a copy left standing after the
+            // real crate went could be put back as the record by the break safety net.
+            if (!v.HasStorehouse) return true;
+            return v.StorehouseX != crate.Pos.X || v.StorehouseY != crate.Pos.Y || v.StorehouseZ != crate.Pos.Z;
+        }
+
+        /// <summary>
+        /// True only when the village's recorded crate is loaded, standing, still the
+        /// village's, and is not this one. That is the case that can only be a copy: a
+        /// crate that legitimately moved was recorded at its new spot by PlaceStorehouse,
+        /// and the old one was taken out first. An unloaded recorded crate proves nothing,
+        /// so the answer then is false and the crate is left alone.
+        /// </summary>
+        public bool IsCopyOfLiveStorehouse(BlockEntityStorehouse crate)
+        {
+            if (!IsUnrecordedStorehouse(crate)) return false;
+            Village v = Get(crate.VillageId);
+            if (!v.HasStorehouse) return false;
+            if (!IsChunkLoaded(v.StorehouseX, v.StorehouseY, v.StorehouseZ)) return false;
+
+            var at = new BlockPos(v.StorehouseX, v.StorehouseY, v.StorehouseZ, 0);
+            return sapi.World.BlockAccessor.GetBlockEntity(at) is BlockEntityStorehouse real
+                && real != crate && real.VillageId == v.Id && !real.Abandoned;
+        }
+
+        /// <summary>
         /// Called by a storehouse that has just loaded pointing at a village that does not
         /// exist. Settles it on the spot if its village left instructions, rather than
         /// leaving it to the next day-clock tick, because until then it is a full crate
@@ -569,13 +608,30 @@ namespace FoundriesFrontiers
             if (crate == null || !villagesTrusted || crate.Abandoned || crate.VillageId == 0) return;
             if (Get(crate.VillageId) != null) return;
 
+            bool recordedElsewhere = false;
             foreach (VillageRemains r in remainsPending)
             {
                 if (r.VillageId != crate.VillageId || !r.HasStorehouse) continue;
-                if (r.StorehouseX != crate.Pos.X || r.StorehouseY != crate.Pos.Y || r.StorehouseZ != crate.Pos.Z) continue;
+                if (r.StorehouseX != crate.Pos.X || r.StorehouseY != crate.Pos.Y || r.StorehouseZ != crate.Pos.Z)
+                {
+                    recordedElsewhere = true;
+                    continue;
+                }
 
                 SettleStorehouse(r);
                 if (!r.Pending) remainsPending.Remove(r);
+                return;
+            }
+
+            // The dead village's instructions name a different crate, so this one is a copy
+            // of it (WorldEdit carries the village id along). Ruining it would set out loot
+            // the village never had; the real crate gets its share when its ground loads.
+            if (recordedElsewhere)
+            {
+                sapi.Logger.Warning(
+                    "[F&F] The storehouse at {0} claims dead village #{1}, whose storehouse was elsewhere. "
+                    + "Treated as a copy: emptied and unlinked.", crate.Pos, crate.VillageId);
+                crate.Unbind();
                 return;
             }
 
@@ -2019,13 +2075,15 @@ namespace FoundriesFrontiers
                     }
 
                     be.VillageId = village.Id;
-                    be.RebuildFromLedger();
-                    be.MarkDirty(true);
-
                     village.StorehouseX = pos.X;
                     village.StorehouseY = pos.Y;
                     village.StorehouseZ = pos.Z;
                     village.HasStorehouse = true;
+
+                    // Filled after it is on record: a crate that is not the recorded one
+                    // shows nothing (see BlockEntityStorehouse.RebuildFromLedger).
+                    be.RebuildFromLedger();
+                    be.MarkDirty(true);
                     return pos;
                 }
             }
@@ -2051,17 +2109,18 @@ namespace FoundriesFrontiers
             IBlockAccessor ba = sapi.World.BlockAccessor;
             ba.SetBlock(crate.BlockId, pos);
 
+            village.StorehouseX = pos.X;
+            village.StorehouseY = pos.Y;
+            village.StorehouseZ = pos.Z;
+            village.HasStorehouse = true;
+
+            // On record first, then filled: an unrecorded crate shows nothing.
             if (ba.GetBlockEntity(pos) is BlockEntityStorehouse be)
             {
                 be.VillageId = village.Id;
                 be.RebuildFromLedger();
                 be.MarkDirty(true);
             }
-
-            village.StorehouseX = pos.X;
-            village.StorehouseY = pos.Y;
-            village.StorehouseZ = pos.Z;
-            village.HasStorehouse = true;
             return true;
         }
 
