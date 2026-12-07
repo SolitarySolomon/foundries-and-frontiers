@@ -57,6 +57,11 @@ namespace FoundriesFrontiers
         {
             Village village = Home;
             if (village == null || Plot == null) return;
+
+            // A field still missing a founding well gets the whole pass, which digs the
+            // missing column now that it is bare and takes the upgrade along with it.
+            if (!Plot.Irrigated) { Registry.Irrigate(village, Plot); return; }
+
             if (Registry.UpgradeDue(village, Plot)) Registry.UpgradeIrrigation(village, Plot);
         }
 
