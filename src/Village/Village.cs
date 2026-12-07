@@ -32,6 +32,17 @@ namespace FoundriesFrontiers
         [JsonProperty] public double FoundedTotalDays;
 
         /// <summary>
+        /// The player who founded this village, by uid, or null when nobody did (a
+        /// village from before 0.19.0, or one founded by the server). Only land claims
+        /// read it: with LandClaims.FounderClaimsOpen on, the founder's own claims do not
+        /// stop their village. See LandClaims.
+        /// </summary>
+        [JsonProperty] public string FounderUid;
+
+        /// <summary>The founder's name when they founded it, for messages only.</summary>
+        [JsonProperty] public string FounderName;
+
+        /// <summary>
         /// The wood the trees round here are made of, and the rock underneath.
         ///
         /// Every blueprint is hand-built in oak and granite and these are what it gets

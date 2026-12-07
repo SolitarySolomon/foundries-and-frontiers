@@ -134,7 +134,7 @@ namespace FoundriesFrontiers
         /// Founds a village. Returns null with a reason if the site is not usable, which
         /// is deliberately the only way to fail: callers should never have to pre-check.
         /// </summary>
-        public Village Create(BlockPos centre, string cultureCode, string name, out string error)
+        public Village Create(BlockPos centre, string cultureCode, string name, out string error, IPlayer founder = null)
         {
             error = null;
 
@@ -202,6 +202,19 @@ namespace FoundriesFrontiers
                 return null;
             }
 
+            // **Not on somebody else's land.** The cairn and the storehouse go up at the
+            // centre, and a village founded inside a player's claim would put both on
+            // ground that player has said is theirs. The founder's own claim is fine when
+            // the config says so, which is why the check needs to know who is founding.
+            LandClaim inClaim = LandClaims.BlockingAt(new Village { FounderUid = founder?.PlayerUID },
+                centre.X, centre.Y, centre.Z, ClaimAccess.Build);
+            if (inClaim != null)
+            {
+                error = "That is inside land claimed by " + LandClaims.OwnerName(inClaim) + ". A village is not founded on claimed land.";
+                sapi.Logger.Notification("[F&F] Refused a village at {0}: {1}", centre, error);
+                return null;
+            }
+
             // The id is fixed before the name is picked. Object initialisers run in source
             // order, so with Id = nextId++ first, the fallback name read an id that had
             // already moved on and village #5 was called "Settlement 6".
@@ -216,6 +229,8 @@ namespace FoundriesFrontiers
                 Name = chosen,
                 Tier = 0,
                 FoundedTotalDays = sapi.World.Calendar.TotalDays,
+                FounderUid = founder?.PlayerUID,
+                FounderName = founder?.PlayerName,
                 CentreX = centre.X,
                 CentreY = centre.Y,
                 CentreZ = centre.Z,
@@ -2006,6 +2021,15 @@ namespace FoundriesFrontiers
                 return null;
             }
 
+            // The centre was not claimed when the village was founded, but a player may
+            // have claimed it since. A cairn is never put up on claimed land.
+            LandClaim claimed = LandClaims.BlockingAt(village, pos.X, pos.Y, pos.Z, ClaimAccess.Build);
+            if (claimed != null)
+            {
+                refusal = "the centre of the village is now on land claimed by " + LandClaims.OwnerName(claimed);
+                return null;
+            }
+
             ba.SetBlock(cairn.BlockId, pos);
 
             // Read it back rather than trusting the write. Only a cairn that is standing
@@ -2220,7 +2244,7 @@ namespace FoundriesFrontiers
                 village.HasStorehouse = false;
             }
 
-            int taken = 0, tried = 0;
+            int taken = 0, tried = 0, claimedSpots = 0;
 
             // Try a ring of spots around the centre rather than one fixed offset, so a
             // village founded against a wall still gets its stores somewhere sensible.
@@ -2241,6 +2265,10 @@ namespace FoundriesFrontiers
                     // predates it or one placed by hand.
                     tried++;
                     if (StorehouseSpotTaken(village, pos.X, pos.Z)) { taken++; continue; }
+
+                    // Nor on claimed land. Asked for the whole column, the way a plot is,
+                    // because the climb and descent below can move the spot up and down.
+                    if (!LandClaims.AreaAllows(village, pos.X, pos.Z, pos.X, pos.Z)) { claimedSpots++; continue; }
 
                     for (int i = 0; i < 8 && !IsFree(ba, pos); i++) pos.Y++;
                     if (!IsFree(ba, pos)) continue;
@@ -2276,7 +2304,11 @@ namespace FoundriesFrontiers
             }
 
             sapi.Logger.Notification("[F&F] No room for {0}'s storehouse near {1}.", village.Name, village.Centre);
-            refusal = taken == tried
+            refusal = claimedSpots == tried
+                ? "every spot two to four blocks out from the centre is on claimed land"
+                : claimedSpots > 0 && taken + claimedSpots == tried
+                ? "the spots two to four blocks out from the centre are either claimed land, or inside or right against a building or field"
+                : taken == tried
                 ? "every spot two to four blocks out from the centre is inside a building or a field, or right against one"
                 : taken > 0
                     ? "the spots two to four blocks out from the centre are either built or farmed, or not open, dry ground"

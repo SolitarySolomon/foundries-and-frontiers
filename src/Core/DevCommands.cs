@@ -864,7 +864,7 @@ namespace FoundriesFrontiers
             }
 
             BlockPos centre = player.Entity.Pos.AsBlockPos;
-            Village village = Registry(sapi).Create(centre, culture, args[1] as string, out string error);
+            Village village = Registry(sapi).Create(centre, culture, args[1] as string, out string error, player);
             if (village == null) return TextCommandResult.Error(error ?? "Could not found a village here.");
 
             return TextCommandResult.Success(
