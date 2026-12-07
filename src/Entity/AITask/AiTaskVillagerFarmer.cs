@@ -82,7 +82,28 @@ namespace FoundriesFrontiers
             if (NeedsTilling(block, pos)) return true;
             if (NeedsSowing(block, pos)) return true;
 
+            if (block is BlockCrop) sawGrowing = true;
+
             return false;
+        }
+
+        /// <summary>Whether the scan that just came up empty walked past a growing crop.</summary>
+        private bool sawGrowing;
+
+        /// <summary>
+        /// **A sown field with nothing ripe is waiting, not worked out.**
+        ///
+        /// Sowing earns no credit, so the only thing that kept a field's idle clock from
+        /// running was a harvest. A crop slower than the idle limit (spelt on medium
+        /// ground, anything on poor ground, anything through a winter) let the field age
+        /// out as Exhausted with the crop still standing, and nothing ever reaped it. A
+        /// scan that finds crops still growing now counts as the field being in use.
+        /// </summary>
+        protected override void OnNothingToDo(Village village, VillagePlot plot)
+        {
+            if (sawGrowing && village != null && plot != null) Registry.NotePlotWorked(village, plot, 0f);
+            sawGrowing = false;
+            base.OnNothingToDo(village, plot);
         }
 
         protected override bool Work(BlockPos pos)
