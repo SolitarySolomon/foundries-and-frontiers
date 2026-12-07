@@ -510,6 +510,21 @@ namespace FoundriesFrontiers
                 "tallgrass", "tallfern", "tallplant", "fern", "flower", "herb", "mushroom",
                 "lichen", "hanginglichen", "fallenleaves", "wildvine",
                 "leaves", "leavesbranchy", "leavesnarrow",
+
+                // Scatter worldgen leaves lying about, which the old material test cut
+                // and which, standing on the face column, read as a blocked face: four of
+                // those and the pit was given up as worked out. Several declare no
+                // material and so are Stone by default.
+                "loosestick", "looseores", "seashell", "bonyremains", "termitemound",
+                "stalagsection", "meteorite", "crystal", "saltpeter",
+                "sapling", "ferntree", "bamboo", "bambooleaves",
+                "barrelcactus", "saguarocactus", "silvertorchcactus",
+                "wildvinestatic", "leavesbranchystatic", "mosslayertinted",
+
+                // Snow on the floor of the pit. Weather lays layers on an open face every
+                // winter, and worldgen lays one snowblock as the polar surface. Neither was
+                // ever cut, so FaceIsOpen saw "not air" and struck the pit out.
+                "snowlayer", "snowblock",
             };
 
         protected virtual bool IsGroundToCut(Block block)
