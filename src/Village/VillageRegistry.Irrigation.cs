@@ -289,7 +289,6 @@ namespace FoundriesFrontiers
             }
 
             if (!UpgradeDue(village, plot)) return false;
-            if (!PlotUnclaimed(village, plot)) return false;
 
             if (refusedUpgradeTiles.TryGetValue((village.Id, plot.Id), out var refused)
                 && refused.Contains((x, z)))
@@ -392,6 +391,7 @@ namespace FoundriesFrontiers
         public bool UpgradeIrrigation(Village village, VillagePlot plot)
         {
             if (!UpgradeDue(village, plot)) return false;
+            if (!PlotUnclaimed(village, plot)) return false;
 
             Block water = sapi.World.GetBlock(new AssetLocation("game", "water-still-7"));
             if (water == null) return false;
