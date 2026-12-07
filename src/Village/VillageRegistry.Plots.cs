@@ -359,11 +359,19 @@ namespace FoundriesFrontiers
 
         /// <summary>
         /// Whether a plot the village already holds is still clear of everything else:
-        /// every other live plot of any village, every building site, and the fixtures.
+        /// every other live plot of any village, every building site, the fixtures, the
+        /// edge of the claim, and anything a person has put on it while it sat.
+        ///
+        /// That last is the siting rule that the ground belongs to the player, asked
+        /// again: an exhausted plot is a record, not a fence, and a player who built a
+        /// shed on it in the meantime has not given the village leave to take it back.
+        /// Farmland is the village's own work here, so it is not read as built the way
+        /// siting reads it; what stands on it still is.
         /// </summary>
         private bool StillClear(Village village, VillagePlot plot)
         {
-            int margin = FFConfig.Current.Plots.SeparationBlocks;
+            var cfg = FFConfig.Current.Plots;
+            int margin = cfg.SeparationBlocks;
             foreach (Village v in byId.Values)
             {
                 if (v?.Plots == null) continue;
@@ -374,8 +382,53 @@ namespace FoundriesFrontiers
                 }
             }
 
+            int edge = village.ClaimRadius - cfg.ClaimEdgeMarginBlocks;
+            if (Math.Abs(plot.MinX - village.CentreX) > edge || Math.Abs(plot.MaxX - village.CentreX) > edge
+                || Math.Abs(plot.MinZ - village.CentreZ) > edge || Math.Abs(plot.MaxZ - village.CentreZ) > edge)
+            {
+                return false;
+            }
+
             if (CoversAFixture(village, plot.MinX, plot.MinZ, plot.MaxX, plot.MaxZ)) return false;
-            return !OverlapsASite(village, plot.MinX, plot.MinZ, plot.MaxX - plot.MinX + 1, plot.MaxZ - plot.MinZ + 1);
+            if (OverlapsASite(village, plot.MinX, plot.MinZ, plot.MaxX - plot.MinX + 1, plot.MaxZ - plot.MinZ + 1)) return false;
+
+            return NothingBuiltOn(plot);
+        }
+
+        /// <summary>
+        /// Every column of a held plot readable and with nothing a person made on it,
+        /// counting the village's own farmland as ground and a sapling (a woodlot
+        /// regrowing) and a dead crop (a field left to the frost) as growth, though both
+        /// carry a block entity. Unreadable is not clear.
+        /// </summary>
+        private bool NothingBuiltOn(VillagePlot plot)
+        {
+            IBlockAccessor ba = sapi.World.BlockAccessor;
+            var probe = new BlockPos(0, 0, 0, 0);
+            var at = new BlockPos(0, 0, 0, 0);
+
+            for (int x = plot.MinX; x <= plot.MaxX; x++)
+            {
+                for (int z = plot.MinZ; z <= plot.MaxZ; z++)
+                {
+                    int y = Ground.SurfaceAt(ba, probe, x, z, GroundSlack);
+                    if (y <= 1) return false;
+
+                    at.Set(x, y, z);
+                    Block surface = ba.GetBlock(at);
+                    if (surface is not BlockFarmland && ReadSurface(surface, ba, at) == Column.Built) return false;
+
+                    for (int dy = 1; dy <= 2; dy++)
+                    {
+                        at.Set(x, y + dy, z);
+                        Block b = ba.GetBlock(at);
+                        string code = b?.Code != null ? b.FirstCodePart() : null;
+                        if (code == "sapling" || code == "deadcrop") continue;
+                        if (ReadCover(b, ba.GetBlockEntity(at)) == Column.Built) return false;
+                    }
+                }
+            }
+            return true;
         }
 
         /// <summary>
