@@ -639,6 +639,19 @@ namespace FoundriesFrontiers
                 && village.StorehouseX >= minX && village.StorehouseX <= maxX
                 && village.StorehouseZ >= minZ && village.StorehouseZ <= maxZ) return true;
 
+            // **And where they go back.** With a fixture missing, nothing was reserved,
+            // siting prefers ground near the centre, and the first house landed on the
+            // square. The repair then put the cairn on its roof, or inside it, and the
+            // crate in a wall. A missing cairn holds the centre column and a missing
+            // storehouse holds the ring PlaceStorehouse searches, up to 4 out.
+            if (!village.HasMarker
+                && village.CentreX >= minX && village.CentreX <= maxX
+                && village.CentreZ >= minZ && village.CentreZ <= maxZ) return true;
+
+            if (!village.HasStorehouse
+                && village.CentreX + 4 >= minX && village.CentreX - 4 <= maxX
+                && village.CentreZ + 4 >= minZ && village.CentreZ - 4 <= maxZ) return true;
+
             return false;
         }
 
