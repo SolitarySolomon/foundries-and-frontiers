@@ -124,10 +124,11 @@ namespace BlueprintForge
 
             int failed = 0;
             var manifest = new JArray();
+            var catalogue = new BlockCatalogue(game, EngineClassesFile(repo));
 
             foreach (string spec in Directory.GetFiles(specs, "*.json").OrderBy(f => f, StringComparer.Ordinal))
             {
-                Generator.Result r = Generator.Build(spec, game);
+                Generator.Result r = Generator.Build(spec, game, catalogue);
                 string name = Path.GetFileName(spec);
                 foreach (string w in r.Warnings) Console.WriteLine("  " + name + ": warn  " + w);
                 if (r.Errors.Count > 0)

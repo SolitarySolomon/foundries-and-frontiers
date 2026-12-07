@@ -34,6 +34,8 @@ namespace BlueprintForge
             public JObject Manifest;
             public readonly List<string> Errors = new();
             public readonly List<string> Warnings = new();
+            /// <summary>Codes the spec marks "decor": true, exempt from the course rule.</summary>
+            public readonly HashSet<string> Decor = new(StringComparer.OrdinalIgnoreCase);
         }
 
         private class Cell
@@ -44,7 +46,9 @@ namespace BlueprintForge
             public string DoorFacing;    // set on the lower half of a door
         }
 
-        public static Result Build(string specPath, GameAssets game)
+        public static Result Build(string specPath, GameAssets game) => Build(specPath, game, null);
+
+        public static Result Build(string specPath, GameAssets game, BlockCatalogue catalogue)
         {
             var res = new Result();
             JObject spec;
@@ -161,6 +165,13 @@ namespace BlueprintForge
                 {
                     c = new Cell { X = x, Y = y, Z = z, Code = WithDomain((string)entry) };
                 }
+                else if (entry is JObject bo && bo["block"]?.Type == JTokenType.String)
+                {
+                    // { "block": code, "decor": true }: a small block laid in a run on purpose,
+                    // a ring of stones say, exempt from the course rule.
+                    c = new Cell { X = x, Y = y, Z = z, Code = WithDomain((string)bo["block"]) };
+                    if ((bool?)bo["decor"] == true) res.Decor.Add(GameAssets.StripDomain(c.Code));
+                }
                 else
                 {
                     res.Errors.Add("palette entry '" + ch + "' is neither a block code nor a door");
@@ -188,6 +199,18 @@ namespace BlueprintForge
             foreach (Cell c in cells) c.Fluid = game.IsFluidLayer(c.Code);
 
             CheckBeds(cells, at, res);
+
+            // Whether it stands up as drawn: nothing laid on a block too short to carry it,
+            // no course of something too small to be one, everything that needs support has it.
+            if (catalogue != null && res.Errors.Count == 0)
+            {
+                var solidCells = cells.Where(c => !c.Fluid).ToDictionary(c => (c.X, c.Y, c.Z), c => c.Code);
+                foreach (var p in Structure.Check(solidCells, catalogue, res.Decor))
+                {
+                    res.Errors.Add(Structure.Describe(p, cell =>
+                        "layer " + cell.Y + " row " + cell.Z + " col " + cell.X + " '" + grids[cell.Y][cell.Z][cell.X] + "'"));
+                }
+            }
 
             if (res.Errors.Count > 0) return res;
             if (cells.Count == 0) { res.Errors.Add("has no blocks"); return res; }
