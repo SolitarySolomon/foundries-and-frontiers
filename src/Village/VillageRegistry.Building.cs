@@ -52,13 +52,20 @@ namespace FoundriesFrontiers
             // claim had no flat ground for asked for the same workshop every day forever,
             // and never built the cottage it could have put up instead.
             List<BuildingPlan> ranked = catalogue.RankFor(village, p => CountBuilt(village, p));
-            if (ranked.Count == 0)
-            {
-                error = village.Name + " wants nothing it knows how to build at tier " + village.Tier + ".";
-                return null;
-            }
-
             ranked = AfterAGiveUp(village, ranked);
+
+            // Replacing a building the village has outgrown shares the one build slot with
+            // putting up something new, and goes first: a village that has just reached a
+            // tier should live in that tier's houses, not in shelters with hovels beside
+            // them. Except when its best new idea answers a need nothing serves at all,
+            // which is a village with nowhere to cook or store things, and that comes first.
+            bool urgentNew = ranked.Count > 0 && NothingServes(village, ranked[0].Manifest.Need);
+            string upgradeError = null;
+            if (!urgentNew)
+            {
+                VillageBuildSite upgrade = TryStartAnUpgrade(village, out upgradeError);
+                if (upgrade != null) return upgrade;
+            }
 
             string firstError = null;
             foreach (BuildingPlan plan in ranked)
@@ -68,7 +75,14 @@ namespace FoundriesFrontiers
                 if (firstError == null) firstError = error;
             }
 
-            error = firstError;
+            if (urgentNew)
+            {
+                VillageBuildSite upgrade = TryStartAnUpgrade(village, out upgradeError);
+                if (upgrade != null) return upgrade;
+            }
+
+            error = firstError ?? upgradeError
+                 ?? (ranked.Count == 0 ? village.Name + " wants nothing it knows how to build at tier " + village.Tier + "." : null);
             return null;
         }
 
@@ -286,7 +300,7 @@ namespace FoundriesFrontiers
             int n = 0;
             foreach (VillageBuildSite s in village.BuildSites)
             {
-                if (s.PlanCode == plan.Code && s.State != EnumBuildState.Abandoned) n++;
+                if (s.PlanCode == plan.Code && s.State != EnumBuildState.Abandoned && s.State != EnumBuildState.Replaced) n++;
             }
             return n;
         }
@@ -393,6 +407,19 @@ namespace FoundriesFrontiers
                 return false;
             }
 
+            // An upgrade looks at the old building again before any money moves. Days can
+            // pass between siting and paying, and paying would mark the old building replaced
+            // and start taking it down, which is the wrong moment to find a player's chest in it.
+            if (site.ReplacesSiteId != 0)
+            {
+                string problem = UpgradeStillPossible(village, site);
+                if (problem != null)
+                {
+                    Abandon(village, site, "it can no longer replace the old building: " + problem);
+                    return false;
+                }
+            }
+
             // Everything or nothing. Withdrawing pool by pool and failing partway would
             // charge a village for a building it never gets.
             foreach (EnumVillageResource r in VillageResources.All)
@@ -419,6 +446,10 @@ namespace FoundriesFrontiers
             site.Paid = true;
             site.State = EnumBuildState.Building;
             site.Holdup = "";
+
+            // After the money has moved, never before: until then the old building is still
+            // the village's house and still counts as built.
+            if (site.ReplacesSiteId != 0) MarkReplaced(village, site);
 
             RefreshStorehouse(village);
             sapi.Logger.Notification(
@@ -630,6 +661,16 @@ namespace FoundriesFrontiers
             IBlockAccessor ba = sapi.World.BlockAccessor;
             BlockPos origin = site.Origin;
             int placed = 0;
+
+            // An upgrade takes the old building down first, a few blocks a visit, roof first.
+            // Placement then finds its own ground clear rather than stopping on the old walls.
+            if (site.ReplacesSiteId != 0)
+            {
+                int taken = DemolishSlice(village, site, builder, blocks, out bool demolished);
+                if (taken > 0) site.BlockedSinceTotalDays = -1;
+                if (!demolished || taken > 0) return taken;
+                if (site.State != EnumBuildState.Building) return 0;
+            }
 
             // Cut back whatever is standing in the way before the first block goes down.
             //
@@ -1882,6 +1923,8 @@ namespace FoundriesFrontiers
             site.BuilderEntityId = 0;
             site.Holdup = why ?? "";
 
+            ReplacementGivenUp(village, site);
+
             sapi.Logger.Notification("[F&F] {0} gave up on {1}: {2}", village.Name, site.PlanCode, site.Holdup);
         }
 
@@ -2170,6 +2213,8 @@ namespace FoundriesFrontiers
                 foreach (VillageBuildSite s in v.BuildSites)
                 {
                     if (s.Placed <= 0 && s.State != EnumBuildState.Done) continue;
+                    // A replaced building that has been taken down is not there any more.
+                    if (s.State == EnumBuildState.Replaced && s.Demolished) continue;
                     int w = Math.Max(1, s.SizeX), d = Math.Max(1, s.SizeZ);
                     if (x >= s.X && x < s.X + w && z >= s.Z && z < s.Z + d) return true;
                 }
@@ -2184,20 +2229,30 @@ namespace FoundriesFrontiers
         /// could site straight over another's waiting site and the two raced block by
         /// block until one was obstructed and abandoned.
         /// </summary>
-        private bool OverlapsASite(Village village, int x, int z, int w, int d)
+        private bool OverlapsASite(Village village, int x, int z, int w, int d,
+                                   VillageBuildSite except = null, VillageBuildSite alsoExcept = null)
         {
             foreach (Village v in byId.Values)
             {
-                if (OverlapsASiteOf(v, x, z, w, d)) return true;
+                if (OverlapsASiteOf(v, x, z, w, d, except, alsoExcept)) return true;
             }
             return false;
         }
 
-        private bool OverlapsASiteOf(Village village, int x, int z, int w, int d)
+        private bool OverlapsASiteOf(Village village, int x, int z, int w, int d,
+                                     VillageBuildSite except = null, VillageBuildSite alsoExcept = null)
         {
             if (village.BuildSites == null) return false;
             foreach (VillageBuildSite s in village.BuildSites)
             {
+                // The building an upgrade replaces, and the upgrade itself when it is checked
+                // again at payment: the one stands where the other is going.
+                if (ReferenceEquals(s, except) || ReferenceEquals(s, alsoExcept)) continue;
+
+                // A replaced building that has been taken down holds no ground; its
+                // replacement does.
+                if (s.State == EnumBuildState.Replaced && s.Demolished) continue;
+
                 // An abandoned site with nothing placed is just a cancelled idea and the
                 // ground is free. One with blocks on it is a ruin the village paid for and
                 // left standing, so putting a new house through it would

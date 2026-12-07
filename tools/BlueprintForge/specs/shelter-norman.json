@@ -3,7 +3,7 @@
 // The frame is two posts and the ridge beam between them. No roof. North at the top.
 {
   "code": "shelter-norman",
-  "manifest": { "name": "Cob Stubs", "need": "Housing", "cultures": ["norman"], "tier": 0, "quality": 1, "maxPerVillage": 0 },
+  "manifest": { "name": "Cob Stubs", "need": "Housing", "cultures": ["norman"], "tier": 0, "quality": 1, "maxPerVillage": 0, "upgradesTo": ["hovel-norman-a", "hovel-norman-b", "hovel-norman-c"] },
   "palette": {
     "c": "cob-none",
     "L": "woodenfence-oak-empty-free",

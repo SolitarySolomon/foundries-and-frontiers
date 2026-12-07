@@ -8,7 +8,7 @@
 // deviations. No roof on purpose. North at the top.
 {
   "code": "shelter-norse",
-  "manifest": { "name": "Turf Shelter", "need": "Housing", "cultures": ["norse"], "tier": 0, "quality": 1, "maxPerVillage": 0 },
+  "manifest": { "name": "Turf Shelter", "need": "Housing", "cultures": ["norse"], "tier": 0, "quality": 1, "maxPerVillage": 0, "upgradesTo": ["hovel-norse-a", "hovel-norse-b", "hovel-norse-c"] },
   "palette": {
     "k": "packeddirt",
     "H": "bed-hay-head-south",

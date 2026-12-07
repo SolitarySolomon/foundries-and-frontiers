@@ -72,6 +72,15 @@ namespace FoundriesFrontiers
 
         /// <summary>How many of these one village will ever want. Zero means no limit.</summary>
         [JsonProperty] public int MaxPerVillage;
+
+        /// <summary>
+        /// What this becomes when the village reaches a higher tier: the codes of the
+        /// buildings that may replace it on its own ground. A village picks the one its
+        /// culture builds and its tier allows, so a list naming every culture's version
+        /// (a campfire to each culture's commons firepit) is how one building upgrades
+        /// differently in different villages. Empty means it is never replaced.
+        /// </summary>
+        [JsonProperty] public string[] UpgradesTo = Array.Empty<string>();
     }
 
     /// <summary>
@@ -441,6 +450,7 @@ namespace FoundriesFrontiers
                 }
 
                 CheckCultures(api);
+                CheckUpgrades();
 
                 api.Logger.Notification("[F&F] Loaded {0} building schematic(s).", plans.Count);
                 if (plans.Count > 0) api.Logger.Notification("[F&F] Block prices: {0}.", pricer.Report());
@@ -637,6 +647,71 @@ namespace FoundriesFrontiers
             }
         }
 
+        /// <summary>
+        /// Complains about an upgrade that can never happen: a code with no plan, a target no
+        /// higher in tier than the building it replaces, or one no culture that builds the
+        /// original also builds. Each of those leaves a building standing for ever at its
+        /// tier with nothing in the log, which is the same quiet failure the culture check
+        /// is there for.
+        /// </summary>
+        private void CheckUpgrades()
+        {
+            foreach (BuildingPlan plan in plans.Values)
+            {
+                string[] targets = plan.Manifest?.UpgradesTo;
+                if (targets == null) continue;
+
+                foreach (string code in targets)
+                {
+                    if (string.IsNullOrWhiteSpace(code)) continue;
+                    if (!plans.TryGetValue(code, out BuildingPlan to) || to.Manifest == null)
+                    {
+                        complaints.Add(plan.Code + " upgrades to '" + code + "', which is not a loaded building with a manifest entry.");
+                        continue;
+                    }
+                    if (to.Manifest.Tier <= (plan.Manifest?.Tier ?? 0))
+                    {
+                        complaints.Add(plan.Code + " upgrades to " + code + ", which is tier " + to.Manifest.Tier
+                            + ", no higher than its own " + plan.Manifest.Tier + ". It will never be used.");
+                    }
+                }
+            }
+        }
+
+        /// <summary>
+        /// The buildings this one may become in this village now, best first: listed in its
+        /// <see cref="BuildingManifest.UpgradesTo"/>, built by the village's culture, of a
+        /// higher tier than it and no higher than the village's, and under their own cap.
+        /// Ordered the way <see cref="RankFor"/> orders variants of one need: higher tier,
+        /// then fewer already built, then the village's own taste.
+        /// </summary>
+        public List<BuildingPlan> UpgradeTargets(Village village, BuildingPlan from, System.Func<BuildingPlan, int> countBuilt)
+        {
+            var found = new List<BuildingPlan>();
+            string[] targets = from?.Manifest?.UpgradesTo;
+            if (village == null || targets == null || targets.Length == 0) return found;
+
+            foreach (string code in targets)
+            {
+                if (string.IsNullOrWhiteSpace(code) || !plans.TryGetValue(code, out BuildingPlan to)) continue;
+                if (to.Manifest == null || !to.Listed || found.Contains(to)) continue;
+                if (to.Manifest.Tier <= from.Manifest.Tier || to.Manifest.Tier > village.Tier) continue;
+                if (!to.BuiltBy(village.CultureCode)) continue;
+                if (to.Manifest.MaxPerVillage > 0 && (countBuilt?.Invoke(to) ?? 0) >= to.Manifest.MaxPerVillage) continue;
+                found.Add(to);
+            }
+
+            found.Sort((a, b) =>
+            {
+                int byTier = b.Manifest.Tier.CompareTo(a.Manifest.Tier);
+                if (byTier != 0) return byTier;
+                int byBuilt = (countBuilt?.Invoke(a) ?? 0).CompareTo(countBuilt?.Invoke(b) ?? 0);
+                if (byBuilt != 0) return byBuilt;
+                return Taste(village, b).CompareTo(Taste(village, a));
+            });
+            return found;
+        }
+
         private BlockPricer LoadPricer(ICoreServerAPI api)
         {
             IAsset asset = api.Assets.TryGet(
@@ -801,6 +876,10 @@ namespace FoundriesFrontiers
 
                 int built = countBuilt?.Invoke(plan) ?? 0;
                 if (plan.Manifest.MaxPerVillage > 0 && built >= plan.Manifest.MaxPerVillage) continue;
+
+                // Never put up something the village would pull down again at once: a tier
+                // 1 village that ranked a shelter would build it, then replace it with a hovel.
+                if (UpgradeTargets(village, plan, countBuilt).Count > 0) continue;
 
                 // Lower need value is more urgent, and a higher tier building of the same
                 // need beats a lower one, so a village stops putting up hovels once it

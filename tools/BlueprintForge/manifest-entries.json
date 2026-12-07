@@ -6,7 +6,13 @@
     "cultures": [],
     "tier": 0,
     "quality": 1,
-    "maxPerVillage": 1
+    "maxPerVillage": 1,
+    "upgradesTo": [
+      "commonsfirepit-emberkin",
+      "commonsfirepit-norman",
+      "commonsfirepit-norse",
+      "commonsfirepit-woodfolk"
+    ]
   },
   {
     "code": "camplarder",
@@ -246,7 +252,12 @@
     ],
     "tier": 0,
     "quality": 1,
-    "maxPerVillage": 0
+    "maxPerVillage": 0,
+    "upgradesTo": [
+      "hovel-emberkin-a",
+      "hovel-emberkin-b",
+      "hovel-emberkin-c"
+    ]
   },
   {
     "code": "shelter-norman",
@@ -257,7 +268,12 @@
     ],
     "tier": 0,
     "quality": 1,
-    "maxPerVillage": 0
+    "maxPerVillage": 0,
+    "upgradesTo": [
+      "hovel-norman-a",
+      "hovel-norman-b",
+      "hovel-norman-c"
+    ]
   },
   {
     "code": "shelter-norse",
@@ -268,7 +284,12 @@
     ],
     "tier": 0,
     "quality": 1,
-    "maxPerVillage": 0
+    "maxPerVillage": 0,
+    "upgradesTo": [
+      "hovel-norse-a",
+      "hovel-norse-b",
+      "hovel-norse-c"
+    ]
   },
   {
     "code": "shelter-woodfolk",
@@ -279,6 +300,11 @@
     ],
     "tier": 0,
     "quality": 1,
-    "maxPerVillage": 0
+    "maxPerVillage": 0,
+    "upgradesTo": [
+      "hovel-woodfolk-a",
+      "hovel-woodfolk-b",
+      "hovel-woodfolk-c"
+    ]
   }
 ]

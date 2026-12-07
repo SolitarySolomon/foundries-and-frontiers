@@ -4,7 +4,7 @@
 // granite-typed, so the remap turns them into the local rock. North at the top.
 {
   "code": "campfire",
-  "manifest": { "name": "Campfire", "need": "Amenity", "cultures": [], "tier": 0, "quality": 1, "maxPerVillage": 1 },
+  "manifest": { "name": "Campfire", "need": "Amenity", "cultures": [], "tier": 0, "quality": 1, "maxPerVillage": 1, "upgradesTo": ["commonsfirepit-emberkin", "commonsfirepit-norman", "commonsfirepit-norse", "commonsfirepit-woodfolk"] },
   "palette": {
     "o": "looseboulders-granite-free",
     "s": { "block": "loosestones-granite-free", "decor": true },

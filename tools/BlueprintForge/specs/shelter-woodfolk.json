@@ -4,7 +4,7 @@
 // Woodfolk: nothing quarried, fired or mined. North at the top.
 {
   "code": "shelter-woodfolk",
-  "manifest": { "name": "Pole Ring", "need": "Housing", "cultures": ["woodfolk"], "tier": 0, "quality": 1, "maxPerVillage": 0 },
+  "manifest": { "name": "Pole Ring", "need": "Housing", "cultures": ["woodfolk"], "tier": 0, "quality": 1, "maxPerVillage": 0, "upgradesTo": ["hovel-woodfolk-a", "hovel-woodfolk-b", "hovel-woodfolk-c"] },
   "palette": {
     "P": "woodenfence-oak-empty-free",
     "w": "cob-none",

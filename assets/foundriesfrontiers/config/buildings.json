@@ -10,6 +10,10 @@
   // quality  1 for a hovel, 5 for something a town would be proud of
   // cultures leave empty for every culture
   // maxPerVillage  how many one village will ever want; 0 for no limit
+  // upgradesTo     what this becomes on its own ground once the village reaches a
+  //                higher tier: codes of other buildings, in any order.
+  //                The village takes the one its culture builds and its tier allows,
+  //                so one list can name every culture's version. Leave out for never.
   //
   // Tiers. Tier 0 is the ruin camp: the half-built shelter a village starts
   // as, and only buildings meant for that stage say 0. Every other building
@@ -35,7 +39,13 @@
       "cultures": [],
       "tier": 0,
       "quality": 1,
-      "maxPerVillage": 1
+      "maxPerVillage": 1,
+      "upgradesTo": [
+        "commonsfirepit-emberkin",
+        "commonsfirepit-norman",
+        "commonsfirepit-norse",
+        "commonsfirepit-woodfolk"
+      ]
     },
     {
       "code": "camplarder",
@@ -275,7 +285,12 @@
       ],
       "tier": 0,
       "quality": 1,
-      "maxPerVillage": 2
+      "maxPerVillage": 2,
+      "upgradesTo": [
+        "hovel-emberkin-a",
+        "hovel-emberkin-b",
+        "hovel-emberkin-c"
+      ]
     },
     {
       "code": "shelter-norman",
@@ -286,7 +301,12 @@
       ],
       "tier": 0,
       "quality": 1,
-      "maxPerVillage": 2
+      "maxPerVillage": 2,
+      "upgradesTo": [
+        "hovel-norman-a",
+        "hovel-norman-b",
+        "hovel-norman-c"
+      ]
     },
     {
       "code": "shelter-norse",
@@ -297,7 +317,12 @@
       ],
       "tier": 0,
       "quality": 1,
-      "maxPerVillage": 2
+      "maxPerVillage": 2,
+      "upgradesTo": [
+        "hovel-norse-a",
+        "hovel-norse-b",
+        "hovel-norse-c"
+      ]
     },
     {
       "code": "shelter-woodfolk",
@@ -308,6 +333,11 @@
       ],
       "tier": 0,
       "quality": 1,
-      "maxPerVillage": 2
+      "maxPerVillage": 2,
+      "upgradesTo": [
+        "hovel-woodfolk-a",
+        "hovel-woodfolk-b",
+        "hovel-woodfolk-c"
+      ]
     }
 ]
