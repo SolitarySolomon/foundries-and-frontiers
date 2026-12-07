@@ -446,14 +446,21 @@ namespace FoundriesFrontiers
         }
 
         /// <summary>
-        /// Wild growth with no state of its own: a flower, a fern, a bush, leaves. Never a
-        /// crop or a dead crop, which the caller asks about separately.
+        /// Wild growth with no state of its own: a block whose code is on the wild plant
+        /// list in <c>config/compat.json</c>, or leaves that grew rather than were placed.
+        /// Never a crop or a dead crop, which the caller asks about separately, and never
+        /// anything by material alone: hay and pumpkins are Plant to the engine and a
+        /// player's harvest to everybody else.
         /// </summary>
         private static bool IsWildCover(Block b)
         {
-            if (b == null || b.EntityClass != null || b is BlockCrop) return false;
-            if (b.Code != null && b.FirstCodePart() == "deadcrop") return false;
-            return b.BlockMaterial == EnumBlockMaterial.Plant || b.BlockMaterial == EnumBlockMaterial.Leaves;
+            if (b?.Code == null || b.EntityClass != null || b is BlockCrop) return false;
+
+            string first = b.FirstCodePart();
+            if (CompatLists.WildPlants != null && CompatLists.WildPlants.Contains(first)) return true;
+
+            if (b.BlockMaterial != EnumBlockMaterial.Leaves) return false;
+            return !(b.Variant != null && b.Variant.TryGetValue("type", out string type) && type == "placed");
         }
 
         /// <summary>
@@ -543,7 +550,7 @@ namespace FoundriesFrontiers
             // chest standing over water. A crop or a dead crop is asked about below, and
             // anything a body walks through (tall grass, a snow layer) is not in the way.
             //
-            // **Nor is a flower or a bush.** Plants and leaves without a block entity
+            // **Nor is a flower or a bush.** Wild plants and grown leaves with no block entity
             // are solid enough to fail the replaceable test (a flower is not a snow
             // layer) but are wild cover on the village's own plot, so they are cleared
             // below rather than refusing the column for good.
@@ -620,6 +627,15 @@ namespace FoundriesFrontiers
             if (cover != null && cover.BlockId != 0 && IsWildCover(cover) && ba.GetBlockEntity(topPos) == null)
             {
                 ba.SetBlock(0, topPos);
+
+                // The other half of a two-tall plant, or it is left floating.
+                var higher = topPos.UpCopy();
+                Block upper = ba.GetBlock(higher);
+                if (upper != null && upper.BlockId != 0 && IsWildCover(upper)
+                    && upper.FirstCodePart() == cover.FirstCodePart() && ba.GetBlockEntity(higher) == null)
+                {
+                    ba.SetBlock(0, higher);
+                }
             }
 
             // Solid layer emptied, fluid layer filled. Writing water into the solid layer
