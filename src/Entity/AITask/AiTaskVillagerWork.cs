@@ -633,6 +633,18 @@ namespace FoundriesFrontiers
 
             if (Now < nextActionAt) { SwingAnimation(); return true; }
 
+            // The plot was let go while this worker walked (a claim laid over part of it,
+            // or a removal). Its ground is no longer the village's to work, the unclaimed
+            // part included, so nothing more is done on it: no swing, no gathering, no
+            // replanting against a plot that no longer exists.
+            if (NeedsPlot && Plot != null && Registry.PlotById(village, Plot.Id) != Plot)
+            {
+                Plot = null;
+                Target = null;
+                Step = EnumWorkStep.Choosing;
+                return true;
+            }
+
             // Asked again at the swing: a claim can be laid between the scan and the walk
             // ending. Not a failure of this block, so it is skipped for the long spell an
             // unworkable one gets, and the next scan leaves the column alone anyway.
