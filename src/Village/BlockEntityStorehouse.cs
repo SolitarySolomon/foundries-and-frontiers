@@ -375,6 +375,13 @@ namespace FoundriesFrontiers
                 {
                     Registry?.SettleOrphan(this);
                     if (Api.World.BlockAccessor.GetBlockEntity(Pos) != this) return;
+
+                    // **A held crate stays shut.** Its shelves are the last ledger copy
+                    // saved with the chunk, and with no village behind it nothing debits
+                    // what is taken. When the data is fixed the village rebuilds the
+                    // shelves from a ledger that never lost anything, and the goods exist
+                    // twice. Breaking it is already refused for the same reason.
+                    if (Registry?.MustHoldCrateOf(VillageId) == true) return;
                 }
                 RebuildFromLedger();
             }
