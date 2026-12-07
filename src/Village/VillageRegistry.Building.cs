@@ -577,6 +577,16 @@ namespace FoundriesFrontiers
         {
             if (village == null || site == null || site.State != EnumBuildState.Building) return 0;
 
+            // A player may have claimed the ground since it was sited. Nothing more is
+            // cleared, levelled or built on it: the site is let go, refunded for what
+            // was never built, before anything below touches a block.
+            if (SiteBounds(site, out int cMinX, out int cMinZ, out int cMaxX, out int cMaxZ)
+                && !LandClaims.AreaAllows(village, cMinX, cMinZ, cMaxX, cMaxZ))
+            {
+                ReleaseClaimedGround(village);
+                return 0;
+            }
+
             BuildingPlan plan = Buildings?.Get(site.PlanCode);
             if (plan?.Schematic == null)
             {
@@ -1362,6 +1372,10 @@ namespace FoundriesFrontiers
         {
             IBlockAccessor ba = sapi.World.BlockAccessor;
 
+            // Never out of claimed ground. Every caller works inside a footprint siting
+            // and PlaceSlice have already checked, so this only matters if one ever does not.
+            if (!LandClaims.Allows(village, pos)) return false;
+
             // Asked before the block goes, as the digger does: the drop table needs the
             // block standing.
             ItemStack[] drops = SafeDrops.Of(b, sapi.World, pos) ?? Array.Empty<ItemStack>();
@@ -1401,6 +1415,14 @@ namespace FoundriesFrontiers
         {
             why = null;
             IBlockAccessor ba = sapi.World.BlockAccessor;
+
+            // Never into claimed ground. A sideways slide in the settling pass can ask for
+            // the block next to the footprint, which may be a player's.
+            if (!LandClaims.Allows(village, pos))
+            {
+                why = "the ground at " + pos + " is claimed land";
+                return false;
+            }
 
             // Authored granite, turned into the village's own rock the way a blueprint is.
             fill ??= FillBlock(village);
@@ -1577,6 +1599,9 @@ namespace FoundriesFrontiers
                         // And never past the claim: a site on the claim edge would otherwise
                         // reach into ground beyond the village's own, which belongs to the player.
                         if (!inside && !village.Contains(p)) continue;
+
+                        // Nor into a player's land claim, inside the footprint or out.
+                        if (!LandClaims.Allows(village, p)) continue;
 
                         bool leaf = b.BlockMaterial == EnumBlockMaterial.Leaves;
                         bool trunk = MaterialRemap.IsGrownTrunk(b);
@@ -1944,6 +1969,11 @@ namespace FoundriesFrontiers
                 // The plots code has always guarded these and this did not, so a village
                 // could put a cottage on top of its own storehouse.
                 if (CoversAFixture(village, x, z, x + w - 1, z + d - 1)) continue;
+
+                // Never on a player's land claim, at any height. Terracing, clearing and
+                // settling all work inside these columns. The canopy clearing reaches
+                // further out and asks block by block.
+                if (!LandClaims.AreaAllows(village, x, z, x + w - 1, z + d - 1)) continue;
 
                 int minY = int.MaxValue, maxY = int.MinValue;
                 bool usable = true;
