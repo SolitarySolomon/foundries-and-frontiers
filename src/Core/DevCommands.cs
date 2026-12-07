@@ -169,7 +169,7 @@ namespace FoundriesFrontiers
                         .HandleWith(args => OnVillageTools(sapi, args))
                     .EndSubCommand()
                     .BeginSubCommand("build")
-                        .WithDescription("Village building. /ff village build list|next|<code>|cancel <id>")
+                        .WithDescription("Village building. /ff village build list|next|<code>|upgrade [id]|cancel <id>")
                         .RequiresPlayer()
                         .WithArgs(sapi.ChatCommands.Parsers.OptionalWord("action"),
                                   sapi.ChatCommands.Parsers.OptionalWord("what"))
@@ -1337,6 +1337,43 @@ namespace FoundriesFrontiers
                     if (site == null) return TextCommandResult.Error(error ?? "Nothing to build.");
                     return TextCommandResult.Success(
                         v.Name + " has decided on " + site + ". A builder will start when it can pay.");
+                }
+
+                case "upgrade":
+                {
+                    // Replace one finished building (or the first one that can be) with
+                    // the best thing it upgrades to at the village's tier, without waiting
+                    // for the daily choice.
+                    var catalogue = sapi.ModLoader.GetModSystem<BuildingCatalogue>();
+                    var tried = new System.Collections.Generic.List<string>();
+                    foreach (VillageBuildSite s in v.BuildSites.ToArray())
+                    {
+                        if (what.Length > 0 && (!int.TryParse(what, out int want) || s.Id != want)) continue;
+                        if (s.State != EnumBuildState.Done) continue;
+
+                        BuildingPlan from = catalogue?.Get(s.PlanCode);
+                        var targets = catalogue?.UpgradeTargets(v, from, p => VillageRegistry.CountBuilt(v, p));
+                        if (targets == null || targets.Count == 0)
+                        {
+                            tried.Add("#" + s.Id + " " + s.PlanCode + " has nothing to become at tier " + v.Tier);
+                            continue;
+                        }
+
+                        foreach (BuildingPlan to in targets)
+                        {
+                            VillageBuildSite site = reg.StartUpgrade(v, s, to, out string why);
+                            if (site != null)
+                            {
+                                return TextCommandResult.Success(
+                                    "Sited " + site + " to replace #" + s.Id + " " + s.PlanCode + ", costing "
+                                    + to.CostLine() + ". The old building comes down once it is paid for.");
+                            }
+                            tried.Add("#" + s.Id + " to " + to.Code + ": " + why);
+                        }
+                    }
+                    return TextCommandResult.Error(tried.Count == 0
+                        ? "No finished building" + (what.Length > 0 ? " #" + what : "") + " in " + v.Name + "."
+                        : string.Join("\n", tried));
                 }
 
                 case "cancel":

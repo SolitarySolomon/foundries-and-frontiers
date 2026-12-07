@@ -1,6 +1,6 @@
 // Bench 11b, tier 1. Build 9 x 9 x 7, inside about 5 x 5. Housing, 1 bed.
 // Built round a standing trunk: an upright oak log in the middle of the room rises
-// through a hipped thatch roof of four courses and stands as the apex. Wattle walls with
+// through a hipped sod roof of four courses and stands as the apex. Cob walls with
 // the corners cut, the door in the south, a window to the east. The trunk is a placed
 // log, not a grown one, and has no crown of leaves: leaves above layer 6 would break the
 // Bench height. Corner pieces: NW "-east", NE "-south", SW "-north", SE "-west".
@@ -10,18 +10,18 @@
   "manifest": { "name": "Tree House", "need": "Housing", "cultures": ["woodfolk"], "tier": 1, "quality": 1, "maxPerVillage": 0 },
   "palette": {
     "L": "log-placed-oak-ud",
-    "w": "daub-green-wattle",
+    "w": "cob-none",
     "D": { "door": "door-solid-oak", "facing": "south" },
     "H": "bed-wood-head-south",
     "f": "bed-wood-feet-south",
-    "S": "slantedroofing-thatch-south-free",
-    "N": "slantedroofing-thatch-north-free",
-    "E": "slantedroofing-thatch-east-free",
-    "W": "slantedroofing-thatch-west-free",
-    "a": "slantedroofingcornerouter-thatch-east-free",
-    "b": "slantedroofingcornerouter-thatch-south-free",
-    "c": "slantedroofingcornerouter-thatch-north-free",
-    "d": "slantedroofingcornerouter-thatch-west-free"
+    "S": "slantedroofing-sod-south-free",
+    "N": "slantedroofing-sod-north-free",
+    "E": "slantedroofing-sod-east-free",
+    "W": "slantedroofing-sod-west-free",
+    "a": "slantedroofingcornerouter-sod-east-free",
+    "b": "slantedroofingcornerouter-sod-south-free",
+    "c": "slantedroofingcornerouter-sod-north-free",
+    "d": "slantedroofingcornerouter-sod-west-free"
   },
   "layers": [
     [ ".........",

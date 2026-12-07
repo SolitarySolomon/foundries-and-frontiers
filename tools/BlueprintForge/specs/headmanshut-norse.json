@@ -7,7 +7,7 @@
   "code": "headmanshut-norse",
   "manifest": { "name": "Long Hall", "need": "Housing", "cultures": ["norse"], "tier": 1, "quality": 2, "maxPerVillage": 1 },
   "palette": {
-    "c": "cob-normal",
+    "c": "cob-none",
     "L": "log-placed-oak-ud",
     "b": "plankslab-oak-down-free",
     "F": "firepit-extinct",

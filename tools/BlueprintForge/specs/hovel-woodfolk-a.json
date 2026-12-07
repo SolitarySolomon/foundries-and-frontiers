@@ -1,6 +1,6 @@
 // Bench 11b, tier 1. Build 9 x 9 x 6, inside about 5 x 5. Housing, 1 bed.
-// Raised octagon on six log stilts: a plank floor a block up, wattle walls with the
-// corners cut, a hipped thatch roof in two courses with a hay cap (the nearest thing to
+// Raised octagon on six log stilts: a plank floor a block up, cob walls with the
+// corners cut, a hipped sod roof in two courses with a cob cap (the nearest thing to
 // a cone the roofing blocks allow). Up two plank stairs to a landing at the south door.
 // Corner pieces: NW "-east", NE "-south", SW "-north", SE "-west". North at the top.
 {
@@ -9,20 +9,20 @@
   "palette": {
     "L": "log-placed-oak-ud",
     "P": "planks-oak-we",
-    "w": "daub-green-wattle",
+    "w": "cob-none",
     "u": "plankstairs-oak-up-east-free",
     "D": { "door": "door-solid-oak", "facing": "south" },
     "H": "bed-wood-head-south",
     "f": "bed-wood-feet-south",
-    "h": "hay-normal-ud",
-    "S": "slantedroofing-thatch-south-free",
-    "N": "slantedroofing-thatch-north-free",
-    "E": "slantedroofing-thatch-east-free",
-    "W": "slantedroofing-thatch-west-free",
-    "a": "slantedroofingcornerouter-thatch-east-free",
-    "b": "slantedroofingcornerouter-thatch-south-free",
-    "c": "slantedroofingcornerouter-thatch-north-free",
-    "d": "slantedroofingcornerouter-thatch-west-free"
+    "h": "cob-none",
+    "S": "slantedroofing-sod-south-free",
+    "N": "slantedroofing-sod-north-free",
+    "E": "slantedroofing-sod-east-free",
+    "W": "slantedroofing-sod-west-free",
+    "a": "slantedroofingcornerouter-sod-east-free",
+    "b": "slantedroofingcornerouter-sod-south-free",
+    "c": "slantedroofingcornerouter-sod-north-free",
+    "d": "slantedroofingcornerouter-sod-west-free"
   },
   "layers": [
     [ ".........",

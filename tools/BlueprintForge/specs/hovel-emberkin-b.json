@@ -1,5 +1,5 @@
 // Bench 11b, tier 1. Build 9 x 9 x 5. Housing, 1 bed.
-// Two mud brick rooms in an L round a small walled courtyard: the north room sleeps, the
+// Two rammed earth rooms in an L round a small walled courtyard: the north room sleeps, the
 // east room is a store. Flat roofs at layer 3 with a parapet. A plank stair on a stepped
 // brick base climbs north up the courtyard west wall onto the north roof through a gap
 // in the parapet. Courtyard walls two high, gateway in the south wall, a high window in
@@ -8,7 +8,7 @@
   "code": "hovel-emberkin-b",
   "manifest": { "name": "Yard House", "need": "Housing", "cultures": ["emberkin"], "tier": 1, "quality": 1, "maxPerVillage": 0 },
   "palette": {
-    "m": "mudbrick-light",
+    "m": "rammed-light-plain",
     "s": "plankstairs-oak-up-north-free",
     "D": { "door": "door-solid-oak", "facing": "south" },
     "d": { "door": "door-solid-oak", "facing": "west" },

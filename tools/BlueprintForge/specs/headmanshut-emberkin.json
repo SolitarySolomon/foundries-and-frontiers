@@ -1,5 +1,5 @@
 // Bench 11b, tier 1. Build 11 x 9 x 6. Housing, 1 bed and a firepit.
-// Two mud brick ranges in an L round a walled courtyard: the north range sleeps, the west
+// Two rammed earth ranges in an L round a walled courtyard: the north range sleeps, the west
 // range keeps the fire. Flat roofs at layer 4 with a parapet; a plank stair on a stepped
 // brick base climbs west along the north range and lets out onto the roof through a gap
 // in the parapet. Courtyard walls two high with a gateway in the south wall. A high
@@ -9,7 +9,7 @@
   "code": "headmanshut-emberkin",
   "manifest": { "name": "Courtyard House", "need": "Housing", "cultures": ["emberkin"], "tier": 1, "quality": 2, "maxPerVillage": 1 },
   "palette": {
-    "m": "mudbrick-light",
+    "m": "rammed-light-plain",
     "s": "plankstairs-oak-up-west-free",
     "F": "firepit-extinct",
     "D": { "door": "door-solid-oak", "facing": "south" },

@@ -25,6 +25,9 @@ namespace BlueprintForge
             string gamePath = Option(args, "--game") ?? @"D:\Vintagestory\assets";
             string repo = Option(args, "--repo") ?? FindRepo();
 
+            // How 0.18.0 priced a table block (its typed weight alone), for a before-and-after table.
+            Pricer.TableAtWeight = args.Contains("--table-at-weight");
+
             if (command == "help" || repo == null)
             {
                 Console.WriteLine("usage: BlueprintForge build|check|show <file> [--game <assets>] [--repo <repo root>]");
@@ -98,6 +101,26 @@ namespace BlueprintForge
                     {
                         var info = cat.Get(c);
                         Console.WriteLine(c + ": " + (info == null ? "not a block in this install" : CatalogueWriter.ToJson(info).ToString(Formatting.Indented)));
+                    }
+                    return 0;
+                }
+                case "price":
+                {
+                    // What one item or block costs to draw out and to make, by the offline
+                    // pricer. "item:stone-granite" for an item; a bare code is a block.
+                    var pricer = new Pricer(Path.Combine(repo, "assets", "foundriesfrontiers"), game);
+                    foreach (string c in args.Skip(1).Where(a => !a.StartsWith("--") && a != command))
+                    {
+                        bool isItem = c.StartsWith("item:", StringComparison.OrdinalIgnoreCase);
+                        string code = isItem ? c.Substring(5) : c;
+                        Console.WriteLine(pricer.Explain(code, isItem));
+                        if (!isItem)
+                        {
+                            Pricer.Price p = pricer.CostOf("game:" + code);
+                            Console.WriteLine("  as a building block: " + (p.Priced
+                                ? p.Value.ToString("0.###") + " " + Pricer.Pools[p.Pool] + " from " + p.Source + (p.Detail != null ? " (" + p.Detail + ")" : "")
+                                : "unpriced"));
+                        }
                     }
                     return 0;
                 }

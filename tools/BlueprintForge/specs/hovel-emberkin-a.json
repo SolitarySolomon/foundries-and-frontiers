@@ -1,5 +1,5 @@
 // Bench 11b, tier 1. Build 7 x 7 x 4, inside 3 x 3 against the Bench 5 x 5. Housing, 1 bed.
-// One mud brick room with a flat roof, a single high window in the north wall, a reed
+// One rammed earth room with a flat roof, a single high window in the north wall, a reed
 // (thatch) awning on two posts over the south door, and a two wide plank stair on a
 // stepped brick base up the east side to the roof. The room is narrower than the Bench
 // so the stair fits inside the 7 x 7 footprint. "plankstairs-oak-up-north" is tall on
@@ -8,7 +8,7 @@
   "code": "hovel-emberkin-a",
   "manifest": { "name": "Flat Roof House", "need": "Housing", "cultures": ["emberkin"], "tier": 1, "quality": 1, "maxPerVillage": 0 },
   "palette": {
-    "m": "mudbrick-light",
+    "m": "rammed-light-plain",
     "L": "log-placed-oak-ud",
     "s": "plankstairs-oak-up-north-free",
     "D": { "door": "door-solid-oak", "facing": "south" },

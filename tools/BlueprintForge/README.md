@@ -198,3 +198,23 @@ Earlier deviations, from the first generation of these specs and still waiting o
 - **Hip roof corners:** orientation worked out from collision boxes, not yet seen in game.
 - **maxPerVillage** 1 for the firepits, headman's huts, campfire and camp larder; **headman's
   huts** quality 2.
+
+### Reviewed again for the tier budget
+
+Each deviation above was looked at again with the block catalogue, asking whether a real block
+now does what the Bench wanted without changing the footprint or the look. The answer, case by
+case:
+
+- **shelter-norse turf:** stays `packeddirt`. The catalogue has no full solid cube that reads as
+  turf and is not on `naturalGround`: soil, peat and grass all are, and peat brick is a brick.
+  The fix belongs in the mod (a way to tell a placed block from the ground), not in the spec.
+- **Woodfolk leaves:** still none. `leaves-placed-oak` exists and remaps, but in every woodfolk
+  spec the only cells that could carry a canopy are the roof or the posts holding it, so adding
+  leaves means raising the building or widening it, which is the footprint change this pass
+  rules out.
+- **Heights, the norman cross wing, the emberkin 3 x 3 and the woodfolk 9 x 11:** these are
+  footprint changes by definition, so they stay as they are until Corey says otherwise.
+- **Roofs:** still never oak, for the same remap reason.
+
+What did change in this pass is materials, to fit each tier's budget, and that is recorded in
+`docs/TIER_BUDGET.md` rather than here, because it is a balance decision and not a block one.

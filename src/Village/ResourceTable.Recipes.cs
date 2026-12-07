@@ -111,6 +111,9 @@ namespace FoundriesFrontiers
         private readonly Dictionary<string, List<CollectibleObject>> matchCache =
             new Dictionary<string, List<CollectibleObject>>(StringComparer.Ordinal);
 
+        /// <summary>Marks a route that leaned on a recycled input's weight. Never a real collectible.</summary>
+        private static readonly CollectibleObject RecycledInput = new Item();
+
         private static HashSet<CollectibleObject> NewSet() =>
             new HashSet<CollectibleObject>(ReferenceEqualityComparer.Instance);
 
@@ -169,7 +172,11 @@ namespace FoundriesFrontiers
             float? bestValue = null;
             foreach (CollectibleObject c in Candidates(ing))
             {
-                float? v = Max(WeightOf(c), CostToMake(c));
+                // A thing valued as made is worth its cost, and its typed weight is only the
+                // fallback for when no recipe prices it.
+                float? v = IsValuedAsMade(c)
+                    ? CostToMake(c) ?? WeightOf(c)
+                    : Max(WeightOf(c), CostToMake(c));
                 if (v is float f && (bestValue == null || f < bestValue))
                 {
                     bestValue = f;
@@ -204,6 +211,95 @@ namespace FoundriesFrontiers
 
         // --- the recursion ------------------------------------------------------------
 
+        /// <summary>Everything each thing can be made from, through any route at any depth.</summary>
+        private readonly Dictionary<CollectibleObject, HashSet<CollectibleObject>> madeFrom =
+            new Dictionary<CollectibleObject, HashSet<CollectibleObject>>(ReferenceEqualityComparer.Instance);
+
+        /// <summary>
+        /// Whether a settled price for this thing might not hold for the recursion running now,
+        /// because something it can be made from is still being priced further up.
+        ///
+        /// A settled price is the cheapest route with nothing excluded. Inside a recursion the
+        /// thing in progress is excluded, so a route through it is not open, and reusing the
+        /// settled price walks through it anyway. That made prices depend on the order they
+        /// were asked in: priced first, dry grass has no recipe price and a hay bed costs 12;
+        /// priced after the bed, dry grass costs the bed over the 18 grass pulling it apart
+        /// gives, the bale four of them make costs 5.33, and the same bed 16. A thing that
+        /// cannot be made from anything in progress has no such route, and its settled price
+        /// is the answer.
+        /// </summary>
+        private bool MayNeedInProgress(CollectibleObject obj)
+            => making.Count > 0 && MadeFrom(obj).Overlaps(making);
+
+        private HashSet<CollectibleObject> MadeFrom(CollectibleObject obj)
+        {
+            if (madeFrom.TryGetValue(obj, out HashSet<CollectibleObject> known)) return known;
+
+            HashSet<CollectibleObject> all = NewSet();
+            var todo = new Stack<CollectibleObject>();
+            todo.Push(obj);
+            while (todo.Count > 0)
+            {
+                CollectibleObject o = todo.Pop();
+                if (!ReferenceEquals(o, obj) && madeFrom.TryGetValue(o, out HashSet<CollectibleObject> done))
+                {
+                    all.UnionWith(done);
+                    continue;
+                }
+                foreach (CollectibleObject input in DirectInputs(o))
+                {
+                    if (all.Add(input)) todo.Push(input);
+                }
+            }
+            madeFrom[obj] = all;
+            return all;
+        }
+
+        /// <summary>What any one route to this thing takes in, one level down, fuel included.</summary>
+        private IEnumerable<CollectibleObject> DirectInputs(CollectibleObject obj)
+        {
+            if (gridByOutput.TryGetValue(obj, out List<GridRecipe> grids))
+            {
+                foreach (GridRecipe recipe in grids)
+                {
+                    if (recipe?.ResolvedIngredients == null) continue;
+                    foreach (CraftingRecipeIngredient ing in recipe.ResolvedIngredients)
+                    {
+                        if (ing == null || ing.IsTool || !ing.Consume || ing.ReturnedStack != null) continue;
+                        foreach (CollectibleObject c in Candidates(ing)) yield return c;
+                    }
+                }
+            }
+
+            if (clayByOutput.TryGetValue(obj, out List<ClayFormingRecipe> clays))
+            {
+                foreach (ClayFormingRecipe recipe in clays)
+                {
+                    if (recipe?.Ingredient == null) continue;
+                    foreach (CollectibleObject c in Candidates(recipe.Ingredient)) yield return c;
+                }
+            }
+
+            if (transformsByOutput.TryGetValue(obj, out List<Transform> transforms))
+            {
+                foreach (Transform t in transforms)
+                {
+                    if (t.Input == null) continue;
+                    yield return t.Input;
+                    if (!t.KilnFired || !TryKilnStages(t.Input, out JArray stages, out JObject mats)) continue;
+                    foreach (JToken stage in stages)
+                    {
+                        if (mats[stage?.ToString() ?? ""] is not JArray options) continue;
+                        foreach (JToken opt in options)
+                        {
+                            CollectibleObject fuel = Resolve(opt?["type"]?.ToString(), opt?["code"]?.ToString());
+                            if (fuel != null) yield return fuel;
+                        }
+                    }
+                }
+            }
+        }
+
         /// <summary>
         /// The cheapest route to one of these. <paramref name="leaned"/> collects anything
         /// in progress further up that this answer depended on through a loop or the depth
@@ -212,7 +308,7 @@ namespace FoundriesFrontiers
         private float? Make(CollectibleObject obj, Pricing mode, int depth, HashSet<CollectibleObject> leaned)
         {
             Dictionary<CollectibleObject, float?> memo = madeCost[(int)mode];
-            if (memo.TryGetValue(obj, out float? known)) return known;
+            if (memo.TryGetValue(obj, out float? known) && !MayNeedInProgress(obj)) return known;
 
             if (depth > RecipeDepthLimit || making.Contains(obj))
             {
@@ -221,13 +317,18 @@ namespace FoundriesFrontiers
             }
 
             making.Add(obj);
-            float? best = null;
+            float? best = null, fallback = null;
             HashSet<CollectibleObject> mine = NewSet();
 
+            // A route that priced an input only by its weight, where that input can only be
+            // had by taking this thing apart, is a fallback (see Have).
             void Consider(float? cost, HashSet<CollectibleObject> routeLeaned)
             {
+                bool recycled = routeLeaned.Remove(RecycledInput);
                 mine.UnionWith(routeLeaned);
-                if (cost is float c && c >= 0 && float.IsFinite(c) && (best == null || c < best)) best = c;
+                if (cost is not float c || c < 0 || !float.IsFinite(c)) return;
+                if (recycled) { if (fallback == null || c < fallback) fallback = c; }
+                else if (best == null || c < best) best = c;
             }
 
             try
@@ -264,6 +365,8 @@ namespace FoundriesFrontiers
                 making.Remove(obj);
             }
 
+            best ??= fallback;
+
             mine.Remove(obj);
             leaned.UnionWith(mine);
             if (mine.Count == 0) memo[obj] = best;
@@ -294,22 +397,34 @@ namespace FoundriesFrontiers
             HashSet<CollectibleObject> l = NewSet();
             float? r = Make(c, mode, depth + 1, l);
             // A route through forWhat came back null inside Make, because forWhat is in
-            // progress, so r is already the cost by every other route. Only when there is
-            // no other route is the input purely a product of recycling forWhat, and then
-            // its weight must not stand in for it. Refusing whenever forWhat was touched at
-            // all left a planks block unpriced: the plank leans on the block through sawing
-            // the block back down, though its own cost comes from the log.
+            // progress, so r is already the cost by every other route. When there is no
+            // other route, the input is only reachable by taking forWhat apart, and its
+            // weight is a fallback, not a price: a route that leans on it is marked, and
+            // Make uses it only when no unmarked route prices forWhat at all.
+            //
+            // Both halves matter. Used freely, a planks block's typed weight priced a plank
+            // at a quarter of it by sawing the block back down, undercutting the log, which
+            // is the sixteen planks a log this file exists to stop; the log route is
+            // unmarked and wins. Refused outright, dry grass (weight 0.5, whose only recipe
+            // is pulling a hay bale apart) could not price the bale it is baled into, so a
+            // bale had no cost and every thatch roof fell through to the material floor.
             if (r == null && l.Contains(forWhat))
             {
                 // Still report any other ancestor it leaned on, or forWhat could be memoised
                 // with a route that was only missing because that ancestor was in progress.
                 l.Remove(forWhat);
                 leaned.UnionWith(l);
-                return null;
+                float? fallback = WeightOf(c);
+                if (fallback == null) return null;
+                leaned.Add(RecycledInput);
+                return fallback;
             }
 
             leaned.UnionWith(l);
-            float? w = WeightOf(c);
+
+            // A thing valued as made has no weight of its own to set against its route
+            // cost. Its typed figure stands in only when no route prices it.
+            float? w = IsValuedAsMade(c) && r != null ? null : WeightOf(c);
             return mode == Pricing.Honest ? Max(w, r) : Min(w, r);
         }
 
@@ -418,24 +533,7 @@ namespace FoundriesFrontiers
             int load = KilnLoad(input);
             if (load <= 0) return null;
 
-            if (!pitKilnLooked)
-            {
-                pitKilnLooked = true;
-                pitKiln = api.World.GetBlock(new AssetLocation("game", "pitkiln"));
-            }
-            if (pitKiln?.Attributes == null) return null;
-
-            if (pitKiln.Attributes["modelConfigs"]?.Token is not JObject configs) return null;
-            if (pitKiln.Attributes["buildMats"]?.Token is not JObject mats) return null;
-
-            // The same choice BlockPitkiln makes: the first model config whose key matches
-            // the item's code, in the order the file lists them.
-            JToken config = null;
-            foreach (JProperty p in configs.Properties())
-            {
-                if (WildcardUtil.Match(new AssetLocation(p.Name), input.Code)) { config = p.Value; break; }
-            }
-            if (config?["buildMatCodes"] is not JArray stages || stages.Count == 0) return null;
+            if (!TryKilnStages(input, out JArray stages, out JObject mats)) return null;
 
             float total = 0;
             foreach (JToken stage in stages)
@@ -458,6 +556,35 @@ namespace FoundriesFrontiers
             }
 
             return total / load;
+        }
+
+        /// <summary>
+        /// The pit kiln's build stages for this item and the fuel options per stage, the same
+        /// choice BlockPitkiln makes: the first model config whose key matches the item's code,
+        /// in the order the file lists them.
+        /// </summary>
+        private bool TryKilnStages(CollectibleObject input, out JArray stages, out JObject mats)
+        {
+            stages = null;
+            mats = null;
+            if (!pitKilnLooked)
+            {
+                pitKilnLooked = true;
+                pitKiln = api.World.GetBlock(new AssetLocation("game", "pitkiln"));
+            }
+            if (pitKiln?.Attributes == null) return false;
+
+            if (pitKiln.Attributes["modelConfigs"]?.Token is not JObject configs) return false;
+            mats = pitKiln.Attributes["buildMats"]?.Token as JObject;
+            if (mats == null) return false;
+
+            JToken config = null;
+            foreach (JProperty p in configs.Properties())
+            {
+                if (WildcardUtil.Match(new AssetLocation(p.Name), input.Code)) { config = p.Value; break; }
+            }
+            stages = config?["buildMatCodes"] as JArray;
+            return stages != null && stages.Count > 0;
         }
 
         /// <summary>How many of this one ground storage pile holds, which is one pit kiln load.</summary>
@@ -627,7 +754,7 @@ namespace FoundriesFrontiers
             var stack = new ItemStack(obj);
             EnumVillageResource? pool = Classify(stack);
             if (pool == null) return null;
-            return UnitValue(stack, pool.Value);
+            return TypedWeight(stack, pool.Value);
         }
 
         private CollectibleObject Resolve(string type, string code)
@@ -698,7 +825,9 @@ namespace FoundriesFrontiers
                 if (pool == null) continue;
                 float? made = CostToMake(obj);
                 if (made is not float m || m <= 0) continue;
-                float w = UnitValue(stack, pool.Value);
+                // A thing valued as made has no typed weight to disagree.
+                if (IsValuedAsMade(obj, pool.Value)) continue;
+                float w = TypedWeight(stack, pool.Value);
                 if (Math.Abs(m - w) > 0.2f * Math.Max(m, w)) off.Add((obj.Code.ToShortString(), w, m));
             }
 

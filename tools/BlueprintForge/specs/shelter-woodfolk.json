@@ -1,13 +1,13 @@
 // Bench §11, tier 0. Build 7 x 7 x 3, inside 5 x 5. Housing, 1 bed.
-// "A ring of leaning poles with half the wattle woven in and the rest still open."
-// Eight poles round an octagon, wattle woven between them on the west and south only.
+// "A ring of leaning poles with half the cob packed in and the rest still open."
+// Eight poles round an octagon, cob packed between them on the west and south only.
 // Woodfolk: nothing quarried, fired or mined. North at the top.
 {
   "code": "shelter-woodfolk",
-  "manifest": { "name": "Pole Ring", "need": "Housing", "cultures": ["woodfolk"], "tier": 0, "quality": 1, "maxPerVillage": 0 },
+  "manifest": { "name": "Pole Ring", "need": "Housing", "cultures": ["woodfolk"], "tier": 0, "quality": 1, "maxPerVillage": 0, "upgradesTo": ["hovel-woodfolk-a", "hovel-woodfolk-b", "hovel-woodfolk-c"] },
   "palette": {
-    "P": "log-placed-oak-ud",
-    "w": "daub-green-wattle",
+    "P": "woodenfence-oak-empty-free",
+    "w": "cob-none",
     "H": "bed-hay-head-south",
     "f": "bed-hay-feet-south"
   },

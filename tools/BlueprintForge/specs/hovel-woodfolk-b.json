@@ -1,6 +1,6 @@
 // Bench 11b, tier 1. Build 11 x 7 x 5 against the Bench 11 x 9 x 6. Housing, 1 bed.
-// Two small wattle huts with cut corners side by side, joined by a short covered walkway
-// with wattle sides, each hut under its own hipped thatch roof with a hay cap. The door
+// Two small cob huts with cut corners side by side, joined by a short covered walkway
+// with cob sides, each hut under its own hipped sod roof with a cob cap. The door
 // is in the south of the west hut; the bed is in the east hut. Kept on the ground: the
 // two raised huts the Bench implies would not leave room for stairs in this footprint.
 // Corner pieces: NW "-east", NE "-south", SW "-north", SE "-west". North at the top.
@@ -8,20 +8,20 @@
   "code": "hovel-woodfolk-b",
   "manifest": { "name": "Twin Huts", "need": "Housing", "cultures": ["woodfolk"], "tier": 1, "quality": 1, "maxPerVillage": 0 },
   "palette": {
-    "w": "daub-green-wattle",
+    "w": "cob-none",
     "D": { "door": "door-solid-oak", "facing": "south" },
     "H": "bed-wood-head-south",
     "f": "bed-wood-feet-south",
-    "h": "hay-normal-ud",
-    "S": "slantedroofing-thatch-south-free",
-    "N": "slantedroofing-thatch-north-free",
-    "E": "slantedroofing-thatch-east-free",
-    "W": "slantedroofing-thatch-west-free",
-    "Q": "slantedroofingridge-thatch-we-free",
-    "a": "slantedroofingcornerouter-thatch-east-free",
-    "b": "slantedroofingcornerouter-thatch-south-free",
-    "c": "slantedroofingcornerouter-thatch-north-free",
-    "d": "slantedroofingcornerouter-thatch-west-free"
+    "h": "cob-none",
+    "S": "slantedroofing-sod-south-free",
+    "N": "slantedroofing-sod-north-free",
+    "E": "slantedroofing-sod-east-free",
+    "W": "slantedroofing-sod-west-free",
+    "Q": "slantedroofingridge-sod-we-free",
+    "a": "slantedroofingcornerouter-sod-east-free",
+    "b": "slantedroofingcornerouter-sod-south-free",
+    "c": "slantedroofingcornerouter-sod-north-free",
+    "d": "slantedroofingcornerouter-sod-west-free"
   },
   "layers": [
     [ ".www...www.",

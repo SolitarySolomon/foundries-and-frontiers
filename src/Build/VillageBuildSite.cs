@@ -16,7 +16,14 @@ namespace FoundriesFrontiers
         Done = 2,
 
         /// <summary>Given up on. Whatever was placed stays where it is.</summary>
-        Abandoned = 3
+        Abandoned = 3,
+
+        /// <summary>
+        /// Being replaced by a better building on the same ground, or already replaced. Set
+        /// when the replacement is paid for, so from then on it no longer counts as built;
+        /// <see cref="VillageBuildSite.Demolished"/> says whether its blocks are down yet.
+        /// </summary>
+        Replaced = 4
     }
 
     /// <summary>
@@ -160,6 +167,36 @@ namespace FoundriesFrontiers
         /// wait on it all over again.
         /// </summary>
         [JsonProperty] public bool GaveUpWaiting;
+
+        /// <summary>
+        /// The finished building this one replaces on the same ground, when it is an
+        /// upgrade, or 0. Its blocks are taken down before this one's go up.
+        /// </summary>
+        [JsonProperty] public int ReplacesSiteId;
+
+        /// <summary>The site that replaced this one, or 0.</summary>
+        [JsonProperty] public int ReplacedBySiteId;
+
+        /// <summary>
+        /// On a replaced building: whether every block of it that was still its own has
+        /// been taken down. Set after the pass that found none left and could see them all,
+        /// never before, so a reload mid-way carries on where it stopped.
+        /// </summary>
+        [JsonProperty] public bool Demolished;
+
+        /// <summary>
+        /// On a replaced building: whether any block of it has been taken down yet. Set after
+        /// the first one is gone. Until then a replacement given up hands the building back to
+        /// the village whole, finished and counted, rather than leaving it as a ruin.
+        /// </summary>
+        [JsonProperty] public bool DemolitionStarted;
+
+        /// <summary>
+        /// On a replaced building: what taking it down has handed back so far, per
+        /// resource. Capped at what it cost, so a block priced higher today than when it was
+        /// bought cannot hand back more than was paid. Null until the first block comes down.
+        /// </summary>
+        [JsonProperty] public float[] Salvaged;
 
         /// <summary>Who is working on it, or 0 for nobody.</summary>
         [JsonProperty] public long BuilderEntityId;

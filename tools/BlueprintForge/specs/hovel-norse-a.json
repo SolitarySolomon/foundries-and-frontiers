@@ -7,9 +7,9 @@
   "code": "hovel-norse-a",
   "manifest": { "name": "Turf Hall", "need": "Housing", "cultures": ["norse"], "tier": 1, "quality": 1, "maxPerVillage": 0 },
   "palette": {
-    "c": "cob-normal",
+    "c": "cob-none",
     "L": "log-placed-oak-ud",
-    "Z": "log-placed-oak-ns",
+    "Z": "planks-oak-ns",
     "F": "firepit-extinct",
     "D": { "door": "door-solid-oak", "facing": "north" },
     "H": "bed-wood-head-south",
