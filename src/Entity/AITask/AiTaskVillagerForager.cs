@@ -103,8 +103,10 @@ namespace FoundriesFrontiers
             // The forager works anywhere, not just on the village's plots, so it must never
             // take anything holding state: a modded mushroom pot or a decorative reed bed is
             // somebody's. Berry bushes carry a block entity for their growth and are picked,
-            // not broken, so they are the one exception.
-            if (block.EntityClass != null && block is not BlockBerryBush) return false;
+            // not broken, so they are the exception: the legacy BlockBerryBush, and the
+            // 1.22 wild fruiting bush, which is what worldgen actually plants.
+            bool wildBush = IsWildFruitingBushType(block);
+            if (block.EntityClass != null && block is not BlockBerryBush && !wildBush) return false;
 
             // Stone lying loose on the ground. This is where a village's first stone
             // comes from, and until the quarry and the mine exist it is where nearly all
@@ -148,6 +150,15 @@ namespace FoundriesFrontiers
                 return path.EndsWith("-ripe") && EmptyBushFor(block) != null;
             }
 
+            // A wild fruiting bush keeps its ripeness in its block entity, not its code,
+            // so this one is read per position and never cached. Once ripe, the game's
+            // own GetDrops answers with the fruit, so the storehouse test below works on
+            // it unchanged.
+            if (wildBush)
+            {
+                return RipeWildBush(block, pos) != null && WorthTaking(block, pos);
+            }
+
             // Mushrooms, reeds and the small ground plants worth bending down for. Worth
             // is not a judgement made here: the resource table already knows which
             // mushrooms a village will eat, so asking it keeps the forager away from the
@@ -189,7 +200,119 @@ namespace FoundriesFrontiers
                 return Pick(block, pos);
             }
 
+            if (IsWildFruitingBushType(block))
+            {
+                return PickWildBush(block, pos);
+            }
+
             return BreakAndCarry(pos) > 0;
+        }
+
+        private readonly BlockIdCache wildBushTypes = new BlockIdCache();
+
+        /// <summary>
+        /// Whether this block type is a wild fruiting bush: the `wild` state of a block
+        /// carrying the game's FruitingBush behaviour, which in 1.22.7 is
+        /// `fruitingbush-wild-*` with a WildFruitingBush block entity. Read from the
+        /// variant and the behaviour, never the position, so it is cached per block id.
+        ///
+        /// The `grown` state is the one a player gets by planting a cutting
+        /// (BlockBehaviorFruitingBushCutting), so it is never a target. Breaking a wild
+        /// bush drops leafy plant debris, not the bush, so a player cannot dig one up
+        /// and replant it in a garden either.
+        /// </summary>
+        private bool IsWildFruitingBushType(Block block)
+        {
+            if (wildBushTypes.TryGet(block, out bool known)) return known;
+            return wildBushTypes.Remember(block,
+                block.Variant?["state"] == "wild"
+                && block.GetBehavior<BlockBehaviorFruitingBush>() != null);
+        }
+
+        /// <summary>
+        /// The bush's growth behaviour if it is wild and ripe right now, else null.
+        ///
+        /// Wild is asked of the block entity as well as the code: the game sets
+        /// WildBushState only when a wild bush is placed, and clears it when a bush grows
+        /// from a cutting, so it is the engine's own record of which bushes nobody planted.
+        /// </summary>
+        private static BEBehaviorFruitingBush RipeWildBush(Block block, BlockPos pos)
+        {
+            BEBehaviorFruitingBush bush = block.GetBEBehavior<BEBehaviorFruitingBush>(pos);
+            if (bush?.BState == null) return null;
+            if (!bush.BState.WildBushState.HasValue) return null;
+            if (bush.BState.Growthstate != EnumFruitingBushGrowthState.Ripe) return null;
+            return bush;
+        }
+
+        /// <summary>
+        /// Picks a ripe wild fruiting bush the way a player's right click does, and
+        /// leaves the bush standing.
+        ///
+        /// From BEBehaviorFruitingBush.OnBlockInteractStop in 1.22.7: on the server it
+        /// rolls each of the block's harvestedStacks at the bush's yield trait, scales
+        /// them by its health, gives them to the player, and calls
+        /// setGrowthState(Mature). GetRipeDrops is that same roll, public, and with a
+        /// null player it skips only the player's forage stat, which a villager does
+        /// not have. setGrowthState is protected, so its three lines are done here in
+        /// the same order: the state, then the hours to the next stage worked out for
+        /// that state, then the block entity marked dirty with a redraw.
+        /// </summary>
+        private bool PickWildBush(Block block, BlockPos pos)
+        {
+            BEBehaviorFruitingBush bush = RipeWildBush(block, pos);
+            if (bush == null) return false;
+
+            ItemStack[] fruit = bush.GetRipeDrops(null);
+            if (fruit == null) return false;
+
+            int rolled = 0;
+            int taken = 0;
+            var spill = new System.Collections.Generic.List<ItemStack>();
+
+            foreach (ItemStack stack in fruit)
+            {
+                if (stack == null || stack.StackSize <= 0) continue;
+                rolled += stack.StackSize;
+
+                int got = Harvest(stack);
+                taken += got;
+
+                if (got < stack.StackSize)
+                {
+                    ItemStack rest = stack.Clone();
+                    rest.StackSize = stack.StackSize - got;
+                    spill.Add(rest);
+                }
+            }
+
+            // Fruit on the bush and none of it went into the hands. The fruit stays where
+            // it is rather than going on the floor, and if the hands are full of
+            // something else that is a trip home, not a reason to blacklist the bush.
+            if (rolled > 0 && taken == 0)
+            {
+                if (Villager.IsCarrying) DeferForFullHands = true;
+                return false;
+            }
+
+            foreach (ItemStack rest in spill)
+            {
+                entity.World.SpawnItemEntity(rest, pos.ToVec3d().Add(0.5, 0.5, 0.5));
+            }
+
+            // Picked, so the bush goes back to Mature exactly as the game does it. A roll
+            // of nothing at all (a bush too poor to bear) is still a pick by the game's
+            // rules, and resets the same way, but it produced nothing and says so.
+            bush.BState.Growthstate = EnumFruitingBushGrowthState.Mature;
+            bush.BState.TransitionHoursLeft = bush.GetHoursForNextStage();
+            bush.Blockentity.MarkDirty(true);
+
+            if (bush.HarvestableSound != null)
+            {
+                entity.World.PlaySoundAt(bush.HarvestableSound, pos, 0.0);
+            }
+
+            return taken > 0;
         }
 
         /// <summary>Bush codes already reported as unpickable, so each is said once a session.</summary>
