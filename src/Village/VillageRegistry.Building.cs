@@ -483,6 +483,11 @@ namespace FoundriesFrontiers
                 }
             }
 
+            // Sand and gravel that would fall, given something to rest on before anything
+            // more goes on top of it. Every slice, so what the last slice put down is
+            // checked before the next course rests on it.
+            if (!SettleFalling(village, site, plan, layout, builder)) return 0;
+
             HashSet<int> ownBlocks = null;
 
             while (site.Placed < layout.Count && placed < blocks)
@@ -557,6 +562,9 @@ namespace FoundriesFrontiers
 
             if (site.Placed >= layout.Count)
             {
+                // And once more over the last course, so nothing the site itself left can
+                // fall out of a building already called finished.
+                if (!SettleFalling(village, site, plan, layout, builder)) return placed;
                 Finish(village, site, plan);
             }
 
@@ -932,6 +940,183 @@ namespace FoundriesFrontiers
                     plan.Name, origin, left);
             }
             return worked;
+        }
+
+        // --- sand and gravel ------------------------------------------------------------------
+
+        /// <summary>Sites already told about a falling block of their own over designed air, this session.</summary>
+        private readonly HashSet<VillageBuildSite> warnedOwnFalling = new HashSet<VillageBuildSite>();
+
+        /// <summary>
+        /// Finds every block in the building's volume and the ground just under it that the
+        /// game would let fall, and gives it something to rest on. False when one could not
+        /// be made safe for a reason that will not go away by itself (the village cannot
+        /// pay for the fill, or the fill would not stay), with the site marked stuck.
+        ///
+        /// Sand and gravel carry the game's UnstableFalling behaviour, and the build writes
+        /// blocks with SetBlock, which fires neither the placement nor the neighbour hook
+        /// that behaviour listens on. So a sand block left over a hollow passed the
+        /// read-back, stayed hanging, and fell the first time anything beside it changed:
+        /// out from under a finished floor, or onto the rooms from a shelf the levelling
+        /// left. Asked before each slice of placing and again before the site is called
+        /// finished.
+        ///
+        /// **The test is the engine's, read from the 1.22.7 assembly**
+        /// (BlockBehaviorUnstableFalling.TryFalling): nothing falls unless the world's
+        /// allowFallingBlocks is on; a block falls when it is not attached
+        /// (the behaviour's own IsAttached) and the block under it has a replaceable value
+        /// over 6000, or, for a block that falls sideways, when a side and the block under
+        /// that side are both 6000 or more. The sideways roll is treated as certain.
+        ///
+        /// What is done about one: under the floor, the hollow beneath it is filled with
+        /// paid cobblestone, as levelling fills. Inside the building, natural spoil is cut
+        /// and credited, as levelling cuts. A block of the building's own over a position
+        /// the plan has yet to place is left, since that block is coming. A block of the
+        /// building's own over air the plan means to leave is a fault in the blueprint and is
+        /// logged once. A sideways hollow is filled only within a block of the footprint.
+        /// Nothing a player placed is cut, and nothing is filled but air and loose growth.
+        /// </summary>
+        private bool SettleFalling(
+            Village village, VillageBuildSite site, BuildingPlan plan,
+            List<(BlockPos Offset, Block Block)> layout, FFVillager builder)
+        {
+            if (!sapi.World.Config.GetBool("allowFallingBlocks")) return true;
+
+            IBlockAccessor ba = sapi.World.BlockAccessor;
+            BlockPos origin = site.Origin;
+            int w = Math.Max(1, plan.SizeXFor(sapi.World, site.Rotation));
+            int d = Math.Max(1, plan.SizeZFor(sapi.World, site.Rotation));
+            int h = Math.Max(1, plan.SizeY);
+            int under = Math.Max(1, FFConfig.Current.Build.FlatnessTolerance + 1) + 1;
+
+            int floor = int.MaxValue;
+            var own = new HashSet<(int, int, int)>();
+            foreach ((BlockPos o, Block b) in layout)
+            {
+                if (b == null || b.Id == 0) continue;
+                own.Add((o.X, o.Y, o.Z));
+                if (o.Y < floor) floor = o.Y;
+            }
+            if (floor == int.MaxValue) floor = 0;
+
+            // The layout positions not yet placed, which are coming whatever is under them.
+            var pending = new HashSet<(int, int, int)>();
+            for (int i = Math.Max(0, site.Placed); i < layout.Count; i++)
+            {
+                (BlockPos o, Block b) = layout[i];
+                if (b != null && b.Id != 0) pending.Add((o.X, o.Y, o.Z));
+            }
+
+            ResourceTable table = null;
+            Block fill = null;
+            var pos = new BlockPos(0, 0, 0, 0);
+            var below = new BlockPos(0, 0, 0, 0);
+            bool ledgerMoved = false;
+
+            try
+            {
+                for (int dy = floor - under; dy < h; dy++)
+                {
+                    for (int dx = 0; dx < w; dx++)
+                    {
+                        for (int dz = 0; dz < d; dz++)
+                        {
+                            pos.Set(origin.X + dx, origin.Y + dy, origin.Z + dz);
+                            if (!ba.IsValidPos(pos) || ba.GetChunkAtBlockPos(pos) == null) continue;
+
+                            Block b = ba.GetBlock(pos);
+                            if (b == null || b.Id == 0) continue;
+                            var falling = b.GetBehavior<BlockBehaviorUnstableFalling>();
+                            if (falling == null) continue;
+
+                            if (!WouldFall(ba, pos, falling, out BlockPos sideways)) continue;
+
+                            below.Set(pos.X, pos.Y - 1, pos.Z);
+                            if (sideways != null) below.Set(sideways.X, sideways.Y - 1, sideways.Z);
+
+                            bool belowIsUnderFloor = below.Y < origin.Y + floor;
+                            int bdx = below.X - origin.X, bdy = below.Y - origin.Y, bdz = below.Z - origin.Z;
+
+                            if (belowIsUnderFloor && ba.GetChunkAtBlockPos(below) != null && IsHollow(below))
+                            {
+                                if (!TryFill(village, below, ref fill, out string why))
+                                {
+                                    Stuck(village, site, why + " under the " + b.Code?.ToShortString() + " at " + pos);
+                                    return false;
+                                }
+                                ledgerMoved = true;
+                                continue;
+                            }
+
+                            if (pending.Contains((bdx, bdy, bdz))) continue;
+
+                            // A block of the building's own, already placed, is never cut:
+                            // the village paid for it and the cursor has gone past it, so
+                            // cutting it would leave a hole nothing comes back for and hand
+                            // its price back as spoil.
+                            bool ownPlaced = own.Contains((dx, dy, dz)) && !pending.Contains((dx, dy, dz));
+
+                            if (!ownPlaced && dy >= floor && IsTerraceSpoil(pos, b)
+                                && !SafeDrops.Throws(b)
+                                && b.GetRequiredMiningTier(sapi.World, pos) <= (builder?.ToolTier ?? 0))
+                            {
+                                table ??= sapi.ModLoader.GetModSystem<ResourceTable>();
+                                if (CutSpoil(village, pos, b, builder, table)) { ledgerMoved = true; continue; }
+                            }
+
+                            if (ownPlaced)
+                            {
+                                if (warnedOwnFalling.Add(site))
+                                {
+                                    sapi.Logger.Warning(
+                                        "[F&F] The {0} blueprint has a {1} at {2} with nothing under it; it will fall when "
+                                        + "anything next to it changes. Re-export it with support under that block.",
+                                        plan.Code, b.Code?.ToShortString(), pos);
+                                }
+                                continue;
+                            }
+
+                            sapi.Logger.VerboseDebug(
+                                "[F&F] The {0} at {1} on the {2} site would fall and nothing here may support it.",
+                                b.Code?.ToShortString(), pos, plan.Name);
+                        }
+                    }
+                }
+            }
+            finally
+            {
+                if (ledgerMoved) RefreshStorehouse(village);
+            }
+
+            return true;
+        }
+
+        /// <summary>
+        /// The engine's own fall test for one block, without the dice. When the reason is a
+        /// sideways slide, <paramref name="sideways"/> is the side position it would slide
+        /// into; otherwise null and the block falls straight down.
+        /// </summary>
+        private static bool WouldFall(IBlockAccessor ba, BlockPos pos, BlockBehaviorUnstableFalling falling, out BlockPos sideways)
+        {
+            sideways = null;
+
+            if (!falling.fallSideways && falling.IsAttached(ba, pos)) return false;
+
+            Block under = ba.GetBlock(new BlockPos(pos.X, pos.Y - 1, pos.Z, pos.dimension));
+            if (under != null && under.Replaceable > 6000) return true;
+            if (!falling.fallSideways) return false;
+
+            foreach (BlockFacing face in BlockFacing.HORIZONTALS)
+            {
+                var side = new BlockPos(pos.X + face.Normali.X, pos.Y, pos.Z + face.Normali.Z, pos.dimension);
+                Block s = ba.GetBlockOrNull(side.X, side.Y, side.Z);
+                if (s == null || s.Replaceable < 6000) continue;
+                Block sb = ba.GetBlockOrNull(side.X, side.Y - 1, side.Z);
+                if (sb == null || sb.Replaceable < 6000) continue;
+                sideways = side;
+                return true;
+            }
+            return false;
         }
 
         /// <summary>Natural soil, sand or gravel that holds nothing: what levelling may cut.</summary>
