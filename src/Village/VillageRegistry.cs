@@ -1013,7 +1013,9 @@ namespace FoundriesFrontiers
             // in an unloaded chunk used to forget the old cairn and put up a second one.
             if ((StageForTier(tier) != wasStage || !village.HasMarker) && MarkerGroundLoaded(village))
             {
-                if (ClearMarker(village)) PlaceMarker(village);
+                // Never on claimed ground: clearing is a block change in the claim, and the
+                // new one would then be refused, leaving no cairn at all. The old one stands.
+                if (MarkerUnclaimed(village) && ClearMarker(village)) PlaceMarker(village);
             }
 
             RefreshShownClaims(village.Id);
@@ -1523,7 +1525,7 @@ namespace FoundriesFrontiers
                         // A restage, not a repair, so it costs nothing, the same as when
                         // SetTier does it. If the new one will not stand, the flag drops
                         // and the paid repair below takes over.
-                        if (ClearMarker(v)) PlaceMarker(v);
+                        if (MarkerUnclaimed(v) && ClearMarker(v)) PlaceMarker(v);
                     }
                 }
             }
@@ -2232,6 +2234,15 @@ namespace FoundriesFrontiers
             // underground to find it and a crate nobody had linked to the village.
             if (!StorehouseGroundLoaded(village)) return null;
 
+            // Before anything is cleared: if every spot in the ring is claimed land, the new
+            // crate would be refused everywhere, and taking the old one out first would leave
+            // the village with none. Keep what stands.
+            if (!AnyStorehouseSpotUnclaimed(village))
+            {
+                refusal = "every spot two to four blocks out from the centre is on claimed land";
+                return null;
+            }
+
             // Clear whatever is at the recorded spot first. A crate left in a bad state by
             // an older build would otherwise sit there refusing to be replaced.
             if (village.HasStorehouse)
@@ -2331,6 +2342,20 @@ namespace FoundriesFrontiers
         /// added the building separation on top of it and refused spots that siting had
         /// left clear for the crate.
         /// </summary>
+        private bool AnyStorehouseSpotUnclaimed(Village village)
+        {
+            foreach (BlockFacing facing in BlockFacing.HORIZONTALS)
+            {
+                for (int dist = 2; dist <= StorehouseReach; dist++)
+                {
+                    int x = village.CentreX + facing.Normali.X * dist;
+                    int z = village.CentreZ + facing.Normali.Z * dist;
+                    if (LandClaims.AreaAllows(village, x, z, x, z)) return true;
+                }
+            }
+            return false;
+        }
+
         private bool StorehouseSpotTaken(Village village, int x, int z)
         {
             if (OverlapsASite(village, x, z, 1, 1)) return true;
@@ -2417,6 +2442,16 @@ namespace FoundriesFrontiers
         /// Takes the cairn back out of the world, if it is still there. False, with nothing
         /// changed, when its ground is not in memory. See ClearStorehouse.
         /// </summary>
+        /// <summary>
+        /// Whether the cairn may be taken down and put back: no claim that stops the village
+        /// covers it. A cairn on ground claimed since is left as it stands, never cleared.
+        /// </summary>
+        private bool MarkerUnclaimed(Village v)
+        {
+            if (!v.HasMarker) return LandClaims.Allows(v, v.CentreX, v.CentreY, v.CentreZ);
+            return LandClaims.Allows(v, v.MarkerX, v.MarkerY, v.MarkerZ);
+        }
+
         public bool ClearMarker(Village village)
         {
             if (village == null || !village.HasMarker) return true;
