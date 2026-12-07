@@ -169,7 +169,11 @@ namespace FoundriesFrontiers
             float? bestValue = null;
             foreach (CollectibleObject c in Candidates(ing))
             {
-                float? v = Max(WeightOf(c), CostToMake(c));
+                // A thing valued as made is worth its cost, and its typed weight is only the
+                // fallback for when no recipe prices it.
+                float? v = IsValuedAsMade(c)
+                    ? CostToMake(c) ?? WeightOf(c)
+                    : Max(WeightOf(c), CostToMake(c));
                 if (v is float f && (bestValue == null || f < bestValue))
                 {
                     bestValue = f;
@@ -309,7 +313,10 @@ namespace FoundriesFrontiers
             }
 
             leaned.UnionWith(l);
-            float? w = WeightOf(c);
+
+            // A thing valued as made has no weight of its own to set against its route
+            // cost. Its typed figure stands in only when no route prices it.
+            float? w = IsValuedAsMade(c) && r != null ? null : WeightOf(c);
             return mode == Pricing.Honest ? Max(w, r) : Min(w, r);
         }
 
@@ -627,7 +634,7 @@ namespace FoundriesFrontiers
             var stack = new ItemStack(obj);
             EnumVillageResource? pool = Classify(stack);
             if (pool == null) return null;
-            return UnitValue(stack, pool.Value);
+            return TypedWeight(stack, pool.Value);
         }
 
         private CollectibleObject Resolve(string type, string code)
@@ -698,7 +705,9 @@ namespace FoundriesFrontiers
                 if (pool == null) continue;
                 float? made = CostToMake(obj);
                 if (made is not float m || m <= 0) continue;
-                float w = UnitValue(stack, pool.Value);
+                // A thing valued as made has no typed weight to disagree.
+                if (IsValuedAsMade(obj, pool.Value)) continue;
+                float w = TypedWeight(stack, pool.Value);
                 if (Math.Abs(m - w) > 0.2f * Math.Max(m, w)) off.Add((obj.Code.ToShortString(), w, m));
             }
 

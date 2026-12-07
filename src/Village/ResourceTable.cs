@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using Newtonsoft.Json;
 using Vintagestory.API.Common;
 using Vintagestory.API.Datastructures;
+using Vintagestory.API.MathTools;
 using Vintagestory.API.Server;
 using Vintagestory.GameContent;
 
@@ -75,6 +76,31 @@ namespace FoundriesFrontiers
         /// Only one step: what it melts into must have an ordinary weight in the same pool.
         /// </summary>
         [JsonProperty] public string[] ValueAsSmelted = Array.Empty<string>();
+
+        /// <summary>
+        /// Blocks whose code contains any of these are worth what they break into, read
+        /// from the block's own drop table rather than typed.
+        ///
+        /// A granite rock block drops stone-granite at an average of 2.5 (rock.json), so it
+        /// is worth two and a half loose stones, and a boulder five. Typing "a rock is 1"
+        /// next to "a stone is 1" made a block worth less than what a pickaxe gets out of
+        /// it. Only one step: what it drops must have an ordinary weight in the same pool,
+        /// and a block that drops itself keeps its typed weight.
+        /// </summary>
+        [JsonProperty] public string[] ValueAsDrops = Array.Empty<string>();
+
+        /// <summary>
+        /// Codes containing any of these have no typed weight of their own: they are worth
+        /// what the game says they cost to make, and only fall back to the typed weight
+        /// when no recipe can price them.
+        ///
+        /// For things cut or crafted from something that already has a price. A stone
+        /// brick is an eighth of a rock (one rock polishes into one block, chisels into two
+        /// slabs, and each slab into four bricks), and a typed weight on it can only drift
+        /// away from that. Typed at 1.5 it drew out at 1.5 and handed in at 0.125, a
+        /// twelvefold spread between the two directions of the crate.
+        /// </summary>
+        [JsonProperty] public string[] ValueAsMade = Array.Empty<string>();
 
         /// <summary>Every shape this pool's value can take, and the tier that unlocks it.</summary>
         [JsonProperty] public ResourceForm[] Forms = Array.Empty<ResourceForm>();
@@ -189,6 +215,8 @@ namespace FoundriesFrontiers
             rule.Exclude = Clean(rule.Exclude);
             rule.ExcludeExact = Clean(rule.ExcludeExact);
             rule.ValueAsSmelted = Clean(rule.ValueAsSmelted);
+            rule.ValueAsDrops = Clean(rule.ValueAsDrops);
+            rule.ValueAsMade = Clean(rule.ValueAsMade);
 
             var weights = new Dictionary<string, float>();
             if (rule.Weights != null)
@@ -620,8 +648,53 @@ namespace FoundriesFrontiers
         /// <summary>Food value of one serving of a cooked meal.</summary>
         public float MealServingValue => FFConfig.Current.Village.MealServingValue;
 
-        /// <summary>What one item of this stack is worth to the given pool.</summary>
+        /// <summary>
+        /// What one item of this stack is worth to the given pool.
+        ///
+        /// For a code the pool values as made, that is its honest cost to make, which only
+        /// the server can work out (the client has no recipe index). The client falls back
+        /// to the typed weight, which is a display figure there and never moves the ledger.
+        /// </summary>
         public float UnitValue(ItemStack stack, EnumVillageResource r)
+        {
+            if (stack?.Collectible != null && IsValuedAsMade(stack.Collectible, r)
+                && CostToMake(stack.Collectible) is float made && made > 0 && float.IsFinite(made))
+            {
+                return made;
+            }
+            return TypedWeight(stack, r);
+        }
+
+        /// <summary>
+        /// Whether this pool values the thing by what it costs to make rather than by a
+        /// typed weight. Answered from the code alone, so it is cached per collectible.
+        /// </summary>
+        private bool IsValuedAsMade(CollectibleObject obj, EnumVillageResource r)
+        {
+            if (obj?.Code == null || !rules.TryGetValue(r, out ResourceRule rule) || rule.ValueAsMade.Length == 0) return false;
+            if (madeByCode.TryGetValue(obj, out bool known)) return known;
+            bool made = ContainsAny(obj.Code.ToShortString().ToLowerInvariant(), rule.ValueAsMade);
+            madeByCode[obj] = made;
+            return made;
+        }
+
+        /// <summary>The same question for whichever pool takes the thing, if any.</summary>
+        private bool IsValuedAsMade(CollectibleObject obj)
+        {
+            if (obj?.Code == null) return false;
+            EnumVillageResource? pool = Classify(new ItemStack(obj));
+            return pool != null && IsValuedAsMade(obj, pool.Value);
+        }
+
+        private readonly Dictionary<CollectibleObject, bool> madeByCode =
+            new Dictionary<CollectibleObject, bool>(ReferenceEqualityComparer.Instance);
+
+        /// <summary>
+        /// The typed side of a thing's worth: its weight, or what it melts into, or what it
+        /// breaks into. Never asks the recipes, so the recipe pricing can lean on it from
+        /// inside its own recursion without starting a second one.
+        /// </summary>
+        private float TypedWeight(ItemStack stack, EnumVillageResource r)
         {
             if (!rules.TryGetValue(r, out ResourceRule rule)) return 1f;
             if (stack?.Collectible?.Code == null) return rule.DefaultWeight;
@@ -632,6 +705,12 @@ namespace FoundriesFrontiers
                 && SmeltedValue(stack, r, out float smelted))
             {
                 return smelted;
+            }
+
+            if (rule.ValueAsDrops.Length > 0 && ContainsAny(code, rule.ValueAsDrops)
+                && DropsValue(stack, r, rule, out float dropped))
+            {
+                return dropped;
             }
 
             // Longest fragment wins, so a specific rule beats a general one no matter
@@ -676,8 +755,61 @@ namespace FoundriesFrontiers
             if (!rules.TryGetValue(r, out ResourceRule rule) || ContainsAny(intoCode, rule.ValueAsSmelted)) return false;
             if (ClassifyByCode(into) != r) return false;
 
-            value = UnitValue(new ItemStack(into.Collectible), r) * Math.Max(1, into.StackSize) / cp.SmeltedRatio;
+            value = TypedWeight(new ItemStack(into.Collectible), r) * Math.Max(1, into.StackSize) / cp.SmeltedRatio;
             return IsWeight(value);
+        }
+
+        /// <summary>
+        /// One of this block, valued as the average of what it drops in this pool. False
+        /// when it is not a block, drops nothing this pool takes, or drops itself.
+        ///
+        /// The count is what the engine hands out on average: BlockDropItemStack rounds
+        /// NatFloat.nextFloat with GameMath.RoundRandom, whose expectation is the float
+        /// itself, and nextFloat's expectation is offset plus avg for every symmetric
+        /// distribution. The three inverse-exponential shapes add var times the mean of a
+        /// product of two, three or four uniforms (a quarter, an eighth, a sixteenth).
+        /// </summary>
+        private bool DropsValue(ItemStack stack, EnumVillageResource r, ResourceRule rule, out float value)
+        {
+            value = 0;
+            if (stack.Collectible is not Block block || block.Drops == null || block.Drops.Length == 0) return false;
+
+            bool any = false;
+            foreach (BlockDropItemStack drop in block.Drops)
+            {
+                ItemStack s = drop?.ResolvedItemstack;
+                if (s?.Collectible?.Code == null) continue;
+
+                // A block that drops itself is worth its own weight, not a loop.
+                if (ReferenceEquals(s.Collectible, block)) return false;
+
+                // One step: a drop that is itself valued by its drops is skipped.
+                string dropCode = s.Collectible.Code.ToShortString().ToLowerInvariant();
+                if (ContainsAny(dropCode, rule.ValueAsDrops)) continue;
+
+                // A gem in a rock is not stone. What this pool does not take adds nothing here.
+                if (ClassifyByCode(s) != r) continue;
+
+                float count = ExpectedCount(drop.Quantity);
+                if (!(count > 0) || !float.IsFinite(count)) continue;
+
+                value += count * TypedWeight(new ItemStack(s.Collectible), r);
+                any = true;
+            }
+            return any && IsWeight(value) && value > 0;
+        }
+
+        private static float ExpectedCount(NatFloat q)
+        {
+            if (q == null) return 1f;
+            float extra = q.dist switch
+            {
+                EnumDistribution.INVEXP => q.var / 4f,
+                EnumDistribution.STRONGINVEXP => q.var / 8f,
+                EnumDistribution.STRONGERINVEXP => q.var / 16f,
+                _ => 0f,
+            };
+            return q.offset + q.avg + extra;
         }
 
         /// <summary>
