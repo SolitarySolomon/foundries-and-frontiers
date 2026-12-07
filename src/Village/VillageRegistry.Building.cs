@@ -499,6 +499,27 @@ namespace FoundriesFrontiers
         /// The site cannot place its next block, for a reason that will not go away by
         /// itself. It says why, and after a couple of in-game days of that it is given up.
         /// </summary>
+        private const string UnreachableHoldup = "the builder cannot reach the site";
+
+        /// <summary>
+        /// The builder gave up walking to the site. Counted on the same give-up clock as a
+        /// blocked site, so a site nobody can reach is eventually let go rather than
+        /// holding the village's build slot for ever with nothing in its holdup.
+        /// </summary>
+        public void SiteUnreachable(Village village, VillageBuildSite site)
+        {
+            if (village == null || site == null || !site.IsOpen) return;
+            Stuck(village, site, UnreachableHoldup);
+        }
+
+        /// <summary>The builder got there, so an earlier failure to reach it no longer counts.</summary>
+        public void SiteReached(VillageBuildSite site)
+        {
+            if (site == null || site.Holdup != UnreachableHoldup) return;
+            site.Holdup = "";
+            site.BlockedSinceTotalDays = -1;
+        }
+
         private void Stuck(Village village, VillageBuildSite site, string why)
         {
             double now = sapi.World.Calendar.TotalDays;

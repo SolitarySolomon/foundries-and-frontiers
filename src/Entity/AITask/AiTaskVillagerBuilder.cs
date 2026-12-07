@@ -1,3 +1,4 @@
+using System;
 using Vintagestory.API.Common;
 using Vintagestory.API.Common.Entities;
 using Vintagestory.API.Datastructures;
@@ -76,6 +77,7 @@ namespace FoundriesFrontiers
             site = village == null ? null : Registry.OpenSiteFor(village, entity.EntityId);
             if (site == null) return;
 
+            spot = null;
             site.BuilderEntityId = entity.EntityId;
             travelStartedAt = Now;
             failures = 0;
@@ -110,6 +112,7 @@ namespace FoundriesFrontiers
                 {
                     entity.Api.Logger.Notification(
                         "[F&F] {0} could not get to the build site at {1}.", Who(), site.Origin);
+                    Registry.SiteUnreachable(village, site);
                     Villager.CancelGoto();
                     site.BuilderEntityId = 0;
                     standDownUntil = Now + CannotPayStandDownSec;
@@ -121,6 +124,7 @@ namespace FoundriesFrontiers
                 {
                     if (++failures > 3)
                     {
+                        Registry.SiteUnreachable(village, site);
                         Villager.CancelGoto();
                         site.BuilderEntityId = 0;
                         standDownUntil = Now + CannotPayStandDownSec;
@@ -135,6 +139,7 @@ namespace FoundriesFrontiers
 
             // Arrived, so the travel clock starts again from here for the next leg and
             // the failed path count means nothing any more.
+            Registry.SiteReached(site);
             travelStartedAt = Now;
             failures = 0;
 
@@ -192,11 +197,57 @@ namespace FoundriesFrontiers
         }
 
         /// <summary>
-        /// Where to stand. Just outside the corner rather than inside the footprint, so a
-        /// builder does not end up entombed in their own wall.
+        /// Where to stand. Just outside the footprint rather than inside it, so a builder
+        /// does not end up entombed in their own wall.
+        ///
+        /// **Somewhere a person can actually stand.** This was always the column outside
+        /// the north-west corner at the site's own Y, whatever was there. On a slope, in
+        /// water or against a trunk the builder could never get within reach of it, gave
+        /// up, stood down and came back forever, and the site held the village's only
+        /// build slot the whole time. Now the first column on the ring round the
+        /// footprint with room for a person within two blocks of the site's height, read
+        /// once per visit; the corner only if none qualifies.
         /// </summary>
-        private static BlockPos WorkSpot(VillageBuildSite s)
-            => new BlockPos(s.X - 1, s.Y, s.Z - 1, 0);
+        private BlockPos WorkSpot(VillageBuildSite s)
+        {
+            if (spot != null && spotForSite == s) return spot;
+            spotForSite = s;
+            spot = FindWorkSpot(s);
+            return spot;
+        }
+
+        private BlockPos spot;
+        private VillageBuildSite spotForSite;
+
+        private BlockPos FindWorkSpot(VillageBuildSite s)
+        {
+            var ba = entity.World.BlockAccessor;
+            int w = Math.Max(1, s.SizeX), d = Math.Max(1, s.SizeZ);
+
+            BlockPos best = null;
+            int bestScore = int.MaxValue;
+            BlockPos me = entity.Pos.AsBlockPos;
+
+            for (int x = s.X - 1; x <= s.X + w; x++)
+            {
+                for (int z = s.Z - 1; z <= s.Z + d; z++)
+                {
+                    bool inside = x >= s.X && x < s.X + w && z >= s.Z && z < s.Z + d;
+                    if (inside) continue;
+
+                    int y = Ground.StandableIn(ba, x, z);
+                    if (y < 0) continue;
+
+                    int dy = Math.Abs(y - s.Y);
+                    if (dy > 2) continue;
+
+                    int score = dy * 1000 + Math.Abs(x - me.X) + Math.Abs(z - me.Z);
+                    if (score < bestScore) { bestScore = score; best = new BlockPos(x, y, z, 0); }
+                }
+            }
+
+            return best ?? new BlockPos(s.X - 1, s.Y, s.Z - 1, 0);
+        }
 
         private double Now => entity.World.ElapsedMilliseconds / 1000.0;
 
