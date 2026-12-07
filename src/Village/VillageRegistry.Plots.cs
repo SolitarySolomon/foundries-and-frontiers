@@ -134,6 +134,17 @@ namespace FoundriesFrontiers
 
             if (!force && Overlapping(village, minX, minZ, maxX, maxZ) != null) return null;
 
+            // Forced or not: force overrides the village's own spacing, never a player's
+            // claim. The ground belongs to the player.
+            LandClaim claimed = LandClaims.BlockingInArea(village, minX, minZ, maxX, maxZ);
+            if (claimed != null)
+            {
+                sapi.Logger.Notification(
+                    "[F&F] Refused to site a {0} at {1}: it would overlap land claimed by {2}.",
+                    kind, centre, LandClaims.OwnerName(claimed));
+                return null;
+            }
+
             // GroundAt answers -1 where it cannot see the ground, an unloaded chunk above
             // all. A plot that records a floor it never saw is a terrace whose digger will
             // happily excavate the entire column, so refuse to create one rather than
@@ -392,6 +403,9 @@ namespace FoundriesFrontiers
             if (CoversAFixture(village, plot.MinX, plot.MinZ, plot.MaxX, plot.MaxZ)) return false;
             if (OverlapsASite(village, plot.MinX, plot.MinZ, plot.MaxX - plot.MinX + 1, plot.MaxZ - plot.MinZ + 1)) return false;
 
+            // A player may have claimed it while it rested.
+            if (!LandClaims.AreaAllows(village, plot.MinX, plot.MinZ, plot.MaxX, plot.MaxZ)) return false;
+
             return NothingBuiltOn(plot);
         }
 
@@ -638,7 +652,7 @@ namespace FoundriesFrontiers
 
             // Already assigned somewhere valid.
             VillagePlot held = PlotOf(village, villager.EntityId);
-            if (held != null && held.Kind == kind && held.IsWorkable) return held;
+            if (held != null && held.Kind == kind && held.IsWorkable && PlotUnclaimed(village, held)) return held;
             if (held != null) ReleasePlot(village, villager.EntityId);
 
             // Fewest workers wins, but a plot somebody just swept and found empty is
@@ -651,6 +665,9 @@ namespace FoundriesFrontiers
             foreach (VillagePlot p in village.Plots)
             {
                 if (p.Kind != kind || !p.HasRoom) continue;
+                // Claimed since it was sited. The day check lets go of it; until then
+                // nobody is sent onto it.
+                if (!PlotUnclaimed(village, p)) continue;
 
                 if (p.IsQuiet(today)) { anyResting = true; continue; }
 
@@ -698,6 +715,7 @@ namespace FoundriesFrontiers
         {
             VillagePlot held = PlotOf(village, entityId);
             if (held == null || held.Kind != kind || !held.IsWorkable) return null;
+            if (!PlotUnclaimed(village, held)) return null;
             return Refuses(village, kind, out string _) ? null : held;
         }
 
@@ -1001,6 +1019,9 @@ namespace FoundriesFrontiers
             // clear of buildings, so a field could be laid over a site that was only
             // waiting on materials, and then be built through when the wood arrived.
             if (OverlapsASite(village, x - half, z - half, half * 2 + 1, half * 2 + 1)) return;
+
+            // Never over a player's land claim, at any height. See LandClaims.
+            if (!LandClaims.AreaAllows(village, x - half, z - half, x + half, z + half)) return;
 
             float score = ScoreSite(kind, x, z, half, out bool usable);
             if (!usable) return;

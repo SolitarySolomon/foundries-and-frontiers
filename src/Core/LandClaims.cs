@@ -127,6 +127,16 @@ namespace FoundriesFrontiers
         public static bool Allows(Village village, BlockPos pos, ClaimAccess access = ClaimAccess.Build)
             => pos == null || pos.dimension != 0 || BlockingAt(village, pos.X, pos.InternalY, pos.Z, access) == null;
 
+        /// <summary>
+        /// Brings the snapshot up to date if it is due and answers the version. For a
+        /// watcher that asks nothing else.
+        /// </summary>
+        public static int Poll()
+        {
+            Refresh();
+            return Version;
+        }
+
         /// <summary>The claim that stops this village here, or null when nothing does.</summary>
         public static LandClaim BlockingAt(Village village, int x, int y, int z, ClaimAccess access = ClaimAccess.Build)
         {

@@ -1145,6 +1145,10 @@ namespace FoundriesFrontiers
             // morning to stop being lootable.
             SettleRemains();
 
+            // Claims laid over ground the village is using. Every five seconds, but it
+            // only does anything when the claims changed.
+            WatchClaims();
+
             // Copied because a day handler is allowed to found or remove a village, and
             // the brain hanging off OnNewDay later will certainly want to.
             var todays = new List<Village>(byId.Values);
@@ -1257,6 +1261,7 @@ namespace FoundriesFrontiers
             // no-op every day after the first.
             EnsureFoundingSeed(v);
 
+            ReleaseClaimedGround(v);
             PruneFacilities(v);
             AssignBeds(v);
             AgePlots(v);

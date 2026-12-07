@@ -1,0 +1,125 @@
+using System.Collections.Generic;
+using Vintagestory.API.Common;
+
+namespace FoundriesFrontiers
+{
+    /// <summary>
+    /// What a village does when a player claims ground it is already using.
+    ///
+    /// Siting refuses claimed ground, but a claim can be laid over a plot or a building
+    /// site at any time afterwards. When that happens the village lets go: the plot is
+    /// taken off its books and everybody on it is sent off, and an open building site is
+    /// given up with the unbuilt share of what was paid refunded, through the same
+    /// Abandon a stuck site uses. Nothing in the ground is touched. A field's crops are
+    /// left standing, a half-built house stays as it is: the ground is the player's now,
+    /// and so is what is on it. Sown seed is not refunded, because the seed is the crop
+    /// standing in the field, and paying the village for it as well would let a claim
+    /// mint seed.
+    ///
+    /// Finished buildings, the cairn and the storehouse are not released. They are the
+    /// village's own, a claim laid over them does not take them away, and the jobs that
+    /// would change anything inside the claim ask LandClaims block by block anyway.
+    ///
+    /// Run when LandClaims.Version moves (on the five-second day check), and once a day
+    /// per village for the answers that can change without the claims changing (the
+    /// founder joining or leaving a group).
+    /// </summary>
+    public partial class VillageRegistry
+    {
+        /// <summary>The claims version last acted on. Zero before the first look.</summary>
+        private int claimsVersionSeen;
+
+        /// <summary>Called from the day check, every five seconds.</summary>
+        private void WatchClaims()
+        {
+            int now = LandClaims.Poll();
+            if (now == claimsVersionSeen) return;
+            claimsVersionSeen = now;
+
+            // Copied: a release does not add or remove villages, but nothing below should
+            // have to know that.
+            foreach (Village v in new List<Village>(byId.Values)) ReleaseClaimedGround(v);
+        }
+
+        /// <summary>
+        /// Lets go of every plot and open building site of this village that a claim now
+        /// covers. Logs once per thing released and tells the players near the village.
+        /// Returns how many were released.
+        /// </summary>
+        public int ReleaseClaimedGround(Village village)
+        {
+            if (village == null) return 0;
+            var lines = new List<string>();
+
+            if (village.Plots != null)
+            {
+                // Copied: RemovePlot takes it off the list being walked.
+                foreach (VillagePlot plot in new List<VillagePlot>(village.Plots))
+                {
+                    if (plot == null) continue;
+                    LandClaim claim = LandClaims.BlockingInArea(village, plot.MinX, plot.MinZ, plot.MaxX, plot.MaxZ);
+                    if (claim == null) continue;
+
+                    string what = "plot #" + plot.Id + " (" + plot.Kind.ToString().ToLowerInvariant() + ")";
+                    if (!RemovePlot(village, plot.Id)) continue;
+                    lines.Add(what + ", now land claimed by " + LandClaims.OwnerName(claim));
+                }
+            }
+
+            if (village.BuildSites != null)
+            {
+                foreach (VillageBuildSite site in new List<VillageBuildSite>(village.BuildSites))
+                {
+                    if (site == null || !site.IsOpen) continue;
+                    if (!SiteBounds(site, out int minX, out int minZ, out int maxX, out int maxZ)) continue;
+                    LandClaim claim = LandClaims.BlockingInArea(village, minX, minZ, maxX, maxZ);
+                    if (claim == null) continue;
+
+                    string why = "the ground is now land claimed by " + LandClaims.OwnerName(claim);
+                    bool paid = site.Paid;
+                    Abandon(village, site, why);
+                    lines.Add("the " + site.PlanCode + " going up at " + site.X + ", " + site.Z
+                              + (paid ? " (the unbuilt share of its cost refunded)" : "")
+                              + ", now land claimed by " + LandClaims.OwnerName(claim));
+                }
+            }
+
+            if (lines.Count == 0) return 0;
+
+            foreach (string line in lines)
+            {
+                sapi.Logger.Notification("[F&F] {0} let go of {1}.", village.Name, line);
+            }
+
+            string told = lines.Count == 1
+                ? village.Name + " has let go of " + lines[0] + "."
+                : village.Name + " has let go of " + lines.Count + " places on claimed land: " + string.Join("; ", lines) + ".";
+            TellNear(village, told);
+            return lines.Count;
+        }
+
+        /// <summary>
+        /// Whether this plot is still the village's to work: no claim that stops the
+        /// village reaches into it. Asked by the work tasks before they touch it, so a
+        /// claim laid between two day checks stops work at once rather than up to five
+        /// seconds later.
+        /// </summary>
+        public static bool PlotUnclaimed(Village village, VillagePlot plot)
+            => plot != null && LandClaims.AreaAllows(village, plot.MinX, plot.MinZ, plot.MaxX, plot.MaxZ);
+        /// <summary>
+        /// A site's footprint as an inclusive rectangle, from the size recorded when it
+        /// was sited, or the plan's when that was not recorded. False with no way to know.
+        /// </summary>
+        private bool SiteBounds(VillageBuildSite s, out int minX, out int minZ, out int maxX, out int maxZ)
+        {
+            minX = s.X; minZ = s.Z; maxX = s.X; maxZ = s.Z;
+            BuildingPlan plan = s.SizeX > 0 && s.SizeZ > 0 ? null : Buildings?.Get(s.PlanCode);
+            int w = s.SizeX > 0 ? s.SizeX : (plan == null ? 0 : plan.SizeXFor(sapi.World, s.Rotation));
+            int d = s.SizeZ > 0 ? s.SizeZ : (plan == null ? 0 : plan.SizeZFor(sapi.World, s.Rotation));
+            if (w <= 0 || d <= 0) return false;
+            maxX = s.X + w - 1;
+            maxZ = s.Z + d - 1;
+            return true;
+        }
+    }
+}
