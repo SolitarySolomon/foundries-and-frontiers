@@ -453,7 +453,7 @@ namespace FoundriesFrontiers
                     return true;
                 }
                 nextGotoRetryAt = Now + GotoRetrySec;
-                Villager.OrderGoto(WalkGoalFor(Target), MoveSpeeds.Walk);
+                Villager.OrderGoto(WalkGoalFor(Target, failuresHere), MoveSpeeds.Walk);
             }
 
             return true;
@@ -503,39 +503,54 @@ namespace FoundriesFrontiers
 
         /// <summary>
         /// Where to send a worker to act on a block. The block itself, except for a field
-        /// worker whose target is full-height ground: then the cell on top of it.
+        /// worker, who is sent to the cell its feet will be in when it stands at the
+        /// target's column.
         ///
-        /// **The pathfinder only arrives at its goal cell exactly, and it only ever puts a
-        /// node where feet go.** It expands sideways from the start and settles each node
-        /// on the air above solid ground, so a goal inside full-height ground is never
-        /// matched: the search runs out, is refused, and the refusal is cached. A till
-        /// target is the soil block itself, so every walk to one failed, and farmers only
-        /// worked the squares already within reach of where they stood. A fresh superflat
-        /// field is nothing but such targets, which is why it showed there.
+        /// **The pathfinder only arrives at its goal cell exactly, it moves nodes only
+        /// sideways, and where a node sits depends on where it came from.** Over
+        /// full-height ground a node sits in the air above it. Stepping onto a block
+        /// shorter than one (farmland, a snow layer) leaves the node inside that block's
+        /// own cell, and from there it carries on at that level across more farmland; but
+        /// arriving at farmland from grass or a path, the node stays a block up and never
+        /// drops into the farmland's cell. So the same field square is reached at the
+        /// farmland's own level by a farmer already standing on farmland at that level,
+        /// and one block up by everybody else. A till target is the soil itself, which is
+        /// only ever reached from above; that is what the superflat farmers could never
+        /// reach.
         ///
-        /// **Only full-height ground, and only for fields.** Stepping onto a block shorter
-        /// than one (farmland, a hen box, a trough, a loose stone, a snow layer) leaves the
-        /// node inside that block's own cell, so those are reached at their own cell and
-        /// raising the goal would break them; farmland is sown at its own cell from a
-        /// farmland start, as it always was. And a digger, quarrier or miner sent on top
-        /// of the block it is about to cut would cut the ground from under itself and sink
-        /// out of reach of the next one, so every other trade keeps the old goal.
+        /// The level is picked from where the worker stands now, and a retry
+        /// (<paramref name="attempt"/> odd) tries the other one, so a path that changes
+        /// level on the way costs a retry rather than the target. The proper fix is an
+        /// arrival test in the pathfinder that accepts the column within a block of the
+        /// goal; that file belongs to the pathfinding work, so this works round it.
         ///
-        /// A snow layer on the soil is walked in, not on, so the cell above the soil is
-        /// still the goal under snow, as long as the cell over that is open.
+        /// Every other trade keeps the old goal. Hen boxes, troughs and loose stones are
+        /// short blocks reached at their own cell, and a digger, quarrier or miner sent on
+        /// top of the block it is about to cut would cut the ground from under itself.
         /// </summary>
-        private BlockPos WalkGoalFor(BlockPos target)
+        private BlockPos WalkGoalFor(BlockPos target, int attempt = 0)
         {
             if (target == null || PlotKind != EnumPlotKind.Field) return target;
             IBlockAccessor ba = entity.World.BlockAccessor;
 
-            if (CollisionTop(ba, target) < 1f) return target;
+            // The ground of the column: the target itself, or under a crop.
+            BlockPos ground = CollisionTop(ba, target) > 0f ? target : target.DownCopy();
+            float groundTop = CollisionTop(ba, ground);
+            if (groundTop <= 0f) return target;
 
-            BlockPos up = target.UpCopy();
-            if (ba.GetBlock(up, BlockLayersAccess.Fluid)?.IsLiquid() == true) return target;
-            if (CollisionTop(ba, up) >= 1f) return target;
-            if (CollisionTop(ba, up.UpCopy()) > 0f) return target;
-            return up;
+            bool lowerOk = groundTop < 1f;
+
+            BlockPos upper = ground.UpCopy();
+            bool upperOk = ba.GetBlock(upper, BlockLayersAccess.Fluid)?.IsLiquid() != true
+                           && CollisionTop(ba, upper) < 1f
+                           && CollisionTop(ba, upper.UpCopy()) <= 0f;
+
+            bool wantLower = lowerOk && (int)Math.Floor(entity.Pos.Y) == ground.Y;
+            if (attempt % 2 == 1) wantLower = !wantLower;
+
+            if (wantLower && lowerOk) return ground;
+            if (upperOk) return upper;
+            return lowerOk ? ground : target;
         }
 
         /// <summary>
