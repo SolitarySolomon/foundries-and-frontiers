@@ -606,6 +606,10 @@ namespace FoundriesFrontiers
             {
                 long id = animal.EntityId;
 
+                // An animal standing on a player's land claim is not culled, even one that
+                // wandered there off the pasture's own ground.
+                if (!OnUnclaimedGround(animal)) continue;
+
                 if (leaveAloneUntil.TryGetValue(id, out double until))
                 {
                     if (Now < until) continue;
@@ -675,8 +679,15 @@ namespace FoundriesFrontiers
             if (!IsLivestock(animal) || !IsTheVillagesToCull(animal) || !IsAdult(animal)) return false;
 
             // The ground outside the pasture is the player's, and so is anything standing
-            // on it.
-            return Plot != null && Plot.Contains(animal.Pos.AsBlockPos);
+            // on it. So is anything standing on land a player has claimed.
+            return Plot != null && Plot.Contains(animal.Pos.AsBlockPos) && OnUnclaimedGround(animal);
+        }
+
+        /// <summary>Whether no land claim that stops this village covers the animal's column.</summary>
+        private bool OnUnclaimedGround(Entity animal)
+        {
+            BlockPos at = animal?.Pos?.AsBlockPos;
+            return at != null && LandClaims.AreaAllows(Home, at.X, at.Z, at.X, at.Z);
         }
 
         /// <summary>
