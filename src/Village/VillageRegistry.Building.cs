@@ -714,7 +714,9 @@ namespace FoundriesFrontiers
             int h = Math.Max(1, plan.SizeY);
 
             var pos = new BlockPos(0, 0, 0, 0);
-            int cut = 0;
+
+            // The trees first, while their trunks are still standing to be found from.
+            int cut = ClearCanopies(plan, site, w, d, h);
 
             for (int dx = 0; dx < w; dx++)
             {
@@ -746,6 +748,137 @@ namespace FoundriesFrontiers
 
             site.Cleared = true;
             return true;
+        }
+
+        /// <summary>How far past the footprint, sideways, a cleared tree's canopy is taken down.</summary>
+        private const int CanopyReachBlocks = 4;
+
+        /// <summary>How far above the building's own height a cleared tree's canopy is taken down.</summary>
+        private const int CanopyHeadroomBlocks = 8;
+
+        private ItemAxe anyAxe;
+        private bool axeLooked;
+
+        /// <summary>
+        /// Any axe the game knows. FindTree is an instance method of ItemAxe that reads
+        /// nothing of the instance, so whichever axe comes first will do; a world with no
+        /// axe item at all gets no canopy clearing, which is the old behaviour.
+        /// </summary>
+        private ItemAxe AnyAxe()
+        {
+            if (axeLooked) return anyAxe;
+            axeLooked = true;
+            foreach (Item item in sapi.World.Items)
+            {
+                if (item is ItemAxe axe && item.Code != null) { anyAxe = axe; break; }
+            }
+            if (anyAxe == null)
+            {
+                sapi.Logger.Warning("[F&F] No axe item is loaded, so a tree cut out of a building site leaves its canopy.");
+            }
+            return anyAxe;
+        }
+
+        /// <summary>
+        /// Takes down the rest of any tree whose trunk stands in the footprint: the part of
+        /// its trunk above the building, and its leaves. Returns how many blocks went.
+        ///
+        /// The clearing pass cuts only inside the building's volume, and cuts with SetBlock,
+        /// which does not push the log's testForDecay event, so a short tree whose trunk was
+        /// cleared kept its canopy floating over the roof for good. Siting refuses a trunk
+        /// that carries on above the roof; this is the canopy that hangs over it anyway.
+        ///
+        /// **What counts as the tree is the game's answer, not ours.** The axe's own
+        /// FindTree, which is what a felling swing takes: the trunk blocks of one felling
+        /// group joined to the start inside an upward cone, and the one leaf group most of
+        /// them touch. Bounded: nothing further than <see cref="CanopyReachBlocks"/> outside
+        /// the footprint or <see cref="CanopyHeadroomBlocks"/> above the building is taken.
+        ///
+        /// **Only this tree.** FindTree treats a second tree of the same species whose trunk
+        /// touches the cone as part of the same tree. A trunk block outside the footprint is
+        /// never cut here; when the tree has one, its canopy is held up by that trunk rather
+        /// than floating, so only the leaves over the footprint itself are taken.
+        ///
+        /// Nothing drops, for the reason the rest of the clearing drops nothing.
+        /// </summary>
+        private int ClearCanopies(BuildingPlan plan, VillageBuildSite site, int w, int d, int h)
+        {
+            IBlockAccessor ba = sapi.World.BlockAccessor;
+            BlockPos origin = site.Origin;
+            var pos = new BlockPos(0, 0, 0, 0);
+            HashSet<BlockPos> done = null;
+            int cut = 0;
+
+            for (int dx = 0; dx < w; dx++)
+            {
+                for (int dz = 0; dz < d; dz++)
+                {
+                    // The lowest trunk block in the column, because the felling cone never
+                    // reaches below where it starts.
+                    BlockPos start = null;
+                    for (int dy = 0; dy < h; dy++)
+                    {
+                        pos.Set(origin.X + dx, origin.Y + dy, origin.Z + dz);
+                        if (!ba.IsValidPos(pos) || ba.GetChunkAtBlockPos(pos) == null) continue;
+                        Block b = ba.GetBlock(pos);
+                        if (!MaterialRemap.IsGrownTrunk(b) || !IsGrowth(pos, b)) continue;
+                        start = pos.Copy();
+                        break;
+                    }
+                    if (start == null || (done != null && done.Contains(start))) continue;
+
+                    ItemAxe axe = AnyAxe();
+                    if (axe == null) return cut;
+
+                    Stack<BlockPos> tree;
+                    try { tree = axe.FindTree(sapi.World, start, out _, out _); }
+                    catch (Exception e)
+                    {
+                        sapi.Logger.Warning("[F&F] Could not trace the tree at {0} on the {1} site: {2}",
+                            start, plan.Name, e.Message);
+                        continue;
+                    }
+                    if (tree == null || tree.Count == 0) continue;
+
+                    done ??= new HashSet<BlockPos>();
+                    var parts = new List<(BlockPos at, Block block)>(tree.Count);
+                    bool trunkOutside = false;
+
+                    foreach (BlockPos p in tree)
+                    {
+                        done.Add(p);
+                        if (!ba.IsValidPos(p) || ba.GetChunkAtBlockPos(p) == null) continue;
+                        Block b = ba.GetBlock(p);
+                        bool inside = p.X >= origin.X && p.X < origin.X + w && p.Z >= origin.Z && p.Z < origin.Z + d;
+                        if (MaterialRemap.IsGrownTrunk(b) && !inside) trunkOutside = true;
+                        parts.Add((p, b));
+                    }
+
+                    foreach ((BlockPos p, Block b) in parts)
+                    {
+                        bool inside = p.X >= origin.X && p.X < origin.X + w && p.Z >= origin.Z && p.Z < origin.Z + d;
+
+                        if (p.Y < origin.Y || p.Y > origin.Y + h + CanopyHeadroomBlocks) continue;
+                        if (p.X < origin.X - CanopyReachBlocks || p.X >= origin.X + w + CanopyReachBlocks) continue;
+                        if (p.Z < origin.Z - CanopyReachBlocks || p.Z >= origin.Z + d + CanopyReachBlocks) continue;
+
+                        // Never anything with a block entity or anything placed: IsGrowth
+                        // says no to both.
+                        if (!IsGrowth(p, b)) continue;
+
+                        bool leaf = b.BlockMaterial == EnumBlockMaterial.Leaves;
+                        bool trunk = MaterialRemap.IsGrownTrunk(b);
+                        if (trunk && !inside) continue;
+                        if (leaf && !inside && trunkOutside) continue;
+                        if (!leaf && !trunk) continue;
+
+                        ba.SetBlock(0, p);
+                        cut++;
+                    }
+                }
+            }
+
+            return cut;
         }
 
         /// <summary>
