@@ -1561,6 +1561,12 @@ namespace FoundriesFrontiers
             {
                 if (made >= canMake || village.ToolsInStock >= cfg.ToolRackCap) break;
 
+                // Not while one is already waiting on the rack. A bare-handed worker who
+                // had not collected yesterday's tool (a stand-down, the tether, a busier
+                // task) got another made every day up to the rack cap, and in the copper
+                // bootstrap each duplicate pickaxe is all that foraging over again.
+                if (RackHasToolFor(village, trade)) continue;
+
                 if (TryMakeTool(village, trade, out string why)) made++;
                 else sapi.Logger.VerboseDebug("[F&F] {0} did not make a tool: {1}", village.Name, why);
             }
