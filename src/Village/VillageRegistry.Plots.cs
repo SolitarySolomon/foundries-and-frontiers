@@ -796,10 +796,35 @@ namespace FoundriesFrontiers
         // --- siting -----------------------------------------------------------------
 
         /// <summary>
-        /// Picks the best of a handful of random candidates rather than searching the
-        /// whole claim. A claim can be a hundred blocks on a side, which is twenty
-        /// thousand columns, and a village that takes the best of sixty tries looks
-        /// exactly as deliberate as one that took the best of twenty thousand.
+        /// Score added to a candidate that continues a row of plots of the same kind. Big
+        /// enough to beat a slightly better patch of ground elsewhere (flatness is worth
+        /// at most 1), small enough that a woodlot still goes where the trees are
+        /// (suitability is worth up to 3).
+        /// </summary>
+        private const float RowBonus = 1.5f;
+
+        /// <summary>Score added to a candidate on the village's own grid around the square.</summary>
+        private const float GridBonus = 0.75f;
+
+        /// <summary>
+        /// Where a new plot goes: **in order, not scattered.**
+        ///
+        /// It used to be the best of sixty random spots, which put each plot wherever a
+        /// free patch happened to turn up and gave a village that looked dropped rather
+        /// than laid out. Candidates now come in order of how orderly they are:
+        ///
+        /// 1. Next to a plot of the same kind, edge to edge along a row or a column, with
+        ///    a path of <c>SeparationBlocks</c> between them, so fields make a block of
+        ///    fields and woodlots a band of woodland.
+        /// 2. On a grid around the square, one plot plus a path apart, ring by ring
+        ///    outwards, for the first plot of a kind or when its rows are blocked.
+        /// 3. Only if neither has anywhere usable, the old random search, so a village
+        ///    in broken country still gets its plot rather than none.
+        ///
+        /// Every candidate still passes every rule it always did: inside the claim, off
+        /// the square, clear of every village's plots, the fixtures and the building
+        /// sites, flat, dry, and with nothing built on it. Order only decides which of
+        /// the good spots wins; it never makes a bad one acceptable.
         /// </summary>
         private BlockPos FindSite(Village village, EnumPlotKind kind, int half, out int builtOn)
         {
@@ -810,43 +835,122 @@ namespace FoundriesFrontiers
 
             BlockPos best = null;
             float bestScore = float.MinValue;
+            int budget = Math.Max(1, cfg.SiteAttempts) * 2;
+
+            foreach (var (x, z, bonus) in OrderedCandidates(village, kind, half, reach))
+            {
+                if (budget-- <= 0) break;
+                TrySite(village, kind, half, reach, x, z, bonus, ref best, ref bestScore, ref builtOn);
+            }
+            if (best != null) return best;
 
             for (int attempt = 0; attempt < cfg.SiteAttempts; attempt++)
             {
                 int x = village.CentreX + sapi.World.Rand.Next(-reach, reach + 1);
                 int z = village.CentreZ + sapi.World.Rand.Next(-reach, reach + 1);
-
-                // Off the town square.
-                int dx = x - village.CentreX, dz = z - village.CentreZ;
-                if (dx * dx + dz * dz < cfg.CentreClearanceBlocks * cfg.CentreClearanceBlocks) continue;
-
-                if (Overlapping(village, x - half, z - half, x + half, z + half) != null) continue;
-                if (CoversAFixture(village, x - half, z - half, x + half, z + half)) continue;
-
-                // Buildings check they are clear of plots and this never checked it was
-                // clear of buildings, so a field could be laid over a site that was only
-                // waiting on materials, and then be built through when the wood arrived.
-                if (OverlapsASite(village, x - half, z - half, half * 2 + 1, half * 2 + 1)) continue;
-
-                float score = ScoreSite(kind, x, z, half, out bool usable);
-                if (!usable) continue;
-
-                // Closer to home is better, all else equal. Nobody wants to walk.
-                score -= (float)Math.Sqrt(dx * dx + dz * dz) * 0.02f;
-
-                if (score <= bestScore) continue;
-
-                // Only now, for a candidate that would win: every column of it, for
-                // anything a person built and for ground that cannot be seen.
-                Footprint seen = CheckFootprint(x - half, z - half, x + half, z + half, x, z, out int centreY);
-                if (seen == Footprint.Built) { builtOn++; continue; }
-                if (seen != Footprint.Untouched) continue;
-
-                bestScore = score;
-                best = new BlockPos(x, centreY, z, 0);
+                TrySite(village, kind, half, reach, x, z, 0f, ref best, ref bestScore, ref builtOn);
             }
 
             return best;
+        }
+
+        /// <summary>
+        /// The orderly candidates for a new plot, rows first, then the grid. See
+        /// <see cref="FindSite"/>. Each comes with the bonus its orderliness earns.
+        /// </summary>
+        private IEnumerable<(int X, int Z, float Bonus)> OrderedCandidates(Village village, EnumPlotKind kind, int half, int reach)
+        {
+            int sep = Math.Max(0, FFConfig.Current.Plots.SeparationBlocks);
+            int cx = village.CentreX, cz = village.CentreZ;
+
+            // 1. Rows: beside each live or resting plot of this kind, nearest the square
+            //    first, so a block of fields grows outwards from the village side.
+            var same = new List<VillagePlot>();
+            foreach (VillagePlot p in village.Plots)
+            {
+                if (p.Kind == kind && p.State != EnumPlotState.Abandoned) same.Add(p);
+            }
+            same.Sort((a, b) => Dist2(a.CentreX - cx, a.CentreZ - cz).CompareTo(Dist2(b.CentreX - cx, b.CentreZ - cz)));
+
+            foreach (VillagePlot p in same)
+            {
+                int stepX = (p.MaxX - p.MinX) / 2 + sep + 1 + half;
+                int stepZ = (p.MaxZ - p.MinZ) / 2 + sep + 1 + half;
+
+                // The side facing away from the square last, so rows run around the
+                // village rather than straight out of it.
+                var sides = new List<(int X, int Z)>
+                {
+                    (p.CentreX + stepX, p.CentreZ), (p.CentreX - stepX, p.CentreZ),
+                    (p.CentreX, p.CentreZ + stepZ), (p.CentreX, p.CentreZ - stepZ)
+                };
+                sides.Sort((a, b) => Dist2(a.X - cx, a.Z - cz).CompareTo(Dist2(b.X - cx, b.Z - cz)));
+                foreach (var (x, z) in sides) yield return (x, z, RowBonus);
+            }
+
+            // 2. The grid: one plot and a path apart, anchored on the square, ring by
+            //    ring outwards. The square's own cell is skipped by the clearance test.
+            int pitch = half * 2 + 1 + sep;
+            int rings = reach / pitch;
+            for (int ring = 1; ring <= rings; ring++)
+            {
+                var cells = new List<(int X, int Z)>();
+                for (int i = -ring; i <= ring; i++)
+                {
+                    for (int j = -ring; j <= ring; j++)
+                    {
+                        if (Math.Max(Math.Abs(i), Math.Abs(j)) != ring) continue;
+                        cells.Add((cx + i * pitch, cz + j * pitch));
+                    }
+                }
+                cells.Sort((a, b) => Dist2(a.X - cx, a.Z - cz).CompareTo(Dist2(b.X - cx, b.Z - cz)));
+                foreach (var (x, z) in cells) yield return (x, z, GridBonus);
+            }
+        }
+
+        private static long Dist2(long dx, long dz) => dx * dx + dz * dz;
+
+        /// <summary>
+        /// One candidate through every siting rule, kept if it beats the best so far.
+        /// </summary>
+        private void TrySite(Village village, EnumPlotKind kind, int half, int reach, int x, int z, float bonus,
+                             ref BlockPos best, ref float bestScore, ref int builtOn)
+        {
+            var cfg = FFConfig.Current.Plots;
+
+            // Inside the claim, less the edge margin. The random search could not leave
+            // it; a row beside a plot near the edge can.
+            int dx = x - village.CentreX, dz = z - village.CentreZ;
+            if (Math.Abs(dx) > reach || Math.Abs(dz) > reach) return;
+
+            // Off the town square.
+            if (dx * dx + dz * dz < cfg.CentreClearanceBlocks * cfg.CentreClearanceBlocks) return;
+
+            if (Overlapping(village, x - half, z - half, x + half, z + half) != null) return;
+            if (CoversAFixture(village, x - half, z - half, x + half, z + half)) return;
+
+            // Buildings check they are clear of plots and this never checked it was
+            // clear of buildings, so a field could be laid over a site that was only
+            // waiting on materials, and then be built through when the wood arrived.
+            if (OverlapsASite(village, x - half, z - half, half * 2 + 1, half * 2 + 1)) return;
+
+            float score = ScoreSite(kind, x, z, half, out bool usable);
+            if (!usable) return;
+
+            // Closer to home is better, all else equal. Nobody wants to walk.
+            score -= (float)Math.Sqrt(dx * dx + dz * dz) * 0.02f;
+            score += bonus;
+
+            if (score <= bestScore) return;
+
+            // Only now, for a candidate that would win: every column of it, for
+            // anything a person built and for ground that cannot be seen.
+            Footprint seen = CheckFootprint(x - half, z - half, x + half, z + half, x, z, out int centreY);
+            if (seen == Footprint.Built) { builtOn++; return; }
+            if (seen != Footprint.Untouched) return;
+
+            bestScore = score;
+            best = new BlockPos(x, centreY, z, 0);
         }
 
         /// <summary>
