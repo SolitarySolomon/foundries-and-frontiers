@@ -168,7 +168,9 @@ namespace FoundriesFrontiers
 
             entity.AnimManager?.StartAnimation("hurt");
 
-            int placed = Registry.PlaceSlice(village, site, cfg.BlocksPerVisit);
+            // The builder is passed in for the levelling before the first course, which
+            // cuts ground and so is gated on the tool in their hand and wears it.
+            int placed = Registry.PlaceSlice(village, site, cfg.BlocksPerVisit, Villager);
             if (placed == 0 && site.State != EnumBuildState.Done)
             {
                 entity.Api.Logger.Notification(

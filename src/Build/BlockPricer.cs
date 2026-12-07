@@ -90,6 +90,28 @@ namespace FoundriesFrontiers
         /// is counted apart from the blocks nothing could price, because the report tells
         /// whoever reads it to treat the second number as a problem.
         /// </summary>
+        /// <summary>
+        /// The same answer as <see cref="CostOf"/> for a block placed during play rather
+        /// than costed into a schematic, so the load report's counts are not moved by it.
+        /// </summary>
+        public bool PriceOf(Block block, out EnumVillageResource pool, out float value)
+        {
+            pool = default;
+            value = 0;
+            if (block?.Code == null || api == null) return false;
+
+            if (!resolved.TryGetValue(block.BlockId, out var answer))
+            {
+                answer = Resolve(block);
+                resolved[block.BlockId] = answer;
+            }
+
+            if (answer.source == Source.None) return false;
+            pool = answer.pool;
+            value = answer.value;
+            return true;
+        }
+
         public bool CostOf(Block block, out EnumVillageResource pool, out float value)
         {
             pool = default;

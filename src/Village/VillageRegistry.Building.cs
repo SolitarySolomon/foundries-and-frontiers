@@ -386,7 +386,7 @@ namespace FoundriesFrontiers
         /// or found already standing. Zero means nothing moved and the site's holdup says
         /// why. The site's own cursor only ever advances past a block that is there.
         /// </summary>
-        public int PlaceSlice(Village village, VillageBuildSite site, int blocks)
+        public int PlaceSlice(Village village, VillageBuildSite site, int blocks, FFVillager builder = null)
         {
             if (village == null || site == null || site.State != EnumBuildState.Building) return 0;
 
@@ -458,6 +458,28 @@ namespace FoundriesFrontiers
                     // the part that could not be seen. Wait until it can.
                     site.Holdup = "part of the site is not loaded, so it cannot be cleared yet";
                     return 0;
+                }
+            }
+
+            // Then level it: cut the hillside out of the rooms and fill the hollows under
+            // the floor, a few blocks a visit, before the first course goes down. Not on a
+            // site that already has walls up, for the reason the clearing is not.
+            if (!site.Terraced)
+            {
+                if (site.Placed > 0 || site.PlacedBeforeRestart > 0) site.Terraced = true;
+                else
+                {
+                    // The pass keeps the holdup itself: "levelling the site" while it works,
+                    // and the reason when it cannot go on.
+                    int worked = TerraceSlice(village, site, plan, layout, builder, blocks);
+                    if (worked > 0)
+                    {
+                        site.BlockedSinceTotalDays = -1;
+                        return worked;
+                    }
+                    // Nothing done and not finished: the holdup says why (unloaded ground,
+                    // or no fill it could pay for), and the caller stands the builder down.
+                    if (!site.Terraced) return 0;
                 }
             }
 
@@ -692,7 +714,8 @@ namespace FoundriesFrontiers
         /// and trunks go; soil, sand, gravel and rock are left exactly where they are.
         /// That line matters twice over. It keeps a schematic with no floor course in it
         /// from excavating a pit under its own walls, and it keeps this from quietly
-        /// becoming the terracing job, which is C5 and belongs to the digger.
+        /// becoming the levelling job, which is <see cref="TerraceSlice"/>: done a block at
+        /// a time with the spoil credited and the tool worn, rather than swept for nothing.
         ///
         /// Nothing drops. A village that got a tree's worth of logs every time it cleared
         /// a site would have found the cheapest forestry in the game, and felling trees is
@@ -748,6 +771,288 @@ namespace FoundriesFrontiers
 
             site.Cleared = true;
             return true;
+        }
+
+        // --- levelling the site (C5) --------------------------------------------------------
+
+        private const string LevellingHoldup = "levelling the site";
+
+        /// <summary>
+        /// Levels a building's footprint a few blocks at a time, before its first course:
+        /// cuts the natural ground standing inside the building above its floor, top down,
+        /// and fills the hollows under the floor with the village's own cobblestone.
+        /// Returns how many blocks it cut or filled this call. Sets
+        /// <see cref="VillageBuildSite.Terraced"/> only when a whole pass found nothing left
+        /// to do and could see every block it had to look at.
+        ///
+        /// Sites are placed from their lowest corner, so on a slope the high side has
+        /// hillside standing up to the flatness tolerance into the rooms, and the house was
+        /// built round it: earth inside the walls. That was always meant to be this job.
+        ///
+        /// **What is cut** is natural soil, sand and gravel by code (<see cref="CompatLists.IsOverburden"/>,
+        /// the allowlist the workings use), with no block entity, and only above the floor:
+        /// every position over the building's lowest course, plus the lowest course's own
+        /// positions where the plan puts a block. Ground at floor level where the plan puts
+        /// nothing is the floor, and is left. Rock, ice, ore and anything not on the list
+        /// stay, which keeps a shovel from doing a quarry's work; so does anything harder
+        /// than the builder's tool. The spoil is valued exactly as a digger's delivery is,
+        /// by the resource table, and the tool wears once per block. What the village has
+        /// no use for is dropped where it was cut rather than deleted.
+        ///
+        /// **What is filled** is air or loose growth directly under the floor, in the
+        /// footprint's own columns, down to solid ground or the flatness tolerance plus one,
+        /// from the bottom up. Each block is paid for at the price any schematic block is
+        /// priced at. A village that cannot pay stalls with the shortfall in the holdup and
+        /// eventually gives the site up, refunded, like any stuck site. Water is never
+        /// filled. Cobblestone is a built block by code, so nothing cuts it afterwards.
+        ///
+        /// Abstract the way placement is: the builder works it from where they stand to
+        /// build, and the spoil goes into the ledger without being carried, as placement
+        /// takes its material out of the ledger without being carried.
+        /// </summary>
+        private int TerraceSlice(
+            Village village, VillageBuildSite site, BuildingPlan plan,
+            List<(BlockPos Offset, Block Block)> layout, FFVillager builder, int budget)
+        {
+            IBlockAccessor ba = sapi.World.BlockAccessor;
+            BlockPos origin = site.Origin;
+            int w = Math.Max(1, plan.SizeXFor(sapi.World, site.Rotation));
+            int d = Math.Max(1, plan.SizeZFor(sapi.World, site.Rotation));
+            int h = Math.Max(1, plan.SizeY);
+            int maxFill = Math.Max(1, FFConfig.Current.Build.FlatnessTolerance + 1);
+            budget = Math.Max(1, budget);
+
+            // The floor is the building's lowest course, read off the turned layout.
+            int floor = int.MaxValue;
+            var own = new HashSet<(int, int, int)>();
+            foreach ((BlockPos o, Block b) in layout)
+            {
+                if (b == null || b.Id == 0) continue;
+                own.Add((o.X, o.Y, o.Z));
+                if (o.Y < floor) floor = o.Y;
+            }
+            if (floor == int.MaxValue) floor = 0;
+
+            ResourceTable table = sapi.ModLoader.GetModSystem<ResourceTable>();
+            int toolTier = builder?.ToolTier ?? 0;
+            var pos = new BlockPos(0, 0, 0, 0);
+            bool unseen = false;
+            int worked = 0, left = 0;
+            bool ledgerMoved = false;
+
+            try
+            {
+                // Cut, a whole layer at a time from the top, so nothing is ever dug out
+                // from under something still standing.
+                for (int dy = h - 1; dy >= floor; dy--)
+                {
+                    for (int dx = 0; dx < w; dx++)
+                    {
+                        for (int dz = 0; dz < d; dz++)
+                        {
+                            if (dy == floor && !own.Contains((dx, dy, dz))) continue;
+
+                            pos.Set(origin.X + dx, origin.Y + dy, origin.Z + dz);
+                            if (!ba.IsValidPos(pos)) continue;
+                            if (ba.GetChunkAtBlockPos(pos) == null) { unseen = true; continue; }
+
+                            Block b = ba.GetBlock(pos);
+                            if (!IsTerraceSpoil(pos, b)) continue;
+
+                            if (SafeDrops.Throws(b) || b.GetRequiredMiningTier(sapi.World, pos) > toolTier)
+                            {
+                                left++;
+                                continue;
+                            }
+
+                            if (worked >= budget) { site.Holdup = LevellingHoldup; return worked; }
+
+                            if (!CutSpoil(village, pos, b, builder, table))
+                            {
+                                if (worked == 0) Stuck(village, site, "the " + b.Code?.ToShortString() + " at " + pos + " would not come out");
+                                else site.Holdup = LevellingHoldup;
+                                return worked;
+                            }
+                            worked++;
+                            ledgerMoved = true;
+                        }
+                    }
+                }
+
+                // Fill, column by column, from the bottom of each hollow up.
+                Block fill = null;
+                for (int dx = 0; dx < w; dx++)
+                {
+                    for (int dz = 0; dz < d; dz++)
+                    {
+                        int depth = 0;
+                        for (int k = 1; k <= maxFill; k++)
+                        {
+                            pos.Set(origin.X + dx, origin.Y + floor - k, origin.Z + dz);
+                            if (!ba.IsValidPos(pos)) break;
+                            if (ba.GetChunkAtBlockPos(pos) == null) { unseen = true; depth = 0; break; }
+                            if (!IsHollow(pos)) break;
+                            depth = k;
+                        }
+
+                        for (int k = depth; k >= 1; k--)
+                        {
+                            if (worked >= budget) { site.Holdup = LevellingHoldup; return worked; }
+
+                            pos.Set(origin.X + dx, origin.Y + floor - k, origin.Z + dz);
+                            if (!TryFill(village, pos, ref fill, out string why))
+                            {
+                                if (worked == 0) Stuck(village, site, why);
+                                else site.Holdup = why;
+                                return worked;
+                            }
+                            worked++;
+                            ledgerMoved = true;
+                        }
+                    }
+                }
+            }
+            finally
+            {
+                if (ledgerMoved) RefreshStorehouse(village);
+            }
+
+            if (unseen)
+            {
+                site.Holdup = "part of the site is not loaded, so it cannot be levelled yet";
+                return worked;
+            }
+
+            site.Terraced = true;
+            if (site.Holdup == LevellingHoldup) site.Holdup = "";
+            if (left > 0)
+            {
+                sapi.Logger.VerboseDebug(
+                    "[F&F] Levelled the {0} site at {1}, leaving {2} block(s) of ground too hard for the builder's tool.",
+                    plan.Name, origin, left);
+            }
+            return worked;
+        }
+
+        /// <summary>Natural soil, sand or gravel that holds nothing: what levelling may cut.</summary>
+        private bool IsTerraceSpoil(BlockPos pos, Block b)
+        {
+            if (b == null || b.Id == 0) return false;
+            if (!CompatLists.IsOverburden(b)) return false;
+            return sapi.World.BlockAccessor.GetBlockEntity(pos) == null;
+        }
+
+        /// <summary>
+        /// Empty space a fill may go into: air, or loose growth that is not a tree, with
+        /// no liquid in it. Anything else is ground, or somebody's, and ends the hollow.
+        /// </summary>
+        private bool IsHollow(BlockPos pos)
+        {
+            IBlockAccessor ba = sapi.World.BlockAccessor;
+            Block fluid = ba.GetBlock(pos, BlockLayersAccess.Fluid);
+            if (fluid != null && fluid.Id != 0) return false;
+
+            Block b = ba.GetBlock(pos, BlockLayersAccess.Solid);
+            if (b == null) return false;
+            if (b.Id == 0) return true;
+            return IsGrowth(pos, b) && !MaterialRemap.IsGrownTrunk(b)
+                && b.BlockMaterial != EnumBlockMaterial.Leaves;
+        }
+
+        /// <summary>
+        /// Takes one block of spoil out and credits what it gives to the ledger. False when
+        /// it would not come out, with nothing credited.
+        /// </summary>
+        private bool CutSpoil(Village village, BlockPos pos, Block b, FFVillager builder, ResourceTable table)
+        {
+            IBlockAccessor ba = sapi.World.BlockAccessor;
+
+            // Asked before the block goes, as the digger does: the drop table needs the
+            // block standing.
+            ItemStack[] drops = SafeDrops.Of(b, sapi.World, pos) ?? Array.Empty<ItemStack>();
+
+            ba.SetBlock(0, pos);
+            if ((ba.GetBlock(pos)?.Id ?? -1) != 0) return false;
+
+            WearHeldTool(builder);
+
+            foreach (ItemStack drop in drops)
+            {
+                if (drop == null || drop.StackSize <= 0) continue;
+
+                EnumVillageResource? pool = table?.Classify(drop);
+                float value = pool == null ? 0 : table.ValueOf(drop);
+                if (pool != null && value > 0 && !float.IsInfinity(value))
+                {
+                    village.Ledger.Deposit(pool.Value, value, drop.Collectible?.Code?.ToShortString());
+                }
+                else
+                {
+                    sapi.World.SpawnItemEntity(drop, pos.ToVec3d().Add(0.5, 0.5, 0.5));
+                }
+            }
+            return true;
+        }
+
+        /// <summary>
+        /// Pays for one block of fill and puts it in. False, with nothing taken, when there
+        /// is no fill block, nothing can price it, the village cannot pay, or it would not
+        /// stay placed; the reason is in <paramref name="why"/>.
+        /// </summary>
+        private bool TryFill(Village village, BlockPos pos, ref Block fill, out string why)
+        {
+            why = null;
+            IBlockAccessor ba = sapi.World.BlockAccessor;
+
+            if (fill == null)
+            {
+                // Authored granite, turned into the village's own rock the way a blueprint is.
+                Block authored = sapi.World.GetBlock(new AssetLocation("game", "cobblestone-granite"));
+                if (authored == null)
+                {
+                    why = "there is no cobblestone in this game to fill under the floor with";
+                    return false;
+                }
+                fill = MaterialRemap.Localise(sapi.World, authored, village.WoodType, village.RockType);
+            }
+
+            BuildingCatalogue catalogue = Buildings;
+            if (catalogue == null || !catalogue.PriceOf(fill, out EnumVillageResource pool, out float value))
+            {
+                why = "nothing could put a price on the " + fill.Code?.ToShortString() + " to fill under the floor with";
+                return false;
+            }
+
+            if (!village.Ledger.Withdraw(pool, value))
+            {
+                why = "short " + value.ToString("0.#") + " " + pool.ToString().ToLowerInvariant()
+                    + " to fill under the floor";
+                return false;
+            }
+
+            ba.SetBlock(fill.BlockId, pos);
+            if (ba.GetBlock(pos)?.Id != fill.BlockId)
+            {
+                village.Ledger.Refund(pool, value);
+                why = "the fill at " + pos + " would not stay placed";
+                return false;
+            }
+            return true;
+        }
+
+        /// <summary>
+        /// A block's worth of wear on whatever the builder holds, if it is something that
+        /// breaking blocks wears. The same rule as the work loop's WearTool.
+        /// </summary>
+        private void WearHeldTool(FFVillager builder)
+        {
+            ItemSlot slot = builder?.RightHandItemSlot;
+            if (slot?.Itemstack?.Collectible == null) return;
+            if (slot.Itemstack.Collectible.GetDamagedBy(slot) is not EnumItemDamageSource[] by) return;
+            if (Array.IndexOf(by, EnumItemDamageSource.BlockBreaking) < 0) return;
+
+            slot.Itemstack.Collectible.DamageItem(sapi.World, builder, slot, 1);
+            builder.RefreshHands();
         }
 
         /// <summary>How far past the footprint, sideways, a cleared tree's canopy is taken down.</summary>

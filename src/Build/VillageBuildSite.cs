@@ -111,6 +111,14 @@ namespace FoundriesFrontiers
         /// </summary>
         [JsonProperty] public bool Cleared;
 
+        /// <summary>
+        /// Whether the ground inside the footprint has been levelled to the floor and the
+        /// gaps under the floor filled. Set only once a pass finds nothing left to cut or
+        /// fill and nothing it could not see. A site that already had blocks down when this
+        /// was added counts as levelled, for the same reason it counts as cleared.
+        /// </summary>
+        [JsonProperty] public bool Terraced;
+
         [JsonProperty] public double StartedTotalDays;
 
         /// <summary>
