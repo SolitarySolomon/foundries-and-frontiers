@@ -145,14 +145,14 @@ namespace FoundriesFrontiers
             // are the forager's, and a quarrier picking mushrooms is not the bootstrap.
             if (Villager != null && Villager.Trade != EnumTrade.Forager)
             {
-                return loose && WorthTaking(block, pos);
+                return loose && WorthTaking(block, pos) && !InPlayerClaim(pos);
             }
 
             // Ripe berries. An unripe bush is left standing, which is the difference
             // between foraging and stripping the countryside.
             if (block is BlockBerryBush)
             {
-                return path.EndsWith("-ripe") && EmptyBushFor(block) != null;
+                return path.EndsWith("-ripe") && EmptyBushFor(block) != null && !InPlayerClaim(pos);
             }
 
             // A wild fruiting bush keeps its ripeness in its block entity, not its code,
@@ -161,7 +161,7 @@ namespace FoundriesFrontiers
             // it unchanged.
             if (wildBush)
             {
-                return RipeWildBush(block, pos) != null && WorthTaking(block, pos);
+                return RipeWildBush(block, pos) != null && WorthTaking(block, pos) && !InPlayerClaim(pos);
             }
 
             // Mushrooms, reeds and the small ground plants worth bending down for. Worth
@@ -189,7 +189,7 @@ namespace FoundriesFrontiers
             // because it lies about in the same places as loose stone, and whether a
             // nugget is worth bending down for is a question the resource table answers
             // rather than one settled here.
-            return candidate && WorthTaking(block, pos);
+            return candidate && WorthTaking(block, pos) && !InPlayerClaim(pos);
         }
 
         protected override bool Work(BlockPos pos)
@@ -216,6 +216,21 @@ namespace FoundriesFrontiers
         private readonly BlockIdCache wildBushTypes = new BlockIdCache();
 
         /// <summary>
+        /// Whether this position is inside a land claim. The mod never makes claims, so
+        /// any claim is a player's (or another mod's on a player's behalf): a fenced and
+        /// claimed berry patch, a claimed garden, a claimed yard with stones set out.
+        /// The forager takes nothing from one, whether or not anybody placed it.
+        ///
+        /// Asked last in IsTarget, after every cheap test has passed, because it walks
+        /// the world's claims. Per position, never cached.
+        /// </summary>
+        private bool InPlayerClaim(BlockPos pos)
+        {
+            LandClaim[] claims = entity.World.Claims?.Get(pos);
+            return claims != null && claims.Length > 0;
+        }
+
+        /// <summary>
         /// Whether this block type is a wild fruiting bush: the `wild` state of a block
         /// carrying the game's FruitingBush behaviour, which in 1.22.7 is
         /// `fruitingbush-wild-*` with a WildFruitingBush block entity. Read from the
@@ -237,9 +252,11 @@ namespace FoundriesFrontiers
         /// <summary>
         /// The bush's growth behaviour if it is wild and ripe right now, else null.
         ///
-        /// Wild is asked of the block entity as well as the code: the game sets
-        /// WildBushState only when a wild bush is placed, and clears it when a bush grows
-        /// from a cutting, so it is the engine's own record of which bushes nobody planted.
+        /// The `wild` variant is what keeps a player's bush out: a bush from a cutting is
+        /// `grown`. WildBushState is asked as well only as a second check, and it is not
+        /// proof on its own: the game also sets it on a grown bush with no soil under it,
+        /// and on a wild bush a creative player places. The second case is what
+        /// PlayerPlacements is for.
         /// </summary>
         private static BEBehaviorFruitingBush RipeWildBush(Block block, BlockPos pos)
         {

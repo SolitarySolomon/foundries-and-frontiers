@@ -3,7 +3,6 @@ using System.Collections.Generic;
 using Vintagestory.API.Common;
 using Vintagestory.API.MathTools;
 using Vintagestory.API.Server;
-using Vintagestory.API.Util;
 
 namespace FoundriesFrontiers
 {
@@ -107,8 +106,10 @@ namespace FoundriesFrontiers
                 byte[] raw = sapi.WorldManager.SaveGame.GetData(SaveKey);
                 if (raw == null || raw.Length == 0) return;
 
-                long[] keys = SerializerUtil.Deserialize<long[]>(raw);
-                if (keys != null) placed.UnionWith(keys);
+                // Plain little-endian longs, eight bytes each. Written by hand rather than
+                // through the serializer, so there is no format question to settle in game.
+                if (raw.Length % 8 != 0) throw new FormatException(raw.Length + " bytes is not a whole number of positions");
+                for (int i = 0; i < raw.Length; i += 8) placed.Add(BitConverter.ToInt64(raw, i));
             }
             catch (Exception e)
             {
@@ -122,23 +123,38 @@ namespace FoundriesFrontiers
 
         private void OnGameWorldSave()
         {
-            // Drop what is no longer there, but only where the chunk is loaded and can
-            // actually be read. An unloaded chunk reads as air, and pruning on that would
-            // forget every stone a player set down outside the loaded area.
-            IBlockAccessor ba = sapi.World.BlockAccessor;
-            var pos = new BlockPos(0, 0, 0, 0);
-            var gone = new List<long>();
-            foreach (long key in placed)
+            // Never throw into the save event: other mods' handlers run there too. If
+            // this fails, the record from the last good save stays, the safe side.
+            try
             {
-                Unkey(key, pos);
-                if (ba.GetChunkAtBlockPos(pos) == null) continue;
-                if (!Watches(ba.GetBlock(pos))) gone.Add(key);
-            }
-            foreach (long key in gone) placed.Remove(key);
+                // Drop what is no longer there, but only where the chunk is loaded and
+                // can actually be read. An unloaded chunk reads as air, and pruning on
+                // that would forget every stone a player set down outside the loaded area.
+                IBlockAccessor ba = sapi.World.BlockAccessor;
+                var pos = new BlockPos(0, 0, 0, 0);
+                var gone = new List<long>();
+                foreach (long key in placed)
+                {
+                    Unkey(key, pos);
+                    if (ba.GetChunkAtBlockPos(pos) == null) continue;
+                    if (!Watches(ba.GetBlock(pos))) gone.Add(key);
+                }
+                foreach (long key in gone) placed.Remove(key);
 
-            long[] keys = new long[placed.Count];
-            placed.CopyTo(keys);
-            sapi.WorldManager.SaveGame.StoreData(SaveKey, SerializerUtil.Serialize(keys));
+                if (!BitConverter.IsLittleEndian) throw new PlatformNotSupportedException("big-endian host");
+                byte[] raw = new byte[placed.Count * 8];
+                int at = 0;
+                foreach (long key in placed)
+                {
+                    BitConverter.TryWriteBytes(new Span<byte>(raw, at, 8), key);
+                    at += 8;
+                }
+                sapi.WorldManager.SaveGame.StoreData(SaveKey, raw);
+            }
+            catch (Exception e)
+            {
+                sapi.Logger.Warning("[F&F] Could not save the record of player-placed loose blocks: {0}", e.Message);
+            }
         }
     }
 
@@ -156,9 +172,10 @@ namespace FoundriesFrontiers
         {
             // PassThrough is left alone, so the block is placed exactly as it would be
             // without this behaviour. This runs before the block is set, so a placement
-            // another behaviour then refuses leaves a stale entry; that is harmless,
-            // because the record is only read where a watched block stands, and the next
-            // save prunes it.
+            // another behaviour then refuses leaves a stale entry, and so does a stone a
+            // player places and picks straight back up. Until the next save prunes it, a
+            // stale entry can only make the forager leave alone something that lands on
+            // that exact spot, which errs the right way.
             if (byPlayer != null && world.Side == EnumAppSide.Server && blockSel?.Position != null)
             {
                 PlayerPlacements.Server?.Note(blockSel.Position);
