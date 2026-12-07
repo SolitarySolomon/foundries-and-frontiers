@@ -2380,7 +2380,10 @@ namespace FoundriesFrontiers
 
         private bool StorehouseSpotTaken(Village village, int x, int z)
         {
-            if (OverlapsASite(village, x, z, 1, 1)) return true;
+            // Not the room buildings hold for growing: the storehouse spots are a few blocks
+            // from the centre, where the campfire and first shelters stand, and their room
+            // could take every spot and leave a lost storehouse nowhere to go back.
+            if (OverlapsASite(village, x, z, 1, 1, reserve: false)) return true;
 
             foreach (Village v in byId.Values)
             {

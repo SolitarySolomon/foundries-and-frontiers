@@ -47,7 +47,6 @@ namespace FoundriesFrontiers
             {
                 if (s.State != EnumBuildState.Done) continue;
                 if (AlreadyBeingReplaced(village, s)) continue;
-                if (NoRoomRecently(village, s)) continue;
 
                 // The old plan is how its blocks are told from anyone else's. With no plan
                 // there is no telling, and nothing of it may be taken down.
@@ -55,6 +54,9 @@ namespace FoundriesFrontiers
                 if (plan?.Manifest == null) continue;
 
                 List<BuildingPlan> targets = catalogue.UpgradeTargets(village, plan, p => CountBuilt(village, p));
+                // A target that found no room today is left out, the others kept: a big
+                // variant that will not fit says nothing about a smaller one.
+                targets.RemoveAll(t => NoRoomRecently(village, s, t));
                 if (targets.Count > 0) found.Add((s, targets));
             }
 
@@ -174,7 +176,7 @@ namespace FoundriesFrontiers
             BlockPos where = FindUpgradeSite(village, old, oldPlan, plan, out int rotation, out string why);
             if (where == null)
             {
-                noRoomForUpgrade[(village.Id, old.Id)] = sapi.World.Calendar.TotalDays;
+                noRoomForUpgrade[(village.Id, old.Id, plan.Code ?? "")] = sapi.World.Calendar.TotalDays;
                 error = "No room to put a " + plan.Name + " where the " + oldPlan.Name + " #" + old.Id + " stands: " + why;
                 return null;
             }
@@ -223,21 +225,8 @@ namespace FoundriesFrontiers
         /// </summary>
         private (int West, int North, int East, int South) GrowthRoom(Village village, BuildingPlan from, int rotation, int w, int d)
         {
-            BuildingCatalogue catalogue = Buildings;
-            if (village == null || from == null || catalogue == null) return default;
-
-            int bigW = w, bigD = d;
-            foreach (BuildingPlan to in catalogue.EventualUpgradeTargets(village.CultureCode, from))
-            {
-                int turn = BuildableTurn(to, rotation);
-                bigW = Math.Max(bigW, to.SizeXFor(sapi.World, turn));
-                bigD = Math.Max(bigD, to.SizeZFor(sapi.World, turn));
-            }
-
-            // FindUpgradeSite centres the corner at old + floor((old - new) / 2), so the west
-            // and north sides take the larger half of an odd difference.
-            int west = (bigW - w + 1) / 2, north = (bigD - d + 1) / 2;
-            return (west, north, bigW - w - west, bigD - d - north);
+            if (village == null || from?.Code == null) return default;
+            return Spread(TargetSize(village.CultureCode, from.Code, rotation, from), w, d);
         }
 
         /// <summary>
@@ -247,21 +236,64 @@ namespace FoundriesFrontiers
         /// </summary>
         private (int West, int North, int East, int South) GrowthRoom(Village village, VillageBuildSite s, int w, int d)
         {
+            if (village == null || s?.PlanCode == null) return default;
             if (s.State != EnumBuildState.Waiting && s.State != EnumBuildState.Building && s.State != EnumBuildState.Done)
                 return default;
-            return GrowthRoom(village, Buildings?.Get(s.PlanCode), s.Rotation, w, d);
+            return Spread(TargetSize(village.CultureCode, s.PlanCode, s.Rotation, null), w, d);
         }
 
         /// <summary>
-        /// Buildings whose upgrade found no room, and when. Not saved: it only keeps the
+        /// FindUpgradeSite centres the corner at old + floor((old - new) / 2), so the west and
+        /// north sides take the larger half of an odd difference.
+        /// </summary>
+        private static (int, int, int, int) Spread((int W, int D) big, int w, int d)
+        {
+            int bigW = Math.Max(big.W, w), bigD = Math.Max(big.D, d);
+            int west = (bigW - w + 1) / 2, north = (bigD - d + 1) / 2;
+            return (west, north, bigW - w - west, bigD - d - north);
+        }
+
+        /// <summary>
+        /// The widest and deepest of every target this plan could become for this culture,
+        /// each at the turn it would really be placed at, or (0, 0) for none. Cached per plan,
+        /// turn and culture: the overlap test asks it for every site of every village on every
+        /// siting attempt, and the plans do not change while the server runs.
+        /// </summary>
+        private (int W, int D) TargetSize(string culture, string planCode, int rotation, BuildingPlan from)
+        {
+            var key = (planCode, rotation, culture ?? "");
+            if (targetSizes.TryGetValue(key, out var known)) return known;
+
+            BuildingCatalogue catalogue = Buildings;
+            if (catalogue == null) return (0, 0);
+            from ??= catalogue.Get(planCode);
+
+            int bigW = 0, bigD = 0;
+            if (from != null)
+            {
+                foreach (BuildingPlan to in catalogue.EventualUpgradeTargets(culture, from))
+                {
+                    int turn = BuildableTurn(to, rotation);
+                    bigW = Math.Max(bigW, to.SizeXFor(sapi.World, turn));
+                    bigD = Math.Max(bigD, to.SizeZFor(sapi.World, turn));
+                }
+            }
+            return targetSizes[key] = (bigW, bigD);
+        }
+
+        private readonly Dictionary<(string, int, string), (int, int)> targetSizes = new Dictionary<(string, int, string), (int, int)>();
+
+        /// <summary>
+        /// Upgrades, each a building and one target for it, that found no room, and when. Not saved: it only keeps the
         /// village from treating a building that cannot grow as one it is about to replace
         /// (which reorders every choice it makes) for the rest of the day, and a restart
         /// simply asks again.
         /// </summary>
-        private readonly Dictionary<(long Village, int Site), double> noRoomForUpgrade = new Dictionary<(long, int), double>();
+        private readonly Dictionary<(long Village, int Site, string Target), double> noRoomForUpgrade
+            = new Dictionary<(long, int, string), double>();
 
-        private bool NoRoomRecently(Village village, VillageBuildSite old)
-            => noRoomForUpgrade.TryGetValue((village.Id, old.Id), out double when)
+        private bool NoRoomRecently(Village village, VillageBuildSite old, BuildingPlan target)
+            => noRoomForUpgrade.TryGetValue((village.Id, old.Id, target.Code ?? ""), out double when)
                && sapi.World.Calendar.TotalDays - when is >= 0 and < 1;
 
         /// <summary>

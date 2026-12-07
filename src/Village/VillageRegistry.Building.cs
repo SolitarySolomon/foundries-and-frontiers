@@ -739,8 +739,19 @@ namespace FoundriesFrontiers
             // refunded in full since nothing of it was built.
             if (site.GiveUpOnceDown != null)
             {
-                Abandon(village, site, site.GiveUpOnceDown);
-                return 0;
+                // Unless the claim has gone in the meantime: then the ground is the
+                // village's again and the upgrade carries on as if nothing had happened.
+                if (SiteBounds(site, out int gx0, out int gz0, out int gx1, out int gz1)
+                    && LandClaims.AreaAllows(village, gx0, gz0, gx1, gz1))
+                {
+                    site.GiveUpOnceDown = null;
+                    site.Holdup = "";
+                }
+                else
+                {
+                    Abandon(village, site, site.GiveUpOnceDown);
+                    return 0;
+                }
             }
 
             // Cut back whatever is standing in the way before the first block goes down.
@@ -1757,7 +1768,18 @@ namespace FoundriesFrontiers
 
             // Anything with a block entity is holding state somebody cares about: stored
             // items, a village's ledger crate, a bed somebody sleeps in. Never.
-            if (sapi.World.BlockAccessor.GetBlockEntity(pos) != null) return false;
+            // Except a wild plant's Transient one, which is only its clock for growing back:
+            // grass cut by a forager or grazed by an animal is `tallgrass-eaten-free`, and
+            // refusing it as built refused every site with a cut tuft in it for 200 in-game
+            // hours, longer below 8 degrees. The siting scan (ReadCover) already allows it.
+            BlockEntity be = sapi.World.BlockAccessor.GetBlockEntity(pos);
+            if (be != null)
+            {
+                bool regrowing = be is BlockEntityTransient
+                              && b.BlockMaterial == EnumBlockMaterial.Plant
+                              && CompatLists.WildPlants.Contains(b.FirstCodePart());
+                if (!regrowing) return false;
+            }
 
             switch (b.BlockMaterial)
             {
@@ -2332,9 +2354,7 @@ namespace FoundriesFrontiers
         /// a save whose claims overlap (from before founding refused that) one village
         /// could site straight over another's waiting site and the two raced block by
         /// block until one was obstructed and abandoned.
-        /// </summary>
-        /// <summary>
-        /// Whether this rectangle comes within the separation of any village's building.
+        ///
         /// <paramref name="margin"/> overrides the configured gap when not negative.
         /// <paramref name="reserve"/> counts the room each building holds round it for the
         /// building it will be upgraded to, so nothing is put where it would grow.

@@ -679,13 +679,6 @@ namespace FoundriesFrontiers
         }
 
         /// <summary>
-        /// The buildings this one may become in this village now, best first: listed in its
-        /// <see cref="BuildingManifest.UpgradesTo"/>, built by the village's culture, of a
-        /// higher tier than it and no higher than the village's, and under their own cap.
-        /// Ordered the way <see cref="RankFor"/> orders variants of one need: higher tier,
-        /// then fewer already built, then the village's own taste.
-        /// </summary>
-        /// <summary>
         /// Every building this one could ever become for a village of this culture, at any
         /// tier and whatever the caps: what siting reserves room for, so the upgrade fits
         /// when the village gets there.
@@ -707,6 +700,14 @@ namespace FoundriesFrontiers
             return found;
         }
 
+        /// <summary>
+        /// The buildings this one may become in this village now, best first: listed in its
+        /// <see cref="BuildingManifest.UpgradesTo"/>, built by the village's culture, of a
+        /// higher tier than it and no higher than the village's, and under their own cap
+        /// (a null <paramref name="countBuilt"/> ignores the caps). Ordered the way
+        /// <see cref="RankFor"/> orders variants of one need: higher tier, then fewer already
+        /// built, then the village's own taste.
+        /// </summary>
         public List<BuildingPlan> UpgradeTargets(Village village, BuildingPlan from, System.Func<BuildingPlan, int> countBuilt)
         {
             var found = new List<BuildingPlan>();

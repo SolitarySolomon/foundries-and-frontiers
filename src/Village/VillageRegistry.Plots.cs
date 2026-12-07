@@ -403,7 +403,11 @@ namespace FoundriesFrontiers
             }
 
             if (CoversAFixture(village, plot.MinX, plot.MinZ, plot.MaxX, plot.MaxZ)) return false;
-            if (OverlapsASite(village, plot.MinX, plot.MinZ, plot.MaxX - plot.MinX + 1, plot.MaxZ - plot.MinZ + 1)) return false;
+            // The plot was there first: against the buildings it is held to the gap an
+            // upgrade keeps, and not to the room they hold for growing, or a field sited at
+            // the old two-block gap beside a shelter could never be taken back into use.
+            if (OverlapsASite(village, plot.MinX, plot.MinZ, plot.MaxX - plot.MinX + 1, plot.MaxZ - plot.MinZ + 1,
+                              margin: UpgradeSeparation, reserve: false)) return false;
 
             // A player may have claimed it while it rested.
             if (!LandClaims.AreaAllows(village, plot.MinX, plot.MinZ, plot.MaxX, plot.MaxZ)) return false;
