@@ -224,7 +224,11 @@ namespace FoundriesFrontiers
 
             IWorldAccessor world = entity.World;
             int last = System.Math.Min(nodeIndex + 1, doorCells.Count - 1);
-            for (int i = System.Math.Max(0, nodeIndex - 1); i <= last; i++)
+            // From the start of the path, not from the waypoint before the current one:
+            // the waypoint after a door counts as reached about a third of the way into
+            // the door cell, so the door can be two or more behind while the villager is
+            // still standing in it. The skip below is cheap and the paths are short.
+            for (int i = 0; i <= last; i++)
             {
                 BlockPos cell = doorCells[i];
                 if (cell == null) continue;
