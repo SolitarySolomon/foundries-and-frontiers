@@ -22,7 +22,7 @@ namespace FoundriesFrontiers
         /// <summary>A hinged door (every vanilla door since 1.20, and the village's own), or null.</summary>
         public BEBehaviorDoor Door;
 
-        /// <summary>A fence gate, or a legacy door, or null.</summary>
+        /// <summary>A fence gate or a legacy door, or null. Read for whether it is open; never toggled.</summary>
         public BlockBaseDoor Gate;
 
         public bool IsOpen => Door != null ? Door.Opened : Gate != null && Gate.IsOpened();
@@ -57,7 +57,8 @@ namespace FoundriesFrontiers
     ///  - a door with a breakOnTriggerChance (the crude door, 8%). With a null player
     ///    ToggleDoorState reads byPlayer.WorldData when the roll fails and throws, and
     ///    with any player it breaks the door, which is a villager wrecking something a
-    ///    player built.
+    ///    player built;
+    ///  - a fence gate, ever. See MayOpen.
     /// </summary>
     public static class DoorPassage
     {
@@ -80,9 +81,31 @@ namespace FoundriesFrontiers
             if (door == null && block is BlockMultiblock mb && mb.OffsetInv != null)
             {
                 door = ba.GetBlockEntity(pos.AddCopy(mb.OffsetInv))?.GetBehavior<BEBehaviorDoor>();
+                // A wide door (the 2x2, 2x3 and 2x4 gates) fills width x height x width:
+                // BlockBehaviorDoor.IterateOverEach walks "right", "up" and "back". Only the
+                // front row is the doorway. The cells behind it are where the wings swing
+                // to, and a path running along the wall through them does not go through
+                // the door; treating them as door cells charged that path for a door and
+                // had the walker open a gate it was never going to use.
+                if (door != null && !InFrontRow(door, pos)) return null;
             }
             if (door == null || door.Pos == null) return null;
             return new DoorRef { Pos = door.Pos.Copy(), Door = door };
+        }
+
+        private static bool InFrontRow(BEBehaviorDoor door, BlockPos pos)
+        {
+            BlockBehaviorDoor bh = door.doorBh;
+            if (bh == null || door.Pos == null) return false;
+            for (int right = 0; right < bh.width; right++)
+            {
+                for (int up = 0; up < bh.height; up++)
+                {
+                    Vec3i o = door.getAdjacentOffset(right, 0, up);
+                    if (door.Pos.X + o.X == pos.X && door.Pos.Y + o.Y == pos.Y && door.Pos.Z + o.Z == pos.Z) return true;
+                }
+            }
+            return false;
         }
 
         /// <summary>
@@ -92,19 +115,17 @@ namespace FoundriesFrontiers
         {
             if (world == null || d == null) return false;
 
-            if (d.Gate != null)
-            {
-                // Only the two fence gate classes. Their Activate takes a null player
-                // safely; the legacy BlockDoor's Open has the same breakOnTriggerChance
-                // trap as above, and a modded subclass may do anything.
-                if (!(d.Gate is BlockFenceGate) && !(d.Gate is BlockFenceGateRoughHewn)) return false;
-                return CellFree(world, reinforcement, d.Pos);
-            }
+            // Fence gates and legacy doors are never opened. A gate is what keeps a
+            // player's animals in a pen, and even a gate shut again a moment later is open
+            // long enough for a sheep to follow the villager out; the village builds none
+            // of its own. An open one is still walked through, as a player could.
+            if (d.Door == null) return false;
 
             if (!DoorFree(world, reinforcement, d.Door)) return false;
 
-            // ToggleDoorState swings the pair too, so the pair has to be free as well.
-            BEBehaviorDoor pair = Partner(d.Door);
+            // ToggleDoorState swings the pair too, so the pair has to be free as well. If
+            // the pair cannot be looked at safely, the door is not opened.
+            if (!TryPartner(world, d.Door, out BEBehaviorDoor pair)) return false;
             return pair == null || DoorFree(world, reinforcement, pair);
         }
 
@@ -112,6 +133,9 @@ namespace FoundriesFrontiers
         {
             BlockBehaviorDoor bh = door?.doorBh;
             if (bh == null || door.Block == null || door.Pos == null) return false;
+            // ToggleDoorState reads Block.Attributes["breakOnTriggerChance"] with no null
+            // check, so a modded door declaring no attributes would throw on the AI tick.
+            if (door.Block.Attributes == null) return false;
             if (!bh.handopenable) return false;
             if (door.StoryLockedCode != null) return false;
             if (door.Block.Attributes?["breakOnTriggerChance"].AsFloat(0f) > 0f) return false;
@@ -144,13 +168,30 @@ namespace FoundriesFrontiers
             return true;
         }
 
-        private static BEBehaviorDoor Partner(BEBehaviorDoor door)
+        /// <summary>
+        /// The wing ToggleDoorState swings along with this one, or null for none. False
+        /// when that cannot be asked safely: the engine's LeftDoor and RightDoor getters
+        /// forget the pairing (and save it forgotten) when the other wing reads as
+        /// missing, which an unloaded chunk next door makes it do. A pair sits within
+        /// the two doors' widths, at most four blocks along the wall, so every chunk that
+        /// close must be loaded before they are called.
+        /// </summary>
+        private static bool TryPartner(IWorldAccessor world, BEBehaviorDoor door, out BEBehaviorDoor pair)
         {
-            if (door == null) return null;
+            pair = null;
+            if (door?.Pos == null) return false;
+            IBlockAccessor ba = world.BlockAccessor;
+            BlockPos p = door.Pos;
+            const int R = 4;
+            if (ba.GetChunk((p.X - R) >> 5, p.InternalY >> 5, (p.Z - R) >> 5) == null) return false;
+            if (ba.GetChunk((p.X + R) >> 5, p.InternalY >> 5, (p.Z - R) >> 5) == null) return false;
+            if (ba.GetChunk((p.X - R) >> 5, p.InternalY >> 5, (p.Z + R) >> 5) == null) return false;
+            if (ba.GetChunk((p.X + R) >> 5, p.InternalY >> 5, (p.Z + R) >> 5) == null) return false;
+
             // Mirrors which wing ToggleDoorState swings along with this one.
             BEBehaviorDoor left = door.LeftDoor;
-            if (left != null && door.InvertHandles) return left;
-            return door.RightDoor;
+            pair = left != null && door.InvertHandles ? left : door.RightDoor;
+            return true;
         }
 
         /// <summary>
@@ -161,36 +202,27 @@ namespace FoundriesFrontiers
         {
             if (world == null || d == null) return false;
 
-            if (d.Door != null)
+            // Gates are never toggled; see MayOpen.
+            if (d.Door == null) return false;
+
+            if (d.Door.Opened != open)
             {
-                if (d.Door.Opened != open)
+                try
                 {
                     d.Door.ToggleDoorState(null, open);
-                    RefreshBoxes(world, d.Door);
-                    RefreshBoxes(world, Partner(d.Door));
                 }
-                return d.Door.Opened == open;
-            }
-
-            if (d.Gate != null)
-            {
-                if (d.Gate.IsOpened() != open)
+                catch (Exception e)
                 {
-                    // Block.Activate is the engine's non-player trigger, and both fence gate
-                    // classes override it to swap the opened/closed variant. It plays no
-                    // sound, so the sound OnBlockInteractStart plays is played here.
-                    TreeAttribute args = new TreeAttribute();
-                    args.SetBool("opened", open);
-                    Caller caller = new Caller { Type = EnumCallerType.Entity, Entity = by };
-                    d.Gate.Activate(world, caller, new BlockSelection { Position = d.Pos.Copy() }, args);
-                    world.PlaySoundAt(
-                        AssetLocation.Create(d.Gate.Attributes?["triggerSound"].AsString("sounds/block/door") ?? "sounds/block/door", d.Gate.Code.Domain),
-                        d.Pos, 0.0, null);
+                    // A modded door doing something the vanilla one does not. Better a
+                    // failed journey than an exception on the server's AI tick.
+                    world.Logger.Warning("[F&F] A villager could not {0} the door at {1}: {2}",
+                        open ? "open" : "close", d.Pos, e.Message);
+                    return false;
                 }
-                // The gate block was exchanged for its other variant, so read it again.
-                return world.BlockAccessor.GetBlock(d.Pos) is BlockBaseDoor now && now.IsOpened() == open;
+                RefreshBoxes(world, d.Door);
+                if (TryPartner(world, d.Door, out BEBehaviorDoor pair)) RefreshBoxes(world, pair);
             }
-            return false;
+            return d.Door.Opened == open;
         }
 
         private static readonly MethodInfo UpdateHitBoxes =
@@ -215,13 +247,13 @@ namespace FoundriesFrontiers
         }
 
         /// <summary>Every cell this door, and its pair, fill. Gates fill one.</summary>
-        public static List<BlockPos> Cells(DoorRef d)
+        public static List<BlockPos> Cells(IWorldAccessor world, DoorRef d)
         {
             List<BlockPos> cells = new List<BlockPos>();
             if (d == null) return cells;
             if (d.Door == null) { cells.Add(d.Pos.Copy()); return cells; }
             AddCells(d.Door, cells);
-            AddCells(Partner(d.Door), cells);
+            if (world != null && TryPartner(world, d.Door, out BEBehaviorDoor pair)) AddCells(pair, cells);
             return cells;
         }
 
@@ -236,17 +268,18 @@ namespace FoundriesFrontiers
         }
 
         /// <summary>
-        /// Whether anything with a body (a person, an animal, a dropped item) is in the
-        /// door's cells, so that closing it now would shut it on them.
+        /// Whether a living creature (a person, a villager, an animal) is in the
+        /// door's cells, so that closing it now would shut it on them. Dropped items and
+        /// corpses do not count: a door is not held open for ever by a stick on the floor.
         /// </summary>
         public static bool Occupied(IWorldAccessor world, DoorRef d, out bool openerInside, Entity opener)
         {
             openerInside = false;
-            List<BlockPos> cells = Cells(d);
+            List<BlockPos> cells = Cells(world, d);
             if (cells.Count == 0) return false;
 
             Vec3d centre = new Vec3d(d.Pos.X + 0.5, d.Pos.Y + 0.5, d.Pos.Z + 0.5);
-            Entity[] near = world.GetEntitiesAround(centre, 5f, 5f, e => e.CollisionBox != null);
+            Entity[] near = world.GetEntitiesAround(centre, 5f, 5f, e => e is EntityAgent && e.Alive && e.CollisionBox != null);
             if (near == null || near.Length == 0) return false;
 
             bool any = false;
