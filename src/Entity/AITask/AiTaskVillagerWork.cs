@@ -1135,7 +1135,13 @@ namespace FoundriesFrontiers
         {
             if (pos == null) return false;
             double r = reach > 0 ? reach : FFConfig.Current.Work.ReachBlocks;
-            return entity.Pos.SquareDistanceTo(pos.ToVec3d().Add(0.5, 0.5, 0.5)) <= r * r;
+            // EntityPos.SquareDistanceTo(pos.ToVec3d().Add(0.5, 0.5, 0.5)) written out.
+            // The travelling, working and hauling steps ask this every tick, and the
+            // Vec3d it used to build each time was the only allocation on that path.
+            double dx = entity.Pos.X - (pos.X + 0.5);
+            double dy = entity.Pos.InternalY - (pos.InternalY + 0.5);
+            double dz = entity.Pos.Z - (pos.Z + 0.5);
+            return dx * dx + dy * dy + dz * dz <= r * r;
         }
 
         /// <summary>

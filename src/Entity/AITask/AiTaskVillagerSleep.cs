@@ -116,7 +116,12 @@ namespace FoundriesFrontiers
                 return false;
             }
 
-            double distSq = entity.Pos.XYZ.SquareDistanceTo(bedPos.ToVec3d().Add(0.5, 0, 0.5));
+            // Vec3d.SquareDistanceTo(Vec3d) written out, float cast included, so the two
+            // Vec3ds it built every tick on the way to bed are not needed.
+            double bx = entity.Pos.X - (bedPos.X + 0.5);
+            double by = entity.Pos.InternalY - bedPos.InternalY;
+            double bz = entity.Pos.Z - (bedPos.Z + 0.5);
+            double distSq = (float)(bx * bx + by * by + bz * bz);
             float arrival = FFConfig.Current.Schedule.BedArrivalBlocks;
 
             if (distSq <= arrival * arrival)
