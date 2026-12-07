@@ -240,6 +240,15 @@ namespace FoundriesFrontiers
             [JsonProperty] public int SuperflatStartingShelters = 2;
 
             /// <summary>
+            /// How many replacement tier 0 tools the superflat starting stock also pays
+            /// for, at ToolStoneCostByTier[0] and ToolWoodCost each. First tools come with
+            /// the villager, but the pit digger wears out shovels, and on superflat a tool
+            /// made from the ledger takes stone the village can never earn back, which
+            /// would leave the campfire short for good. Clamped to 0 to 10.
+            /// </summary>
+            [JsonProperty] public int SuperflatStartingToolSpares = 3;
+
+            /// <summary>
             /// Food value of one serving of a cooked meal. A pot of stew is worth this
             /// times however many helpings are left in it, which is why a nearly empty
             /// pot and a full one are not worth the same to a village.

@@ -17,8 +17,9 @@ namespace FoundriesFrontiers
     /// So it is given exactly its first camp: the wood and stone of its culture's tier 0
     /// shelters (two by default) and of one of each other tier 0 building, read off the
     /// plans' own costs. Earth is left out on purpose; the pit is how a village gets it.
-    /// No stone is added for tools: first tools come with the villager
-    /// (<c>GiveTradeToolsOnSpawn</c>), and with that off the village makes none anyway.
+    /// First tools come with the villager (<c>GiveTradeToolsOnSpawn</c>), but a few spare
+    /// tools' worth is added: the pit digger wears out shovels, and a replacement made from
+    /// the ledger takes stone superflat never gives back.
     /// </summary>
     public partial class VillageRegistry
     {
@@ -68,8 +69,29 @@ namespace FoundriesFrontiers
                 return;
             }
 
-            village.Ledger.Deposit(EnumVillageResource.Wood, wood);
-            village.Ledger.Deposit(EnumVillageResource.Stone, stone);
+            // Spare tools: a replacement made from the ledger takes stone superflat never
+            // gives back, and the first one would otherwise come out of the campfire's.
+            var vcfg = FFConfig.Current.Villager;
+            int spares = GameMath.Clamp(FFConfig.Current.Village.SuperflatStartingToolSpares, 0, 10);
+            float spareStone = Math.Max(0f, At(vcfg.ToolStoneCostByTier, 0)) * spares;
+            float spareWood = Math.Max(0f, vcfg.ToolWoodCost) * spares;
+            if (float.IsFinite(spareStone)) stone += spareStone;
+            if (float.IsFinite(spareWood)) wood += spareWood;
+            if (spares > 0) what += " and " + spares + " spare " + (spares == 1 ? "tool" : "tools");
+
+            if (!(wood > 0) && !(stone > 0))
+            {
+                sapi.Logger.Warning(
+                    "[F&F] {0} is on a superflat world but its first camp prices at nothing, so it starts with nothing.",
+                    village.Name);
+                return;
+            }
+
+            // Set, not deposited. Deposit is what a villager carrying something home does,
+            // and it files the amount as the day's production: the gift would read as a
+            // week of wood and stone coming in. SetDirectly is the ledger's founding-kit door.
+            village.Ledger.SetDirectly(EnumVillageResource.Wood, village.Ledger.Get(EnumVillageResource.Wood) + wood);
+            village.Ledger.SetDirectly(EnumVillageResource.Stone, village.Ledger.Get(EnumVillageResource.Stone) + stone);
             stockedCentres.Add(new[] { village.CentreX, village.CentreZ });
             village.StartingStockGranted = true;
             RefreshStorehouse(village);
@@ -94,6 +116,7 @@ namespace FoundriesFrontiers
 
             float shelterWood = 0, shelterStone = 0;
             bool anyShelter = false;
+            int shelterCap = 0;
             var others = new List<string>();
 
             foreach (BuildingPlan plan in catalogue.All)
@@ -109,6 +132,11 @@ namespace FoundriesFrontiers
                     anyShelter = true;
                     shelterWood = Math.Max(shelterWood, w);
                     shelterStone = Math.Max(shelterStone, s);
+
+                    // How many shelters the village could ever put up: each plan's cap,
+                    // added up (0 is no cap). Paying for more would be stock for nothing.
+                    int cap = plan.Manifest.MaxPerVillage;
+                    shelterCap = (shelterCap == int.MaxValue || cap <= 0) ? int.MaxValue : shelterCap + cap;
                 }
                 else
                 {
@@ -120,6 +148,7 @@ namespace FoundriesFrontiers
 
             if (!anyShelter && others.Count == 0) return false;
 
+            shelters = Math.Min(shelters, shelterCap);
             wood += shelterWood * shelters;
             stone += shelterStone * shelters;
 
