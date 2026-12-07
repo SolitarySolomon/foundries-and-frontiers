@@ -54,6 +54,9 @@ namespace FoundriesFrontiers
                 if (plan?.Manifest == null) continue;
 
                 List<BuildingPlan> targets = catalogue.UpgradeTargets(village, plan, p => CountBuilt(village, p));
+                // A target that found no room today is left out, the others kept: a big
+                // variant that will not fit says nothing about a smaller one.
+                targets.RemoveAll(t => NoRoomRecently(village, s, t));
                 if (targets.Count > 0) found.Add((s, targets));
             }
 
@@ -173,6 +176,7 @@ namespace FoundriesFrontiers
             BlockPos where = FindUpgradeSite(village, old, oldPlan, plan, out int rotation, out string why);
             if (where == null)
             {
+                noRoomForUpgrade[(village.Id, old.Id, plan.Code ?? "")] = sapi.World.Calendar.TotalDays;
                 error = "No room to put a " + plan.Name + " where the " + oldPlan.Name + " #" + old.Id + " stands: " + why;
                 return null;
             }
@@ -203,6 +207,95 @@ namespace FoundriesFrontiers
         }
 
         // --- where it goes ------------------------------------------------------------------
+
+        /// <summary>
+        /// The gap kept between an upgrade and the buildings and plots round it: one block, a
+        /// path a person can walk, rather than the full separation a new building keeps. The
+        /// layout it grows into was laid out for the smaller building, two blocks from its
+        /// neighbours, and the full gap there refused every upgrade with a neighbour on
+        /// opposite sides. Never zero, so an upgrade never shares a wall.
+        /// </summary>
+        private const int UpgradeSeparation = 1;
+
+        /// <summary>
+        /// How far round a building its eventual upgrade will reach on each side, when it is
+        /// centred on it as <see cref="FindUpgradeSite"/> centres it: the largest of every
+        /// target the village's culture could ever replace it with, each at the turn it would
+        /// really be placed at. Zero all round for a building with nothing to become.
+        /// </summary>
+        private (int West, int North, int East, int South) GrowthRoom(Village village, BuildingPlan from, int rotation, int w, int d)
+        {
+            if (village == null || from?.Code == null) return default;
+            return Spread(TargetSize(village.CultureCode, from.Code, rotation, from), w, d);
+        }
+
+        /// <summary>
+        /// The room a site holds for the building it will become. Only a site that is going
+        /// up or standing: a ruin is not going to be upgraded, and a replaced building's
+        /// replacement holds its own ground.
+        /// </summary>
+        private (int West, int North, int East, int South) GrowthRoom(Village village, VillageBuildSite s, int w, int d)
+        {
+            if (village == null || s?.PlanCode == null) return default;
+            if (s.State != EnumBuildState.Waiting && s.State != EnumBuildState.Building && s.State != EnumBuildState.Done)
+                return default;
+            return Spread(TargetSize(village.CultureCode, s.PlanCode, s.Rotation, null), w, d);
+        }
+
+        /// <summary>
+        /// FindUpgradeSite centres the corner at old + floor((old - new) / 2), so the west and
+        /// north sides take the larger half of an odd difference.
+        /// </summary>
+        private static (int, int, int, int) Spread((int W, int D) big, int w, int d)
+        {
+            int bigW = Math.Max(big.W, w), bigD = Math.Max(big.D, d);
+            int west = (bigW - w + 1) / 2, north = (bigD - d + 1) / 2;
+            return (west, north, bigW - w - west, bigD - d - north);
+        }
+
+        /// <summary>
+        /// The widest and deepest of every target this plan could become for this culture,
+        /// each at the turn it would really be placed at, or (0, 0) for none. Cached per plan,
+        /// turn and culture: the overlap test asks it for every site of every village on every
+        /// siting attempt, and the plans do not change while the server runs.
+        /// </summary>
+        private (int W, int D) TargetSize(string culture, string planCode, int rotation, BuildingPlan from)
+        {
+            var key = (planCode, rotation, culture ?? "");
+            if (targetSizes.TryGetValue(key, out var known)) return known;
+
+            BuildingCatalogue catalogue = Buildings;
+            if (catalogue == null) return (0, 0);
+            from ??= catalogue.Get(planCode);
+
+            // An unknown plan is not cached: (0, 0) remembered for it would hold no room
+            // for the rest of the session even once the catalogue knows the plan.
+            if (from == null) return (0, 0);
+
+            int bigW = 0, bigD = 0;
+            foreach (BuildingPlan to in catalogue.EventualUpgradeTargets(culture, from))
+            {
+                int turn = BuildableTurn(to, rotation);
+                bigW = Math.Max(bigW, to.SizeXFor(sapi.World, turn));
+                bigD = Math.Max(bigD, to.SizeZFor(sapi.World, turn));
+            }
+            return targetSizes[key] = (bigW, bigD);
+        }
+
+        private readonly Dictionary<(string, int, string), (int, int)> targetSizes = new Dictionary<(string, int, string), (int, int)>();
+
+        /// <summary>
+        /// Upgrades, each a building and one target for it, that found no room, and when. Not saved: it only keeps the
+        /// village from treating a building that cannot grow as one it is about to replace
+        /// (which reorders every choice it makes) for the rest of the day, and a restart
+        /// simply asks again.
+        /// </summary>
+        private readonly Dictionary<(long Village, int Site, string Target), double> noRoomForUpgrade
+            = new Dictionary<(long, int, string), double>();
+
+        private bool NoRoomRecently(Village village, VillageBuildSite old, BuildingPlan target)
+            => noRoomForUpgrade.TryGetValue((village.Id, old.Id, target.Code ?? ""), out double when)
+               && sapi.World.Calendar.TotalDays - when is >= 0 and < 1;
 
         /// <summary>
         /// Where the replacement's corner goes: the same floor height and facing as the old
@@ -255,8 +348,11 @@ namespace FoundriesFrontiers
             // Claimed land is the claimant's, for an upgrade as for a new building: the same
             // bare footprint FindBuildSite, PlaceSlice and the claim release check.
             if (!LandClaims.AreaAllows(village, x, z, x + w - 1, z + d - 1)) return "it would reach onto claimed land";
-            if (Overlapping(village, x, z, x + w - 1, z + d - 1) != null) return "it would cover a plot";
-            if (OverlapsASite(village, x, z, w, d, old, self)) return "it would come too close to another building";
+            // The gap round an upgrade is a path, not the full separation, and the room other
+            // buildings hold for their own upgrades does not count against it: this one is
+            // growing now, and they may never.
+            if (Overlapping(village, x, z, x + w - 1, z + d - 1, UpgradeSeparation) != null) return "it would cover a plot";
+            if (OverlapsASite(village, x, z, w, d, old, self, UpgradeSeparation, reserve: false)) return "it would come too close to another building";
             if (CoversAFixture(village, x, z, x + w - 1, z + d - 1)) return "it would cover the cairn or the storehouse";
 
             if (!village.Contains(new BlockPos(x, y, z, 0))
@@ -661,6 +757,24 @@ namespace FoundriesFrontiers
             // villager walks to a bed that is not there.
             ScanFacilities(village);
             return taken;
+        }
+
+        /// <summary>
+        /// Whether a paid upgrade that a new land claim has reached should first finish
+        /// taking the old building down: it has started, it is not finished, and the claim
+        /// misses the old building's own footprint, so every block still to come down is on
+        /// village ground. A claim over the old footprint itself is the player claiming the
+        /// house, and what stands of it is left to them. Not started is handed back whole by
+        /// the give-up, and finished has nothing left to lose.
+        /// </summary>
+        private bool FinishDemolitionFirst(Village village, VillageBuildSite site)
+        {
+            if (site == null || site.ReplacesSiteId == 0 || site.State != EnumBuildState.Building) return false;
+            VillageBuildSite old = SiteById(village, site.ReplacesSiteId);
+            if (old == null || old.State != EnumBuildState.Replaced || old.ReplacedBySiteId != site.Id) return false;
+            if (!old.DemolitionStarted || old.Demolished) return false;
+            if (!SiteBounds(old, out int minX, out int minZ, out int maxX, out int maxZ)) return false;
+            return LandClaims.AreaAllows(village, minX, minZ, maxX, maxZ);
         }
 
         private void FinishSalvage(Village village, float[] credited)

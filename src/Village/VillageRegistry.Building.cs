@@ -480,6 +480,35 @@ namespace FoundriesFrontiers
             return true;
         }
 
+        /// <summary>
+        /// Whether a building this village has sited and not yet paid for is waiting on
+        /// more of this pool than the storehouse holds. What tells a forager that cutting
+        /// grass is worth more today than picking up sticks: only while a house is waiting
+        /// on earth, so the grass, which is everywhere, does not crowd out the stone and
+        /// wood the same villager is the only source of.
+        /// </summary>
+        public bool ABuildingWaitsOn(Village village, EnumVillageResource pool) => ShortOf(village, pool) > 0;
+
+        /// <summary>
+        /// How much more of this pool the hungriest sited, unpaid building needs than the
+        /// storehouse holds, or 0. The plan's own cost; fill under a floor is measured by the
+        /// builder when it arrives and is not known here.
+        /// </summary>
+        public float ShortOf(Village village, EnumVillageResource pool)
+        {
+            if (village?.BuildSites == null || Buildings == null) return 0;
+            float have = village.Ledger.Get(pool);
+            float worst = 0;
+            foreach (VillageBuildSite s in village.BuildSites)
+            {
+                if (s.State != EnumBuildState.Waiting || s.Paid) continue;
+                BuildingPlan plan = Buildings.Get(s.PlanCode);
+                if (plan == null) continue;
+                worst = Math.Max(worst, plan.LedgerCost[(int)pool] - have);
+            }
+            return worst;
+        }
+
         private static bool CanAffordAll(Village village, float[] cost)
         {
             foreach (EnumVillageResource r in VillageResources.All)
@@ -632,7 +661,10 @@ namespace FoundriesFrontiers
             // A player may have claimed the ground since it was sited. Nothing more is
             // cleared, levelled or built on it: the site is let go, refunded for what
             // was never built, before anything below touches a block.
-            if (SiteBounds(site, out int cMinX, out int cMinZ, out int cMaxX, out int cMaxZ)
+            // Except an upgrade already told to stop once the old building is down: it only
+            // takes down the village's own blocks from here, and asks the claim per block.
+            if (site.GiveUpOnceDown == null
+                && SiteBounds(site, out int cMinX, out int cMinZ, out int cMaxX, out int cMaxZ)
                 && !LandClaims.AreaAllows(village, cMinX, cMinZ, cMaxX, cMaxZ))
             {
                 ReleaseClaimedGround(village);
@@ -701,6 +733,25 @@ namespace FoundriesFrontiers
                 if (taken > 0) site.BlockedSinceTotalDays = -1;
                 if (!demolished || taken > 0) return taken;
                 if (site.State != EnumBuildState.Building) return 0;
+            }
+
+            // The old building is down and its value credited; now the upgrade is let go,
+            // refunded in full since nothing of it was built.
+            if (site.GiveUpOnceDown != null)
+            {
+                // Unless the claim has gone in the meantime: then the ground is the
+                // village's again and the upgrade carries on as if nothing had happened.
+                if (SiteBounds(site, out int gx0, out int gz0, out int gx1, out int gz1)
+                    && LandClaims.AreaAllows(village, gx0, gz0, gx1, gz1))
+                {
+                    site.GiveUpOnceDown = null;
+                    site.Holdup = "";
+                }
+                else
+                {
+                    Abandon(village, site, site.GiveUpOnceDown);
+                    return 0;
+                }
             }
 
             // Cut back whatever is standing in the way before the first block goes down.
@@ -1717,7 +1768,18 @@ namespace FoundriesFrontiers
 
             // Anything with a block entity is holding state somebody cares about: stored
             // items, a village's ledger crate, a bed somebody sleeps in. Never.
-            if (sapi.World.BlockAccessor.GetBlockEntity(pos) != null) return false;
+            // Except a wild plant's Transient one, which is only its clock for growing back:
+            // grass cut by a forager or grazed by an animal is `tallgrass-eaten-free`, and
+            // refusing it as built refused every site with a cut tuft in it for 200 in-game
+            // hours, longer below 8 degrees. The siting scan (ReadCover) already allows it.
+            BlockEntity be = sapi.World.BlockAccessor.GetBlockEntity(pos);
+            if (be != null)
+            {
+                bool regrowing = be is BlockEntityTransient
+                              && b.BlockMaterial == EnumBlockMaterial.Plant
+                              && CompatLists.WildPlants.Contains(b.FirstCodePart());
+                if (!regrowing) return false;
+            }
 
             switch (b.BlockMaterial)
             {
@@ -2027,17 +2089,25 @@ namespace FoundriesFrontiers
                 w = Math.Max(1, plan.SizeXFor(sapi.World, turn));
                 d = Math.Max(1, plan.SizeZFor(sapi.World, turn));
 
-                if (Overlapping(village, x, z, x + w - 1, z + d - 1) != null) continue;
-                if (OverlapsASite(village, x, z, w, d)) continue;
+                // A building that will be upgraded is sited with room for what it becomes,
+                // centred as the upgrade will centre it, so the upgrade keeps the full gap
+                // from its neighbours when the village gets there. The room is tested like
+                // the footprint: clear of plots, buildings, fixtures and claims.
+                var g = GrowthRoom(village, plan, turn, w, d);
+                int rx = x - g.West, rz = z - g.North;
+                int rw = w + g.West + g.East, rd = d + g.North + g.South;
+
+                if (Overlapping(village, rx, rz, rx + rw - 1, rz + rd - 1) != null) continue;
+                if (OverlapsASite(village, rx, rz, rw, rd)) continue;
 
                 // The plots code has always guarded these and this did not, so a village
                 // could put a cottage on top of its own storehouse.
-                if (CoversAFixture(village, x, z, x + w - 1, z + d - 1)) continue;
+                if (CoversAFixture(village, rx, rz, rx + rw - 1, rz + rd - 1)) continue;
 
                 // Never on a player's land claim, at any height. Terracing, clearing and
                 // settling all work inside these columns. The canopy clearing reaches
                 // further out and asks block by block.
-                if (!LandClaims.AreaAllows(village, x, z, x + w - 1, z + d - 1)) continue;
+                if (!LandClaims.AreaAllows(village, rx, rz, rx + rw - 1, rz + rd - 1)) continue;
 
                 int minY = int.MaxValue, maxY = int.MinValue;
                 bool usable = true;
@@ -2076,6 +2146,11 @@ namespace FoundriesFrontiers
                 int height = Math.Max(1, plan.SizeY);
                 if (!village.Contains(new BlockPos(x, minY, z, 0))) continue;
                 if (!village.Contains(new BlockPos(x + w - 1, minY + height - 1, z + d - 1, 0))) continue;
+                if (rw != w || rd != d)
+                {
+                    if (!village.Contains(new BlockPos(rx, minY, rz, 0))) continue;
+                    if (!village.Contains(new BlockPos(rx + rw - 1, minY, rz + rd - 1, 0))) continue;
+                }
 
                 // And inside the facility band, which is narrower than the claim box
                 // (10 down and 20 up against 24 and 40 by default). A house sited 11 to
@@ -2279,20 +2354,27 @@ namespace FoundriesFrontiers
         /// a save whose claims overlap (from before founding refused that) one village
         /// could site straight over another's waiting site and the two raced block by
         /// block until one was obstructed and abandoned.
+        ///
+        /// <paramref name="margin"/> overrides the configured gap when not negative.
+        /// <paramref name="reserve"/> counts the room each building holds round it for the
+        /// building it will be upgraded to, so nothing is put where it would grow.
         /// </summary>
         private bool OverlapsASite(Village village, int x, int z, int w, int d,
-                                   VillageBuildSite except = null, VillageBuildSite alsoExcept = null)
+                                   VillageBuildSite except = null, VillageBuildSite alsoExcept = null,
+                                   int margin = -1, bool reserve = true)
         {
             foreach (Village v in byId.Values)
             {
-                if (OverlapsASiteOf(v, x, z, w, d, except, alsoExcept)) return true;
+                if (OverlapsASiteOf(v, x, z, w, d, except, alsoExcept, margin, reserve)) return true;
             }
             return false;
         }
 
         private bool OverlapsASiteOf(Village village, int x, int z, int w, int d,
-                                     VillageBuildSite except = null, VillageBuildSite alsoExcept = null)
+                                     VillageBuildSite except = null, VillageBuildSite alsoExcept = null,
+                                     int margin = -1, bool reserve = true)
         {
+            if (margin < 0) margin = FFConfig.Current.Build.SeparationBlocks;
             if (village.BuildSites == null) return false;
             foreach (VillageBuildSite s in village.BuildSites)
             {
@@ -2321,11 +2403,19 @@ namespace FoundriesFrontiers
                 int ow = s.SizeX > 0 ? s.SizeX : Math.Max(1, other == null ? 1 : other.SizeXFor(sapi.World, s.Rotation));
                 int od = s.SizeZ > 0 ? s.SizeZ : Math.Max(1, other == null ? 1 : other.SizeZFor(sapi.World, s.Rotation));
 
-                int margin = FFConfig.Current.Build.SeparationBlocks;
-                bool clear = x + w - 1 + margin < s.X
-                          || s.X + ow - 1 + margin < x
-                          || z + d - 1 + margin < s.Z
-                          || s.Z + od - 1 + margin < z;
+                // And the room it holds for what it will become, so a field or a house is
+                // not put where it will grow. Its own village's culture decides that.
+                int sx0 = s.X, sz0 = s.Z, sx1 = s.X + ow - 1, sz1 = s.Z + od - 1;
+                if (reserve)
+                {
+                    var g = GrowthRoom(village, s, ow, od);
+                    sx0 -= g.West; sz0 -= g.North; sx1 += g.East; sz1 += g.South;
+                }
+
+                bool clear = x + w - 1 + margin < sx0
+                          || sx1 + margin < x
+                          || z + d - 1 + margin < sz0
+                          || sz1 + margin < z;
 
                 if (!clear) return true;
             }

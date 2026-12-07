@@ -151,6 +151,12 @@ namespace FoundriesFrontiers
                 return loose && !InPlayerClaim(pos) && WorthTaking(block, pos);
             }
 
+            // Tall grass, cut with a knife for dry grass, as a player does. See CutGrass.
+            if (IsCuttableGrass(block))
+            {
+                return GrassWanted() && !InPlayerClaim(pos);
+            }
+
             // Ripe berries. An unripe bush is left standing, which is the difference
             // between foraging and stripping the countryside.
             if (block is BlockBerryBush)
@@ -172,9 +178,9 @@ namespace FoundriesFrontiers
             // mushrooms a village will eat, so asking it keeps the forager away from the
             // deathcaps without a second list to maintain.
             //
-            // No tall grass. It used to be listed, but its drop is gated on a knife and
-            // GetDrops with no player returns nothing for it, so WorthTaking always said
-            // no and the branch never fired.
+            // Tall grass is handled above, not here: its drop is gated on a knife and
+            // GetDrops with no player returns nothing for it, so WorthTaking would always
+            // say no.
             //
             // Per block id too: the type and the code are all it reads.
             bool candidate = loose
@@ -213,7 +219,139 @@ namespace FoundriesFrontiers
                 return PickWildBush(block, pos);
             }
 
+            if (IsCuttableGrass(block))
+            {
+                return CutGrass(block, pos);
+            }
+
             return BreakAndCarry(pos) > 0;
+        }
+
+        // --- tall grass ------------------------------------------------------------------
+
+        private readonly BlockIdCache grassTypes = new BlockIdCache();
+
+        /// <summary>
+        /// Whether this block type is tall grass a knife can cut: it carries the game's
+        /// CuttableTallGrass behaviour, it is not already cut ("eaten"), it is the snowless
+        /// cover, and its cut state exists. Only snowless, because in 1.22.7 only
+        /// `tallgrass-eaten-free` grows back (transientProps: to medium after 200 in-game
+        /// hours, paused below 8 degrees); a cut snowy tuft stays cut. Type only, so cached.
+        /// </summary>
+        private bool IsCuttableGrass(Block block)
+        {
+            if (grassTypes.TryGet(block, out bool known)) return known;
+            return grassTypes.Remember(block, IsCuttableGrassType(entity.World, block));
+        }
+
+        /// <summary>The same test uncached, for the earth pit's look round the claim.</summary>
+        public static bool IsCuttableGrassType(IWorldAccessor world, Block block)
+        {
+            if (block == null || block.Id == 0) return false;
+            string height = block.Variant?["tallgrass"];
+            return block.GetBehavior<BlockBehaviorCuttableTallGrass>() != null
+                && height != null && height != "eaten"
+                && block.Variant?["cover"] == "free"
+                && CutStateOf(world, block) != null;
+        }
+
+        private Block CutStateOf(Block grass) => CutStateOf(entity.World, grass);
+
+        private static Block CutStateOf(IWorldAccessor world, Block grass)
+        {
+            Block cut = world.GetBlock(grass.CodeWithVariant("tallgrass", "eaten"));
+            return cut != null && cut.Id != 0 ? cut : null;
+        }
+
+        private double grassAskedAt = double.NegativeInfinity;
+        private bool grassWanted;
+
+        /// <summary>
+        /// Whether to cut grass now: a forager holding a knife, hands empty or already
+        /// holding dry grass, in a village with a house waiting on earth. Grass is on nearly
+        /// every block of open ground, so without the last test the nearest target would be
+        /// grass for ever and the sticks and stones this same villager is the only source of
+        /// would never come in. The village half is asked every few seconds, not per block.
+        /// </summary>
+        private bool GrassWanted()
+        {
+            if (Villager == null || Villager.Trade != EnumTrade.Forager) return false;
+            if (entity.RightHandItemSlot?.Itemstack?.Collectible?.Tool != EnumTool.Knife) return false;
+            if (Villager.IsCarrying && Villager.CarriedStack.Collectible?.Code?.Path != "drygrass") return false;
+
+            if (Now - grassAskedAt >= 5)
+            {
+                grassAskedAt = Now;
+                Village home = Home;
+                grassWanted = home != null && Registry != null
+                           && Registry.ABuildingWaitsOn(home, EnumVillageResource.Earth);
+            }
+            return grassWanted;
+        }
+
+        /// <summary>
+        /// Cuts a tuft of tall grass the way a player with a knife does, and keeps the dry
+        /// grass.
+        ///
+        /// From BlockBehaviorCuttableTallGrass.OnBlockBroken in 1.22.7: with a knife as the
+        /// active tool, the block spawns its drops and is replaced by its `eaten` variant
+        /// rather than air. The drops are the block's own Drops entries whose tool is a
+        /// knife, rolled as BlockDropItemStack.ToRandomItemstackForPlayer rolls them
+        /// (GetNextItemStack at a multiplier of 1; the player-stat multiplier is a player's,
+        /// and a villager has none). In vanilla that is one dry grass a tuft, every height.
+        /// Nothing else on the block is touched, so the tuft grows back.
+        /// </summary>
+        private bool CutGrass(Block block, BlockPos pos)
+        {
+            if (!GrassWanted()) return false;
+            if (!LandClaims.AreaAllows(Home, pos.X, pos.Z, pos.X, pos.Z)) return false;
+            if (PlayerPlacements.Server?.IsPlayerPlaced(pos) == true) return false;
+
+            Block cut = CutStateOf(block);
+            if (cut == null || block.Drops == null) return false;
+
+            var rolled = new System.Collections.Generic.List<ItemStack>();
+            foreach (BlockDropItemStack drop in block.Drops)
+            {
+                if (drop?.Tool != EnumTool.Knife) continue;
+                ItemStack stack = drop.GetNextItemStack(1f);
+                if (stack != null && stack.StackSize > 0) rolled.Add(stack);
+            }
+
+            int taken = 0, total = 0;
+            var spill = new System.Collections.Generic.List<ItemStack>();
+            foreach (ItemStack stack in rolled)
+            {
+                total += stack.StackSize;
+                int got = Harvest(stack);
+                taken += got;
+                if (got < stack.StackSize)
+                {
+                    ItemStack rest = stack.Clone();
+                    rest.StackSize = stack.StackSize - got;
+                    spill.Add(rest);
+                }
+            }
+
+            // Nothing went into the hands: the grass is left standing rather than cut onto
+            // the floor, and full hands are a trip home.
+            if (total > 0 && taken == 0)
+            {
+                if (Villager.IsCarrying) DeferForFullHands = true;
+                return false;
+            }
+
+            entity.World.BlockAccessor.SetBlock(cut.BlockId, pos);
+            if ((entity.World.BlockAccessor.GetBlock(pos)?.Id ?? 0) != cut.Id) return false;
+
+            foreach (ItemStack rest in spill)
+            {
+                entity.World.SpawnItemEntity(rest, pos.ToVec3d().Add(0.5, 0.5, 0.5));
+            }
+
+            // A player's knife wears on every tuft; so does this one.
+            WearTool();
+            return taken > 0;
         }
 
         private readonly BlockIdCache wildBushTypes = new BlockIdCache();

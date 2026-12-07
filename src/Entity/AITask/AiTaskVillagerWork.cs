@@ -100,6 +100,13 @@ namespace FoundriesFrontiers
         protected virtual bool StillBusyAt(BlockPos pos) => false;
 
         /// <summary>
+        /// Whether the plot this worker holds is not to be worked for now, without that
+        /// counting as finding it empty. The job stands aside and keeps the plot; nothing
+        /// strikes it out. An earth pit while no building waits on earth is the one user.
+        /// </summary>
+        protected virtual bool PlotPaused(VillagePlot plot) => false;
+
+        /// <summary>
         /// How much a successful Work call counts toward the plot's yield and its "worked
         /// recently" stamp. One by default. A job whose work comes in several steps, such
         /// as felling a tree and then gathering it, credits the step that produced
@@ -275,7 +282,8 @@ namespace FoundriesFrontiers
             if (!NeedsPlot) return true;
 
             // Already have somewhere to work: cheap, and the common case.
-            if (Registry.WorkablePlotOf(village, entity.EntityId, PlotKind) != null) return true;
+            VillagePlot held = Registry.WorkablePlotOf(village, entity.EntityId, PlotKind);
+            if (held != null) return !PlotPaused(held);
 
             // Siting a new plot scans a good deal of world, so a village with nowhere
             // left to put a woodlot must not try again every second. Failing to find
@@ -354,6 +362,9 @@ namespace FoundriesFrontiers
                     Note("has no " + PlotKind.ToString().ToLowerInvariant() + " to work");
                     return false;
                 }
+
+                // Held but not wanted today: stop without a strike, and keep the plot.
+                if (PlotPaused(Plot)) return false;
             }
 
             scanTruncated = false;
@@ -364,6 +375,20 @@ namespace FoundriesFrontiers
             finally { DevStats.WorkScan.End(scanStarted); }
             if (found == null)
             {
+                // Whatever is in the hands goes home before anything else is concluded. A
+                // load only went home at HaulAtCarriedCount, so a worker who ran out of work
+                // with nine soil in hand kept them, struck out, and the village never saw
+                // them: a small earth pit dug out and its building still short, so a second
+                // pit was dug. Not a strike: nothing has been looked at that was not before.
+                // Only with somewhere to take it, or a village with no storehouse would
+                // rescan, fail to haul and rescan without ever backing off.
+                if (Villager.IsCarrying && StorehousePos(village) != null)
+                {
+                    Step = EnumWorkStep.Hauling;
+                    stepStartedAt = Now;
+                    return true;
+                }
+
                 // Nothing to do here today. Not a failure, and not worth walking to the
                 // middle of an empty field to discover again in ten seconds. Back off
                 // hard, because searching costs real work and finding nothing twice in a

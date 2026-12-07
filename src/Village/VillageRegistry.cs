@@ -245,6 +245,7 @@ namespace FoundriesFrontiers
             PlaceStorehouse(village);
             ScanFacilities(village);
             EnsureFoundingSeed(village);
+            GrantStartingStock(village);
 
             sapi.Logger.Notification("[F&F] Founded {0} at {1}", village, centre);
             return village;
@@ -2380,7 +2381,10 @@ namespace FoundriesFrontiers
 
         private bool StorehouseSpotTaken(Village village, int x, int z)
         {
-            if (OverlapsASite(village, x, z, 1, 1)) return true;
+            // Not the room buildings hold for growing: the storehouse spots are a few blocks
+            // from the centre, where the campfire and first shelters stand, and their room
+            // could take every spot and leave a lost storehouse nowhere to go back.
+            if (OverlapsASite(village, x, z, 1, 1, reserve: false)) return true;
 
             foreach (Village v in byId.Values)
             {
@@ -2520,6 +2524,9 @@ namespace FoundriesFrontiers
             [JsonProperty] public long NextId = 1;
             [JsonProperty] public List<Village> Villages = new List<Village>();
             [JsonProperty] public List<VillageRemains> Remains = new List<VillageRemains>();
+
+            /// <summary>Centres, as {x, z}, of every village given the superflat starting stock.</summary>
+            [JsonProperty] public List<int[]> StockedCentres = new List<int[]>();
         }
 
         /// <summary>
@@ -2558,6 +2565,7 @@ namespace FoundriesFrontiers
             warnedNotSaving = false;
             keptUnreadable = false;
             nextId = 1;
+            stockedCentres.Clear();
 
             // Only set when everything below was read. Setting it regardless, as this did,
             // meant a save that half failed turned every crate of every lost village into
@@ -2675,6 +2683,12 @@ namespace FoundriesFrontiers
                 foreach (long id in byId.Keys) if (id >= nextId) nextId = id + 1;
                 foreach (VillageRemains r in remainsPending) if (r.VillageId >= nextId) nextId = r.VillageId + 1;
                 if (highestUnread >= nextId) nextId = highestUnread + 1;
+
+                List<int[]> stocked = ReadOr<List<int[]>>(root["StockedCentres"], null);
+                if (stocked != null)
+                {
+                    foreach (int[] c in stocked) if (c != null && c.Length >= 2) stockedCentres.Add(new[] { c[0], c[1] });
+                }
 
                 sapi.Logger.Notification("[F&F] Loaded {0} village(s).", byId.Count);
 
@@ -2846,6 +2860,7 @@ namespace FoundriesFrontiers
                 var data = new SaveData { Version = SaveFormatVersion, NextId = nextId };
                 data.Villages.AddRange(byId.Values);
                 data.Remains.AddRange(remainsPending);
+                data.StockedCentres.AddRange(stockedCentres);
 
                 string json;
                 if (unreadVillages.Count == 0 && unreadRemains == null)

@@ -192,6 +192,15 @@ namespace FoundriesFrontiers
         [JsonProperty] public bool DemolitionStarted;
 
         /// <summary>
+        /// On an upgrade: why it is to be given up as soon as the old building is down, or
+        /// null. Set when a player claims ground the new building would cover but not the
+        /// old one, part way through taking the old one down. Giving up there and then would
+        /// leave half a house standing as a ruin on village ground for ever; finishing the
+        /// demolition credits the rest of it back, and the village builds again elsewhere.
+        /// </summary>
+        [JsonProperty] public string GiveUpOnceDown;
+
+        /// <summary>
         /// On a replaced building: what taking it down has handed back so far, per
         /// resource. Capped at what it cost, so a block priced higher today than when it was
         /// bought cannot hand back more than was paid. Null until the first block comes down.
