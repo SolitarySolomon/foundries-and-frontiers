@@ -27,6 +27,10 @@ The other commands:
 | `check` | Loads every `.json` in the schematics folder like `BuildingCatalogue` does and reports sizes, bill of blocks, ledger cost and problems. |
 | `show <file>` | Prints a schematic back as text layers, north at the top. Works on `/we export` files too. |
 | `codes <blocktype> ...` | Lists every real code of a blocktype, oak and granite only. Use it before writing a code into a spec. |
+| `block <code> ...` | Prints one code's catalogue entry: its real size, fill, solid sides, collision, support, textures. Use it before trusting a block to be a wall. |
+| `catalogue` | Regenerates `catalogue/blockcatalogue.json` and `catalogue/gallery.html` from the install. |
+| `gallery <group>` | Writes one group of the gallery (say `turf` or `roofs`) to its own small page. |
+| `kinds <kind or text>` | Lists the blocktypes whose codes are of one kind (`"small, item-like"`), or whose entries carry an unread note containing the text. |
 
 `--game <path>` points at a different install's `assets` folder (default
 `D:\Vintagestory\assets`). `--repo <path>` if it cannot find the repo root itself.
@@ -62,6 +66,23 @@ The other commands:
   whatever is in layer 0 is laid on top of the grass. A stone footing and an earth floor
   here is what keeps the walls off uneven ground.
 - **Air margins are trimmed**, exactly as `/we export` trims them.
+- **A block is what its shape is, not what its name suggests.** Three rules, checked by
+  `Structure.cs` against the block catalogue, both when a spec is built and when `check`
+  reads a schematic (hand exports included):
+  1. Nothing is laid on a block whose shape stops short of the top of its cell. A course on
+     a slab or a peat brick hangs in the air, and one on a slope (slanted roofing; stairs are
+     fine) sits on the slant. Things hung on a wall, and things with no collision, are exempt.
+  2. A block too small to be a course (`small, item-like`, `low and flat`, `low and sparse`,
+     `layer`, `cross plant`) is not laid next to another too-small block, unless it has a block
+     entity (beds, firepits).
+     If a run of small blocks really is decoration, a ring of stones say, write the palette
+     entry as `{ "block": "<code>", "decor": true }`.
+  3. A block that needs support (catalogue `needsSupport`) has a solid face on the side it
+     attaches through (`supportFaces`: down for a firepit, the wall a painting or ladder hangs
+     on, the side a torch is fixed to). A side counts as solid when the engine says so or when
+     the neighbour lists it in `attachSides` (fence posts). Layer 0 counts as standing on the ground.
+
+  Every error names the cells, as `layer y row z col x` and the palette character.
 
 ### Orientation cheat sheet
 
@@ -120,3 +141,60 @@ Two things the printout shows that are the mod's pricing, not this tool's:
   is 3 wood from its recipe and `plankstairs-oak-up-south-free` falls through to material
   and is 1. Bed feet and a door's upper filler are priced by material too.
 - Water has no price at all, and counts as unpriced.
+
+## The block catalogue
+
+`catalogue/blockcatalogue.json` records, for every one of the install's block codes, what the
+block really is when placed: its shape's bounding box in voxels, how much of its cell it fills,
+the engine's solid and opaque flags per side, its collision boxes, whether it can be stood on,
+what holds it up, whether it falls, its block entity, its textures and its material. It is read
+from the blocktype and shape JSON the way the engine reads them (`BlockType` defaults,
+`RegistryObjectType.solveByType`, `CompositeShape`, `ShapeElement.GetLocalTransformMatrix`), and
+anything that could not be read is listed in the entry's `unknown`. `catalogue/gallery.html`
+draws the same thing: open it in a browser, tick "Only full solid cubes", and what is left is
+what a wall, floor or roof course can be built from.
+
+Run `catalogue` after a game update. The JSON is committed so a diff shows what the update
+changed.
+
+`catalogue/engine-classes.json` is the one input read from code rather than assets: every block
+class VSEssentials and VSSurvivalMod register, with its C# base chain and, where one exists, the
+class whose `OnNeighbourBlockChange` breaks the block when what holds it goes. It was made by
+decompiling `refs/` with `ilspycmd -p` and reading `RegisterBlockClass` calls, `class X : Y`
+declarations, and the body of each `OnNeighbourBlockChange` for `BreakBlock`, `SetBlock(0`,
+`CanPlantStay`, `IsAttached` or `TryFalling`. Redo it when the game version changes. Without the
+file the catalogue still runs and reports class-driven support as unknown.
+
+The catalogue's lesson, and the reason it exists: **the engine's side flags default to solid
+on every side**. A blocktype that says nothing about `sideSolid` is reported solid all round
+whatever its shape. Peat brick says nothing, so the engine calls a 5 x 2 x 7 voxel brick solid
+on six sides. Judge a block by `box` and `fill`, or by `fullSolidCube`, never by the flags alone.
+`docs/vs-engine/13-block-shapes.md` has the rest.
+
+## Deviations from the Schematic Bench, for Corey to confirm
+
+Block changes made because the Bench's block does not do in 1.22.7 what the Bench needs:
+
+| Building | Bench says | Now | Why |
+|---|---|---|---|
+| shelter-norse | turf walls of peat brick (Bench §7) | `packeddirt` | A placed peat brick is a 5 x 2 x 7 voxel brick filling 1.7% of its cell, so every course of the wall hung in the air. Packed dirt is a full solid cube, the nearest colour to peat, and on the mod's built list (`compat.json` `builtPrefixes`). A full peat block (`peat-none`, or `peat-verysparse` with a little grass on top) looks closer to turf, but `peat` and `soil` are on the `naturalGround` list, so the mod would read the wall as the ground: another building may be placed over it and a quarry may sample it. If peat is wanted anyway, it needs a way to tell placed peat from bog peat first. |
+
+Only shelter-norse was flagged. `camplarder` (cob and a crate) and `commonsfirepit-norse`
+(placed logs, plank slabs, a firepit on the ground and a sod roof) were suspected because the
+Bench mentions turf and peat around them, but neither uses peat brick and both pass every rule.
+
+Earlier deviations, from the first generation of these specs and still waiting on a decision:
+
+- **camplarder:** a vanilla `crate`, not the storehouse block. (The catalogue notes the crate is
+  drawn by its block entity and is not solid on any side.)
+- **Roofs:** thatch, sod or red clay slanted roofing, never oak, because the remap cannot swap
+  the species in its `material` group.
+- **Woodfolk living posts and the tree trunk:** placed oak logs, no leaves.
+- **Heights:** hovel-norman-a is 6 (Bench 5); hovel-norse-c is 5 (Bench 6); hovel-woodfolk-b is
+  5 (Bench 6), 11 x 7 (Bench 11 x 9) and on the ground, not raised.
+- **headmanshut-norman:** a single range, no cross wing.
+- **hovel-emberkin-a:** inside 3 x 3, not 5 x 5, so the stair fits.
+- **commonsfirepit-woodfolk:** 9 x 11, not 11 x 11.
+- **Hip roof corners:** orientation worked out from collision boxes, not yet seen in game.
+- **maxPerVillage** 1 for the firepits, headman's huts, campfire and camp larder; **headman's
+  huts** quality 2.

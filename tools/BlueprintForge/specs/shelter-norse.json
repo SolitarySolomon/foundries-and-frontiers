@@ -1,11 +1,16 @@
 // Bench §11, tier 0 ruin camp. Build 5 x 7 x 3, inside 3 x 5. Housing, 1 bed.
 // "Sod and turf piled into two low walls, open to the sky, bed against the west wall."
-// Turf walls are peat brick (Bench §7). No roof on purpose. North at the top.
+// Bench §7 makes the turf walls peat brick, but in 1.22.7 a placed peat brick is a 5 x 2 x 7
+// voxel brick (catalogue: small, item-like), so every course hung in the air. The walls are
+// packed dirt: a full solid cube, the nearest colour to peat, and on the mod's built list.
+// A full peat block (peat-none) looks closer but reads as natural ground to the mod
+// (compat.json naturalGround), so a later building could be placed over it. See the README
+// deviations. No roof on purpose. North at the top.
 {
   "code": "shelter-norse",
   "manifest": { "name": "Turf Shelter", "need": "Housing", "cultures": ["norse"], "tier": 0, "quality": 1, "maxPerVillage": 0 },
   "palette": {
-    "k": "peatbrick",
+    "k": "packeddirt",
     "H": "bed-hay-head-south",
     "f": "bed-hay-feet-south"
   },

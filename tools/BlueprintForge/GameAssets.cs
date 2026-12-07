@@ -58,7 +58,11 @@ namespace BlueprintForge
                 foreach (string file in Directory.EnumerateFiles(dir, "*.json", SearchOption.AllDirectories).OrderBy(f => f, StringComparer.Ordinal))
                 {
                     JObject o = TryParseObject(file);
-                    if (o == null) continue;
+                    if (o == null)
+                    {
+                        Notes.Add(Path.GetRelativePath(assetsRoot, file).Replace('\\', '/') + ": did not parse as one JSON object; its blocks are not read");
+                        continue;
+                    }
                     if (o.GetValue("enabled", StringComparison.OrdinalIgnoreCase)?.Type == JTokenType.Boolean
                         && !(bool)o.GetValue("enabled", StringComparison.OrdinalIgnoreCase)) continue;
 
@@ -135,6 +139,25 @@ namespace BlueprintForge
             if (!expandedBases.Contains(baseCode)) Expand(baseCode);
             return known.Keys.Where(k => k.StartsWith(baseCode + "-", StringComparison.OrdinalIgnoreCase)
                                          || k.Equals(baseCode, StringComparison.OrdinalIgnoreCase));
+        }
+
+        /// <summary>Every blocktype's base code, in file order of first appearance.</summary>
+        public IEnumerable<string> BaseCodes => byBase.Keys;
+
+        /// <summary>
+        /// Every code every blocktype expands to, with the blocktype and the variant values.
+        /// Expands each blocktype on first use, so the first call reads them all.
+        /// </summary>
+        public IEnumerable<(string Code, JObject Type, Dictionary<string, string> Variant)> AllBlocks()
+        {
+            foreach (string b in byBase.Keys.ToList())
+            {
+                if (!expandedBases.Contains(b)) Expand(b);
+            }
+            foreach (var kv in known.OrderBy(k => k.Key, StringComparer.Ordinal))
+            {
+                yield return (kv.Key, kv.Value.Type, kv.Value.Variant);
+            }
         }
 
         /// <summary>The blocktype's material for this exact code, from blockmaterial or blockmaterialByType.</summary>

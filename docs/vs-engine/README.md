@@ -38,6 +38,7 @@ commit message; a wrong reference is worse than none.
 | [10-inventories-and-storage.md](10-inventories-and-storage.md) | `InventoryBase`, `ItemSlot`, slot events, containers and ground storage, persistence and sync, `EntityItem`, entity inventories, how the storehouse uses them |
 | [11-worldedit-schematics.md](11-worldedit-schematics.md) | `BlockSchematic` format, packing, loading, `TransformWhilePacked`, placement and replace modes, block entity and entity restoration, `rocktypeRemapGroups`, WorldEdit commands and marks |
 | [12-networking-threading-performance.md](12-networking-threading-performance.md) | Watched attributes and block entity sync, network channels, the server tick, threads, simulation range, and the performance traps a village mod walks into |
+| [13-block-shapes.md](13-block-shapes.md) | What decides a placed block's size, the side flags that default to solid, what holds a block up, and the pitfalls (peat brick). Backed by the forge's block catalogue |
 
 ## Corrections to `CLAUDE.md`'s engine notes
 

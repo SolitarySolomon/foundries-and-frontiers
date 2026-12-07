@@ -43,6 +43,32 @@ namespace BlueprintForge
             this.game = game;
             modAssets = Path.Combine(repoRoot, "assets", "foundriesfrontiers");
             pricer = new Pricer(modAssets, game);
+            catalogue = new BlockCatalogue(game, Program.EngineClassesFile(repoRoot));
+            decorBySpec = LoadDecor();
+        }
+
+        private readonly BlockCatalogue catalogue;
+        private readonly Dictionary<string, HashSet<string>> decorBySpec;
+
+        /// <summary>For each spec's code, the palette blocks it marks "decor": true.</summary>
+        private Dictionary<string, HashSet<string>> LoadDecor()
+        {
+            var map = new Dictionary<string, HashSet<string>>(StringComparer.OrdinalIgnoreCase);
+            string dir = Path.Combine(repoRoot, "tools", "BlueprintForge", "specs");
+            if (!Directory.Exists(dir)) return map;
+            foreach (string f in Directory.GetFiles(dir, "*.json"))
+            {
+                JObject spec;
+                try { spec = GameAssets.ParseText(File.ReadAllText(f)) as JObject; } catch { continue; }
+                if (spec == null) continue;
+                string code = (string)spec["code"] ?? Path.GetFileNameWithoutExtension(f);
+                var set = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                foreach (JProperty p in (spec["palette"] as JObject)?.Properties() ?? Enumerable.Empty<JProperty>())
+                    if (p.Value is JObject o && (bool?)o["decor"] == true && o["block"] != null)
+                        set.Add(GameAssets.StripDomain((string)o["block"]));
+                map[code] = set;
+            }
+            return map;
         }
 
         public string Report => report.ToString();
@@ -187,6 +213,16 @@ namespace BlueprintForge
                 if (bestTrade != null) stationTrades.Add(bestTrade);
                 if (path.Contains("storehouse") || loc.Domain == "foundriesfrontiers") Error(full + " is the mod's own block; a village places its storehouse itself");
             }
+
+            // Whether it stands up as drawn, judged by what each block really is (BlockCatalogue).
+            // Runs on hand exports too, which have no spec and so no decor list.
+            var structural = occupied.Where(kv => kv.Key.Item2 % 2 == 0)
+                .ToDictionary(kv => (kv.Key.Item1, kv.Key.Item2 / 2, kv.Key.Item3), kv => kv.Value);
+            decorBySpec.TryGetValue(code, out HashSet<string> decor);
+            foreach (var p in Structure.Check(structural, catalogue, decor))
+                Error(Structure.Describe(p, c => "layer " + c.Y + " row " + c.Z + " col " + c.X));
+            if (!catalogue.HasEngineClasses)
+                Warn("catalogue/engine-classes.json is missing, so blocks whose class breaks when unsupported were not checked");
 
             if (s.SizeX != maxX + 1 || s.SizeY != maxY + 1 || s.SizeZ != maxZ + 1)
                 Warn("declared size " + s.SizeX + "x" + s.SizeY + "x" + s.SizeZ + " but blocks span " + (maxX + 1) + "x" + (maxY + 1) + "x" + (maxZ + 1));
