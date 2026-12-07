@@ -15,14 +15,19 @@ namespace FoundriesFrontiers
     /// different task. If closing were the walking task's job, every house door would be
     /// left open by whoever arrived just inside it. Here the door waits until its cells
     /// are clear of everybody, the villager included, and then closes, so it is never
-    /// shut on a person, an animal or a dropped item.
+    /// shut on a person or an animal.
     ///
     /// A door is closed only if a villager found it closed and opened it, and only after
     /// that villager has been through it (seen in the doorway, or told by the walking
-    /// task that it is past). If it never comes through, the door is put back the way
-    /// it was found after a short wait. If somebody else closes it first, or locks it,
-    /// or the villager walks out of reach while the doorway is still busy, it is left
-    /// alone: a door is never closed from further away than a person could reach.
+    /// task it stood in the doorway and stepped out). If it never comes through, the door
+    /// is put back the way it was found after a short wait. If somebody else closes it
+    /// first, or locks or claims it, it is left alone.
+    ///
+    /// There is deliberately no "out of reach" rule. There was one, and it meant a
+    /// villager whose journey failed at the door, or who waited behind a person in the
+    /// doorway and then walked off, left the door open for good, which is the one outcome
+    /// this exists to prevent. Restoring a door the village opened matters more than
+    /// whether the hand that shuts it is close enough to be believable.
     /// </summary>
     public class DoorCloserSystem : ModSystem
     {
@@ -31,11 +36,11 @@ namespace FoundriesFrontiers
         /// <summary>The villager never came through: put the door back after this long.</summary>
         private const long NeverPassedMs = 8000;
 
-        /// <summary>Give up on a doorway that has stayed busy this long, and leave it open.</summary>
-        private const long GiveUpMs = 30000;
-
-        /// <summary>Further than this from the door and the villager could not close it by hand.</summary>
-        private const double ReachBlocks = 6.0;
+        /// <summary>
+        /// Give up on a doorway a living creature has stood in this long, and leave it
+        /// open. Long, because giving up is the failure; it only bounds the list.
+        /// </summary>
+        private const long GiveUpMs = 5 * 60 * 1000;
 
         private sealed class Pending
         {
@@ -116,14 +121,6 @@ namespace FoundriesFrontiers
             if (busy) return false;
 
             if (!p.Passed && age < NeverPassedMs) return false;
-
-            if (opener != null && opener.Alive)
-            {
-                double dx = opener.Pos.X - (p.Pos.X + 0.5);
-                double dy = opener.Pos.Y - p.Pos.Y;
-                double dz = opener.Pos.Z - (p.Pos.Z + 0.5);
-                if (dx * dx + dy * dy + dz * dz > ReachBlocks * ReachBlocks) return true;
-            }
 
             // Asked again: a door locked or claimed since it was opened is not touched.
             if (!DoorPassage.MayOpen(world, reinforcement, d)) return true;
