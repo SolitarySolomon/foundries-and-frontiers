@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using Newtonsoft.Json;
 using Vintagestory.API.Common;
+using Vintagestory.API.Datastructures;
 using Vintagestory.API.Server;
 using Vintagestory.GameContent;
 
@@ -463,19 +464,71 @@ namespace FoundriesFrontiers
         /// a nearly empty pot and a full one are the same item and should not be worth
         /// the same to a hungry village.
         /// </summary>
-        public float ValueOf(ItemStack stack)
+        public float ValueOf(ItemStack stack) => ValueOf(stack, LifeLeft(stack));
+
+        /// <summary>
+        /// What a stack is worth with its freshness given rather than read off it, for the
+        /// crate, which has to judge goods that merged into a shelf stack as a group.
+        /// </summary>
+        public float ValueOf(ItemStack stack, float lifeLeft)
         {
             if (stack == null) return 0;
             EnumVillageResource? r = Classify(stack);
             if (r == null) return 0;
+            float life = Math.Clamp(lifeLeft, 0f, 1f);
 
             float servings = ServingsIn(stack);
-            if (servings > 0) return MealServingValue * servings * stack.StackSize;
+            if (servings > 0) return MealServingValue * servings * stack.StackSize * life;
 
             // Capped at the least the game says it could be made for, so a weight typed
             // above its recipe cannot be farmed by crafting from goods drawn out of the
             // crate and handing the result back.
-            return DepositPrice(stack, r.Value) * stack.StackSize;
+            return DepositPrice(stack, r.Value) * stack.StackSize * life;
+        }
+
+        /// <summary>
+        /// How much of a perishable thing's life is left, from 1 for fresh to 0 for rot.
+        ///
+        /// The ledger keeps food as a number that does not spoil, and what comes off the
+        /// shelf is a new stack, so without this a loaf one hour from rotting went in at
+        /// the price of a fresh one and came back out fresh: a crate that reset the clock
+        /// on anything handed to it. Scaling the credit by the life left is the ledger's
+        /// way of keeping the transition state: two half-gone loaves buy one fresh one.
+        ///
+        /// Read straight from the stack's saved transition state rather than through
+        /// UpdateAndGetTransitionState, which would first age the stack by every hour since
+        /// it was last updated, and a stack that has sat in an unloaded chunk was last
+        /// updated days ago. A stack with no state yet has not started to age. Only perishing
+        /// counts: drying and curing make a thing better, not worse.
+        /// </summary>
+        public float LifeLeft(ItemStack stack)
+        {
+            try
+            {
+                if (stack?.Collectible == null || api?.World == null) return 1f;
+                if (stack.Attributes?["transitionstate"] is not ITreeAttribute state) return 1f;
+
+                TransitionableProperties[] props =
+                    stack.Collectible.GetTransitionableProperties(api.World, stack, null);
+                if (props == null) return 1f;
+
+                int k = Array.FindIndex(props, p => p?.Type == EnumTransitionType.Perish);
+                if (k < 0) return 1f;
+
+                float[] fresh = (state["freshHours"] as FloatArrayAttribute)?.value;
+                float[] span = (state["transitionHours"] as FloatArrayAttribute)?.value;
+                float[] done = (state["transitionedHours"] as FloatArrayAttribute)?.value;
+                if (fresh == null || span == null || done == null) return 1f;
+                if (k >= fresh.Length || k >= span.Length || k >= done.Length) return 1f;
+
+                float total = fresh[k] + span[k];
+                if (!(total > 0)) return 1f;
+                return Math.Clamp((total - done[k]) / total, 0f, 1f);
+            }
+            catch (Exception)
+            {
+                return 1f;
+            }
         }
 
         /// <summary>

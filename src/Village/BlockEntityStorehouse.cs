@@ -113,6 +113,7 @@ namespace FoundriesFrontiers
             // The table is not available until Initialize, so slots start unrestricted
             // and are replaced once the block entity knows where it lives.
             inventory = new StorehouseInventory(InventoryClassName, "ffstorehouse-0", null, null);
+            inventory.IsMirror = () => !Abandoned && VillageId != 0;
         }
 
         public override void Initialize(ICoreAPI api)
@@ -302,6 +303,7 @@ namespace FoundriesFrontiers
             Dictionary<string, int> had = shelved[(int)pool];
             var now = new Dictionary<string, int>();
             var sampleOf = new Dictionary<string, ItemStack>();
+            var lifeIn = new Dictionary<string, float>();
             float credit = 0;
             string newestCode = null;
             bool newArrivals = false;
@@ -318,6 +320,8 @@ namespace FoundriesFrontiers
                     now.TryGetValue(code, out int n);
                     now[code] = n + stack.StackSize;
                     sampleOf.TryAdd(code, stack);
+                    lifeIn.TryGetValue(code, out float l);
+                    lifeIn[code] = l + table.LifeLeft(stack) * stack.StackSize;
                     continue;
                 }
 
@@ -348,11 +352,19 @@ namespace FoundriesFrontiers
                     continue;
                 }
 
+                // How much life the arrivals brought with them. The shelf's own goods do
+                // not age (see StorehouseInventory), so they count as whole and whatever
+                // the row holds beyond that is the newcomers'. Perishables merge into the
+                // shelf stack and average their state, so the newcomers cannot be told apart
+                // one by one; this reads them as a group.
+                lifeIn.TryGetValue(kv.Key, out float lifeNow);
+                float life = Math.Clamp((lifeNow - kv.Value) / change, 0f, 1f);
+
                 returnable.TryGetValue(kv.Key, out int owed);
                 int back = Math.Min(change, owed);
                 if (back > 0)
                 {
-                    credit += back * price;
+                    credit += back * price * life;
                     returned[kv.Key] = back;
                 }
 
@@ -361,7 +373,7 @@ namespace FoundriesFrontiers
                 {
                     ItemStack one = sample.Clone();
                     one.StackSize = extra;
-                    credit += table.ValueOf(one);
+                    credit += table.ValueOf(one, life);
                 }
                 newestCode ??= kv.Key;
             }
