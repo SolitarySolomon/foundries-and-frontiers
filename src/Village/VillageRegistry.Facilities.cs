@@ -88,10 +88,26 @@ namespace FoundriesFrontiers
         private readonly Dictionary<int, (bool ok, EnumFacilityKind kind, EnumTrade serves)> recognised =
             new Dictionary<int, (bool, EnumFacilityKind, EnumTrade)>();
 
+        /// <summary>Block ids already known not to be a facility. See Recognise.</summary>
+        private bool[] notFacility = Array.Empty<bool>();
+
         /// <summary>What a block at this position counts as, if anything.</summary>
         private bool Recognise(Block block, out EnumFacilityKind kind, out EnumTrade serves)
         {
             if (block == null)
+            {
+                kind = EnumFacilityKind.Bed;
+                serves = EnumTrade.Forager;
+                return false;
+            }
+
+            // The common answer, "not a facility", from an array before the dictionary.
+            // A full scan asks this a million times at tier 5 and almost every ask is a
+            // no for one of a few dozen ids, so an array read in place of a hash lookup
+            // is most of the scan's own cost. A no from RecogniseUncached always comes
+            // with Bed and Forager in its outs, which is what this hands back.
+            int id = block.BlockId;
+            if (id >= 0 && id < notFacility.Length && notFacility[id])
             {
                 kind = EnumFacilityKind.Bed;
                 serves = EnumTrade.Forager;
@@ -103,6 +119,12 @@ namespace FoundriesFrontiers
                 bool ok = RecogniseUncached(block, out EnumFacilityKind k, out EnumTrade s);
                 answer = (ok, k, s);
                 recognised[block.BlockId] = answer;
+            }
+
+            if (!answer.ok && id >= 0)
+            {
+                if (id >= notFacility.Length) Array.Resize(ref notFacility, Math.Max(id + 1, Math.Max(1024, notFacility.Length * 2)));
+                notFacility[id] = true;
             }
 
             kind = answer.kind;
