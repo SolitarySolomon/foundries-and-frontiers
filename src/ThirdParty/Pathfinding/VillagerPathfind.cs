@@ -1,6 +1,7 @@
 // Adapted from VS Village (https://github.com/G3rste/vsvillage), MIT licensed.
 // See src/ThirdParty/LICENSE-vsvillage.txt. Changes: namespace, the coupling to
-// VS Village's own village types replaced with IPathCrowdPolicy, instrumentation.
+// VS Village's own village types replaced with IPathCrowdPolicy, instrumentation,
+// and the door cells on a path handed to the walker.
 
 using System.Collections.Generic;
 using Vintagestory.API.Common;
@@ -45,6 +46,25 @@ public class VillagerPathfind
 			return ToWaypoints(list);
 		}
 		return null;
+	}
+
+	/// <summary>
+	/// As FindPathAsWaypoints, and also says which waypoints stand in a door or gate:
+	/// doorCells[i] is that waypoint's cell, or null. The walker reads the door there
+	/// itself when it arrives, because what the search saw may have changed by then.
+	/// </summary>
+	public List<Vec3d> FindPathAsWaypoints(BlockPos start, BlockPos end, Entity owner, out List<BlockPos> doorCells)
+	{
+		doorCells = null;
+		List<VillagerPathNode> list = FindPath(start, end, owner);
+		List<Vec3d> waypoints = ToWaypoints(list);
+		if (waypoints == null) return null;
+		doorCells = new List<BlockPos>(waypoints.Count);
+		for (int i = 1; i < list.Count; i++)
+		{
+			doorCells.Add(list[i].IsDoor ? list[i].BlockPos.Copy() : null);
+		}
+		return waypoints;
 	}
 
 	public List<Vec3d> ToWaypoints(List<VillagerPathNode> path)

@@ -1,8 +1,9 @@
 // Adapted from VS Village (https://github.com/G3rste/vsvillage), MIT licensed.
 // See src/ThirdParty/LICENSE-vsvillage.txt. Changes: namespace, the coupling to
 // VS Village's own village types replaced with IPathCrowdPolicy, instrumentation,
-// the pathfinding entity passed per call rather than held on the instance, and
-// crowding made a cost rather than a wall.
+// the pathfinding entity passed per call rather than held on the instance,
+// crowding made a cost rather than a wall, and doors judged per position (open,
+// openable by a villager, or shut to it) rather than forced through by block code.
 
 using System;
 using System.Collections.Generic;
@@ -24,11 +25,37 @@ public class VillagerAStarNew
 
 	public ICachingBlockAccessor blockAccessor;
 
-	// Held so traversable() can query the reinforcement system for door-lock state.
+	// Held so traversable() can ask about door locks and land claims.
 	public IWorldAccessor world;
 
 	// Cached at construction so the per-door lock check skips the ModLoader.GetModSystem lookup.
 	private ModSystemBlockReinforcement reinforcement;
+
+	// CHANGED FROM UPSTREAM: what a door costs to path through when the walker has to
+	// open it on the way. It is a pause and a swing, a couple of steps' worth; a choice,
+	// not a measurement. Enough that an open doorway beside a shut one is preferred, and
+	// small enough that a house is entered by its door rather than walked around.
+	public const float ClosedDoorPathPenalty = 2f;
+
+	// CHANGED FROM UPSTREAM: upstream forced every block whose code contained "door",
+	// "gate" or "multiblock" through as passable, open or shut, then refused it only if a
+	// padlock said so. So a villager planned through every closed door, walked into it,
+	// and stood there until the stuck check gave up; and the upper half of any multiblock
+	// at all, not just a door's, counted as air. Now the block code only says "ask", and
+	// the answer comes from the door at that position: open is passable, shut but
+	// openable by a villager (DoorPassage.MayOpen) is passable at ClosedDoorPathPenalty,
+	// anything else is a wall, and a block that turns out to be no door at all goes to
+	// the ordinary collision test like any other block.
+	//
+	// The answer is remembered for the length of one search and no longer. A search runs
+	// to completion on the server thread with nothing else able to touch a door in the
+	// middle of it, and the lock and claim checks deserialise chunk moddata, which is not
+	// something to do eight times per door per search. Cleared at the start of each search.
+	private const byte DoorNone = 1;
+	private const byte DoorOpen = 2;
+	private const byte DoorOpenable = 3;
+	private const byte DoorShut = 4;
+	private readonly Dictionary<(int, int, int, int), byte> doorVerdicts = new Dictionary<(int, int, int, int), byte>();
 
 	// CHANGED FROM UPSTREAM: upstream kept the pathfinding entity in a field and set it
 	// once, because upstream had one pathfinder per villager. This mod has one shared
@@ -132,7 +159,10 @@ public class VillagerAStarNew
 		this.world = world;
 		reinforcement = world?.Api?.ModLoader?.GetModSystem<ModSystemBlockReinforcement>();
 		collTester = new CollisionTester();
-		traversableCodes = new List<string> { "door", "gate", "ladder", "multiblock" };
+		// CHANGED FROM UPSTREAM: "door", "gate" and "multiblock" were here as well, which
+		// made every one of them passable whatever its state. They are asked about per
+		// position through doorCodes instead; see DoorVerdictAt.
+		traversableCodes = new List<string> { "ladder" };
 		doorCodes = new List<string> { "door", "gate", "multiblock" };
 		tmpVec = new Vec3d();
 		tmpPos = new BlockPos(0);
@@ -184,6 +214,9 @@ public class VillagerAStarNew
 		// Refresh nearby villager positions for soft crowd-avoidance. Bounded radius around start.
 		RefreshOccupiedCells(start, owner);
 
+		// Door state is read fresh for every search; see doorVerdicts.
+		doorVerdicts.Clear();
+
 		// Probe near block centre so narrow collision (fences, posts) is reliably detected, no diagonal slip-through.
 		centerOffsetX = 0.45 + _rng.NextDouble() * 0.10;
 		centerOffsetZ = 0.45 + _rng.NextDouble() * 0.10;
@@ -193,7 +226,7 @@ public class VillagerAStarNew
 		Dictionary<BlockPos, VillagerPathNode> openLookup = new Dictionary<BlockPos, VillagerPathNode>();
 		HashSet<VillagerPathNode> closedSet    = new HashSet<VillagerPathNode>();
 
-		VillagerPathNode startNode = new VillagerPathNode(start, end, isDoor(blockAccessor.GetBlock(start)));
+		VillagerPathNode startNode = new VillagerPathNode(start, end, IsDoorCell(start));
 		openSet.Add(startNode);
 		openLookup[start] = startNode;
 
@@ -242,7 +275,7 @@ public class VillagerAStarNew
 				}
 
 				neighbour.SetGCostFromParent(current, extraCost);
-				neighbour.Init(end, isDoor(blockAccessor.GetBlock(neighbour.BlockPos)));
+				neighbour.Init(end, IsDoorCell(neighbour.BlockPos));
 
 				if (openLookup.TryGetValue(neighbour.BlockPos, out VillagerPathNode existing))
 				{
@@ -315,7 +348,7 @@ public class VillagerAStarNew
 
 	// CHANGED FROM UPSTREAM: what a block is, for pathing, worked out once per block id.
 	//
-	// isDoor, the traversable-code test and IsNarrowBarrier depend only on the block's
+	// The door-code test, the traversable-code test and IsNarrowBarrier depend only on the block's
 	// code and attributes, never on where it stands, and upstream answered them afresh
 	// for every neighbour of every expansion: up to fifteen substring searches, a closure
 	// for List.Exists and a JsonObject wrapper for the isFence lookup, per neighbour, and
@@ -324,6 +357,10 @@ public class VillagerAStarNew
 	// server start (PathfindingSystem), so the table never outlives its world.
 	// traversableCodes and doorCodes are read once per id: nothing changes them after
 	// construction, and anything that did would need to clear this.
+	//
+	// Only what a block IS goes in here. Whether a door at a position is open, shut or
+	// locked is a different question with a different answer every time it is asked, and
+	// is answered by DoorVerdictAt from the world.
 	private const byte FlagKnown = 1;
 	private const byte FlagDoor = 2;
 	private const byte FlagTraversable = 4;
@@ -357,7 +394,35 @@ public class VillagerAStarNew
 		return flags;
 	}
 
+	// Whether a block's code says it might be a door, a gate or part of one, and so has
+	// to be asked about at its position. Not whether it is one.
 	private bool isDoor(Block block) => (FlagsOf(block) & FlagDoor) != 0;
+
+	/// <summary>
+	/// Whether a door or gate fills this cell, open or shut. Marks the path node so the
+	/// walking task knows where it may have to open one.
+	/// </summary>
+	private bool IsDoorCell(BlockPos pos)
+	{
+		Block block = blockAccessor.GetBlock(pos);
+		return isDoor(block) && DoorVerdictAt(pos, block) != DoorNone;
+	}
+
+	private byte DoorVerdictAt(BlockPos pos, Block block)
+	{
+		var key = (pos.X, pos.Y, pos.Z, pos.dimension);
+		if (doorVerdicts.TryGetValue(key, out byte known)) return known;
+
+		byte verdict;
+		DoorRef door = DoorPassage.Resolve(blockAccessor, pos, block);
+		if (door == null) verdict = DoorNone;
+		else if (door.IsOpen) verdict = DoorOpen;
+		else if (DoorPassage.MayOpen(world, reinforcement, door)) verdict = DoorOpenable;
+		else verdict = DoorShut;
+
+		doorVerdicts[key] = verdict;
+		return verdict;
+	}
 
 	private bool IsNarrowBarrier(Block block) => (FlagsOf(block) & FlagNarrow) != 0;
 
@@ -481,11 +546,25 @@ public class VillagerAStarNew
 				return false;
 			}
 
-			bool forceTraversable = (FlagsOf(nodeBlock) & FlagTraversable) != 0;
+			byte nodeFlags = FlagsOf(nodeBlock);
+			bool forceTraversable = (nodeFlags & FlagTraversable) != 0;
 
-			// Locked doors/gates are impassable; villagers route around player padlocks.
-			// reinforcement?. handles "no reinforcement mod loaded"; GetReinforcment?. handles "no entry for this pos".
-			if (forceTraversable && isDoor(nodeBlock) && reinforcement?.GetReinforcment(node.BlockPos)?.Locked == true) return false;
+			// CHANGED FROM UPSTREAM: doors are judged where they stand; see doorVerdicts.
+			// An open door is walked through whoever owns it, as a player could; one the
+			// walker would have to open is passable only if it may be opened, and costs a
+			// little for the stop. The probe is skipped for both, as upstream did, because
+			// an open wing's box lies along the edge of its cell and the probe is wider
+			// than the walker; the walker's own body clears it.
+			if ((nodeFlags & FlagDoor) != 0)
+			{
+				byte verdict = DoorVerdictAt(node.BlockPos, nodeBlock);
+				if (verdict == DoorShut) return false;
+				if (verdict == DoorOpen || verdict == DoorOpenable)
+				{
+					forceTraversable = true;
+					if (verdict == DoorOpenable) extraCost += ClosedDoorPathPenalty;
+				}
+			}
 
 
 			if (forceTraversable || !collTester.IsColliding(blockAccessor, entityCollBox, tmpVec, alsoCheckTouch: false))
