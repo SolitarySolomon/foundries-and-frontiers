@@ -160,6 +160,12 @@ namespace FoundriesFrontiers
                             case EnumBlockMaterial.Gravel:
                                 earth++;
 
+                                // Only natural ground may be the overburden, because it
+                                // is sampled forever and never broken. Cob, mud brick
+                                // and packed dirt are Soil too, and so is modded decor
+                                // that declares it.
+                                if (!CompatLists.IsOverburden(block)) break;
+
                                 // Keyed on material and grade rather than on the exact
                                 // variant, because soil-medium-normal, -sparse and -none
                                 // are one material wearing three coats of grass and all
@@ -252,20 +258,11 @@ namespace FoundriesFrontiers
 
         private static bool IsRock(Block block)
         {
-            if (block == null || block.Id == 0) return false;
-            if (block.BlockMaterial != EnumBlockMaterial.Stone) return false;
-
             // The face is sampled, never broken, so whatever is read as rock here produces
-            // its drop forever. Something with a block entity (a quern is Stone) is
-            // somebody's, and a modded block is Stone whenever it declares no material, so
-            // it counts only if config/compat.json lists it as natural ground.
-            if (block.EntityClass != null) return false;
-            if (!CompatLists.MayCutByMaterial(block)) return false;
-
-            // Worked stone is not a quarry face, it is somebody's wall.
-            string path = block.Code?.Path ?? "";
-            return !path.StartsWith("stonebrick") && !path.StartsWith("cobblestone")
-                && !path.StartsWith("polishedrock") && !path.StartsWith("drystone");
+            // its drop forever. Worked stone is somebody's wall, something with a block
+            // entity (a quern is Stone) is somebody's, and a modded block is Stone whenever
+            // it declares no material. One test for the quarry and the mine alike.
+            return CompatLists.IsFaceRock(block);
         }
 
         /// <summary>How long to leave a survey that read nothing before trying it again.</summary>

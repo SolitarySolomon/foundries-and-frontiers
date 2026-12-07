@@ -68,9 +68,42 @@ namespace FoundriesFrontiers
             LivestockPrefixes = DefaultLivestockPrefixes;
         }
 
+        /// <summary>
+        /// Short codes of every rock the world generates, read from the rock strata after
+        /// patches. A mod that adds rock to worldgen patches that file, so its rock is
+        /// natural ground here without anyone listing it, whatever its code looks like.
+        /// </summary>
+        public static HashSet<string> StrataRock { get; private set; } = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        private static void LoadStrata(ICoreAPI api)
+        {
+            var found = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            try
+            {
+                IAsset asset = api.Assets.TryGet(new AssetLocation("game", "worldgen/rockstrata.json"));
+                if (asset != null)
+                {
+                    var strata = Newtonsoft.Json.Linq.JObject.Parse(asset.ToText());
+                    if (strata["variants"] is Newtonsoft.Json.Linq.JArray variants)
+                    {
+                        foreach (var v in variants)
+                        {
+                            string code = (string)v?["blockcode"];
+                            if (!string.IsNullOrWhiteSpace(code)) found.Add(new AssetLocation(code.Trim()).ToShortString());
+                        }
+                    }
+                }
+            }
+            catch (Exception e)
+            {
+                api.Logger.Warning("[F&F] Could not read the rock strata ({0}). Modded rock must be listed in compat.json.", e.Message);
+            }
+            StrataRock = found;
+        }
         public static void Load(ICoreAPI api)
         {
             UseDefaults();
+            LoadStrata(api);
 
             IAsset asset = api.Assets.TryGet(new AssetLocation(FoundriesFrontiersMod.ModId, "config/compat.json"));
             if (asset == null)
@@ -119,19 +152,53 @@ namespace FoundriesFrontiers
         }
 
         /// <summary>
-        /// Whether a quarry, mine or digger may treat this block as ground on its material:
-        /// always for the base game, and for another mod only when its first code part is
+        /// Whether a quarry, mine or workings may treat this block as ground on its material:
+        /// always for a block in the game domain, and for another mod's block only when it
+        /// is a rock the world generates (<see cref="StrataRock"/>), its first code part is
         /// listed as natural ground or a wild plant, or the pack has turned
         /// <see cref="TrustModdedGround"/> on. Modded leaves are let through too: a tree's
         /// leaves are nobody's property, and the callers already refuse placed leaves.
+        ///
+        /// The strata matter because a pit whose face column meets rock it may not cut is
+        /// struck off as empty, and the village opens another pit somewhere else.
         /// </summary>
         public static bool MayCutByMaterial(Block b)
         {
             if (b == null) return false;
             if (b.BlockMaterial == EnumBlockMaterial.Leaves) return true;
             if (IsVanilla(b) || TrustModdedGround) return true;
+            if (b.Code != null && StrataRock.Contains(b.Code.ToShortString())) return true;
             string first = b.FirstCodePart();
             return first != null && (NaturalGround.Contains(first) || WildPlants.Contains(first));
+        }
+
+        /// <summary>
+        /// Whether a block may stand as a quarry or mine face. A face is sampled and never
+        /// broken, so whatever passes here produces its drop for as long as the plot is
+        /// worked: it must be Stone, hold no block entity (a quern is Stone), not be
+        /// something people build with, and pass <see cref="MayCutByMaterial"/>.
+        /// </summary>
+        public static bool IsFaceRock(Block b)
+        {
+            if (b == null || b.Id == 0) return false;
+            if (b.BlockMaterial != EnumBlockMaterial.Stone) return false;
+            if (b.EntityClass != null) return false;
+            if (StartsWithAny(b.Code?.Path, BuiltPrefixes)) return false;
+            return MayCutByMaterial(b);
+        }
+
+        /// <summary>
+        /// The same for the soil, sand or gravel a quarry samples as its overburden, which
+        /// is equally never broken.
+        /// </summary>
+        public static bool IsOverburden(Block b)
+        {
+            if (b == null || b.Id == 0) return false;
+            if (b.BlockMaterial != EnumBlockMaterial.Soil && b.BlockMaterial != EnumBlockMaterial.Sand
+                && b.BlockMaterial != EnumBlockMaterial.Gravel) return false;
+            if (b.EntityClass != null) return false;
+            if (StartsWithAny(b.Code?.Path, BuiltPrefixes)) return false;
+            return MayCutByMaterial(b);
         }
 
         /// <summary>Whether a block comes from the base game rather than another mod.</summary>
