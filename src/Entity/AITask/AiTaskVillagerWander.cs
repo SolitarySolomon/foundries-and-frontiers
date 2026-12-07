@@ -114,7 +114,7 @@ namespace FoundriesFrontiers
         private Village HomeVillage()
         {
             if (Villager.VillageId == 0) return null;
-            var registry = (entity.Api as ICoreServerAPI)?.ModLoader.GetModSystem<VillageRegistry>();
+            var registry = CachedRegistry;
             return registry?.Get(Villager.VillageId);
         }
 

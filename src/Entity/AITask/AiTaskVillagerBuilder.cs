@@ -46,7 +46,7 @@ namespace FoundriesFrontiers
         private Vintagestory.API.Server.ICoreServerAPI Sapi
             => entity.Api as Vintagestory.API.Server.ICoreServerAPI;
 
-        private VillageRegistry Registry => Sapi?.ModLoader.GetModSystem<VillageRegistry>();
+        private VillageRegistry Registry => CachedRegistry;
 
         private Village Home => Registry?.Get(Villager?.VillageId ?? 0);
 

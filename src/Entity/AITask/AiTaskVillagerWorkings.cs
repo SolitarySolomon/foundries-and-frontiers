@@ -556,7 +556,7 @@ namespace FoundriesFrontiers
             ItemStack[] drops = block.GetDrops(entity.World, pos, null);
             if (drops == null) return null;
 
-            var table = Sapi?.ModLoader.GetModSystem<ResourceTable>();
+            var table = CachedTable;
 
             foreach (ItemStack drop in drops)
             {

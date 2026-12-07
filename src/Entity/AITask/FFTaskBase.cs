@@ -41,6 +41,15 @@ namespace FoundriesFrontiers
 
         protected FFVillager Villager => entity as FFVillager;
 
+        private VillageRegistry registryCache;
+
+        /// <summary>
+        /// The village registry, looked up once per task instead of on every access. Null
+        /// on the client, as the lookups it replaces were.
+        /// </summary>
+        protected VillageRegistry CachedRegistry
+            => ModSystemCache.Get(entity.Api as ICoreServerAPI, ref registryCache);
+
         private double lastThoughtAt = double.NegativeInfinity;
         private readonly float stagger;
 

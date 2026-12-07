@@ -308,7 +308,7 @@ namespace FoundriesFrontiers
             int want = FFConfig.Current.Work.SaplingsPerTree;
             if (want <= 0) return saplings;
 
-            var catalogue = entity.Api.ModLoader.GetModSystem<WorldCatalogue>();
+            var catalogue = CachedCatalogue;
             if (catalogue?.HasSaplings != true) return saplings;
 
             Block sapling = catalogue.SaplingForLog(log, entity.World.Rand);

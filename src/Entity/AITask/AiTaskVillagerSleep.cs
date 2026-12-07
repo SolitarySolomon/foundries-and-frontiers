@@ -295,7 +295,7 @@ namespace FoundriesFrontiers
 
         private BlockPos FindBed()
         {
-            var registry = (entity.Api as ICoreServerAPI)?.ModLoader.GetModSystem<VillageRegistry>();
+            var registry = CachedRegistry;
             Village village = registry?.Get(Villager.VillageId);
             if (village == null) return null;
 

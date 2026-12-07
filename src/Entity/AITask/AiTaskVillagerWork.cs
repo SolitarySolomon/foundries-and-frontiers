@@ -199,7 +199,16 @@ namespace FoundriesFrontiers
 
         protected ICoreServerAPI Sapi => entity.Api as ICoreServerAPI;
 
-        protected VillageRegistry Registry => Sapi?.ModLoader.GetModSystem<VillageRegistry>();
+        protected VillageRegistry Registry => CachedRegistry;
+
+        private ResourceTable tableCache;
+        private WorldCatalogue catalogueCache;
+
+        /// <summary>The storehouse resource table, looked up once.</summary>
+        protected ResourceTable CachedTable => ModSystemCache.Get(Sapi, ref tableCache);
+
+        /// <summary>The world catalogue, looked up once.</summary>
+        protected WorldCatalogue CachedCatalogue => ModSystemCache.Get(Sapi, ref catalogueCache);
 
         protected Village Home => Registry?.Get(Villager?.VillageId ?? 0);
 
@@ -840,7 +849,7 @@ namespace FoundriesFrontiers
         protected bool HoldsTradeTool()
         {
             if (!HoldsToolThatWears()) return false;
-            EnumTool? wants = Sapi?.ModLoader.GetModSystem<WorldCatalogue>()?.ToolFor(Villager.Trade)?.Tool;
+            EnumTool? wants = CachedCatalogue?.ToolFor(Villager.Trade)?.Tool;
             return wants == null || entity.RightHandItemSlot.Itemstack.Collectible.Tool == wants;
         }
 
@@ -956,7 +965,7 @@ namespace FoundriesFrontiers
         {
             if (stack == null || stack.StackSize <= 0) return 0;
 
-            var table = Sapi?.ModLoader.GetModSystem<ResourceTable>();
+            var table = CachedTable;
             if (table != null && table.Classify(stack) == null) return 0;
 
             return Villager.TryCarry(stack);
@@ -974,7 +983,7 @@ namespace FoundriesFrontiers
         {
             if (block == null) return false;
 
-            var table = Sapi?.ModLoader.GetModSystem<ResourceTable>();
+            var table = CachedTable;
             if (table == null) return true;
 
             ItemStack[] drops = block.GetDrops(entity.World, pos, null);
@@ -1000,7 +1009,7 @@ namespace FoundriesFrontiers
             ItemStack[] drops = block.GetDrops(entity.World, pos, null);
             if (drops == null || drops.Length == 0) return true;
 
-            var table = Sapi?.ModLoader.GetModSystem<ResourceTable>();
+            var table = CachedTable;
             ItemStack held = Villager.CarriedStack;
 
             bool anythingUseful = false;

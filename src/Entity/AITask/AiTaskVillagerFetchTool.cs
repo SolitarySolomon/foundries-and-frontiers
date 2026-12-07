@@ -44,7 +44,7 @@ namespace FoundriesFrontiers
 
         private ICoreServerAPI Sapi => entity.Api as ICoreServerAPI;
 
-        private VillageRegistry Registry => Sapi?.ModLoader.GetModSystem<VillageRegistry>();
+        private VillageRegistry Registry => CachedRegistry;
 
         private Village Home => Registry?.Get(Villager?.VillageId ?? 0);
 
