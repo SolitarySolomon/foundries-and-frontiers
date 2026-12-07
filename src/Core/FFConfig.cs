@@ -362,13 +362,15 @@ namespace FoundriesFrontiers
             ///   calendar speed. A 2,880 second day is 2,765 saturation active, 691 idle.
             /// - A field is 13 by 13, 169 squares, 165 once its four wells are in.
             /// - A carrot square gives 11 carrots at 100 satiety each, every 1.03 months,
-            ///   9.3 days at the default 9 days a month. Onion and parsnip are close;
-            ///   spelt and rye give 5.5 to 6 grain over 1.78 months, about half.
-            /// - So a carrot field yields about 19,600 saturation a day while it grows,
-            ///   enough for about 7 people, and a grain field about 3.
-            /// The default of 3 assumes grain-like yields and is the conservative end. It
-            /// does not yet account for winter, when nothing grows; that is the first
-            /// thing to check in play.
+            ///   9.3 days at the default 9 days a month, about 118 a day. Onion and parsnip
+            ///   are close. So a carrot field gives about 19,500 saturation a day while it
+            ///   grows, enough for about 7 people.
+            /// - Spelt and rye give 5.5 to 6 grain a square over 1.78 months (16 days),
+            ///   and raw grain is 60 satiety, not 100: about 22 a day a square, 3,700 a
+            ///   field, enough for about 1.3 people.
+            /// The mod does not yet make villagers eat, so nothing in play checks this.
+            /// The default of 3 is a design knob between the grain and the carrot figure,
+            /// not a measurement. It does not account for winter, when nothing grows.
             /// </summary>
             [JsonProperty] public float PeopleFedPerField = 3f;
 
