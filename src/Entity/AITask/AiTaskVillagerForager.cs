@@ -54,6 +54,15 @@ namespace FoundriesFrontiers
         /// first pickaxe costs. A small trickle by design, because loose stone is sparse
         /// and this job sits below every real one, so it stops the moment a pickaxe is in
         /// hand and the quarry outranks it.
+        ///
+        /// How long the trickle takes, from the 1.22.7 assets and this mod's defaults:
+        /// a loose native copper drops `nugget-nativecopper` at avg 2, var 1, so one to
+        /// three nuggets, and the metal pool weighs a nugget at 0.2. That is 0.4 metal a
+        /// find on average. A copper pickaxe costs `ToolMetalCostByTier[1]` = 6 metal and
+        /// `ToolWoodCost` = 2 wood, so about 15 finds of loose copper. Loose tin
+        /// (cassiterite) and the rest are nuggets at the same 0.2; the iron ores are
+        /// worth 0.4 a nugget, but a village cannot work iron that early. Rubble is not
+        /// part of it: see IsTarget.
         /// </summary>
         protected override bool ServesTrade(EnumTrade trade)
         {
@@ -66,6 +75,23 @@ namespace FoundriesFrontiers
                // A lumberjack with no axe cannot fell anything either, and a stone axe is
                // paid for in stone, which is what foraging brings in.
                || (trade == EnumTrade.Lumberjack && entity.RightHandItemSlot?.Itemstack?.Collectible is not ItemAxe);
+
+        /// <summary>
+        /// Whether a block code is one of the loose things worldgen scatters on the
+        /// surface and a forager may pick up: stones, boulders, surface ore and sticks.
+        /// Code only, so the answer can be cached per block id.
+        /// </summary>
+        public static bool IsLooseCode(string path)
+        {
+            if (path == null) return false;
+            return path.StartsWith("loosestones-")
+                || path.StartsWith("looseboulders-")
+                || path.StartsWith("looseores-")
+                // Sticks are wood (0.25 each), and every tool costs 2 wood for its handle.
+                // Without them a bare-handed lumberjack in a village with no wood could
+                // never pay for the axe that would bring wood in.
+                || path.StartsWith("loosestick-");
+        }
 
         protected override bool IsTarget(Block block, BlockPos pos)
         {
@@ -82,26 +108,26 @@ namespace FoundriesFrontiers
 
             // Stone lying loose on the ground. This is where a village's first stone
             // comes from, and until the quarry and the mine exist it is where nearly all
-            // of it comes from. Boulders and rubble give five to seven each, which is
-            // enough to keep the cairn standing and put a few stone tools on the rack.
+            // of it comes from. A boulder gives two to eight stone, which is enough to
+            // keep the cairn standing and put a few stone tools on the rack.
             //
             // Only what is loose. A forager must never take a bite out of the bedrock:
             // that is the quarrier's job, on ground the village has actually claimed.
+            //
+            // **No rubble.** This list used to say `looserubble`, which is the name of
+            // the file and not of the block: in 1.22.7 rubble is `rocktyped-rubble-*`,
+            // a BlockRockTyped whose rock and shape live in a block entity. It is never
+            // wild scatter either. Worldgen places it only inside ruins and dungeon
+            // tiles, as part of the structure. So the prefix matched nothing, and the
+            // right fix is to keep it that way: a block entity the village does not own
+            // is never broken, and a ruin is somebody's find.
             //
             // Kept per block id (see BlockIdCache): the test reads nothing but the code,
             // and this runs for every block of every scan, as several culture-aware
             // StartsWith calls when it was worked out each time.
             bool loose = looseCodes.TryGet(block, out bool knownLoose)
                 ? knownLoose
-                : looseCodes.Remember(block,
-                       path.StartsWith("loosestones")
-                    || path.StartsWith("looseboulders")
-                    || path.StartsWith("looserubble")
-                    || path.StartsWith("looseores")
-                    // Sticks are wood (0.25 each), and every tool costs 2 wood for its handle.
-                    // Without them a bare-handed lumberjack in a village with no wood could
-                    // never pay for the axe that would bring wood in.
-                    || path.StartsWith("loosestick"));
+                : looseCodes.Remember(block, IsLooseCode(path));
 
             // Never out of a building. The village's own campfire is a ring of loose
             // boulders, and taking them was a broken building and stone for nothing.
