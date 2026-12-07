@@ -1544,30 +1544,52 @@ namespace FoundriesFrontiers
             // tools a day gets its workers back on their feet four times as fast after a
             // bad week.
             int smiths = 0;
-            var wanted = new List<EnumTrade>();
+            var catalogue = sapi.ModLoader.GetModSystem<WorldCatalogue>();
+
+            // One entry per bare-handed worker, not per trade. Several trades share a
+            // tool kind (axe: lumberjack, forester, charcoal burner; knife: forager,
+            // tanner, cook, preserver), so the question is per kind: how many workers of
+            // it have nothing in hand, against how many of it are waiting on the rack.
+            var wanted = new List<(EnumTrade Trade, EnumTool Kind)>();
 
             foreach (FFVillager v in LoadedMembers(village.Id))
             {
                 if (v.Trade == EnumTrade.Smith) smiths++;
-                if (v.ToolStack == null && !wanted.Contains(v.Trade)) wanted.Add(v.Trade);
+                if (v.ToolStack != null) continue;
+
+                EnumTool? kind = catalogue?.ToolFor(v.Trade, village.Tier)?.Tool;
+                if (kind != null) wanted.Add((v.Trade, kind.Value));
             }
 
             if (wanted.Count == 0) return;
 
+            var onRack = new Dictionary<EnumTool, int>();
+            foreach (var kv in village.ToolRack)
+            {
+                if (kv.Value <= 0) continue;
+                EnumTool? kind = sapi.World.GetItem(new AssetLocation(kv.Key))?.Tool;
+                if (kind == null) continue;
+                onRack.TryGetValue(kind.Value, out int n);
+                onRack[kind.Value] = n + kv.Value;
+            }
+
             int canMake = Math.Max(cfg.ToolsPerDayWithoutSmith, smiths * cfg.ToolsPerDayPerSmith);
             int made = 0;
 
-            // Make what is actually wanted, which is the trades of whoever is currently
+            // Make what is actually wanted, which is the tools of whoever is currently
             // bare handed. No point knapping hoes for a village of lumberjacks.
-            foreach (EnumTrade trade in wanted)
+            foreach (var (trade, kind) in wanted)
             {
                 if (made >= canMake || village.ToolsInStock >= cfg.ToolRackCap) break;
 
-                // Not while one is already waiting on the rack. A bare-handed worker who
-                // had not collected yesterday's tool (a stand-down, the tether, a busier
-                // task) got another made every day up to the rack cap, and in the copper
-                // bootstrap each duplicate pickaxe is all that foraging over again.
-                if (RackHasToolFor(village, trade)) continue;
+                // Covered by one already waiting on the rack. A bare-handed worker who had
+                // not collected yesterday's tool (a stand-down, the tether, a busier task)
+                // used to get another made every day up to the rack cap.
+                if (onRack.TryGetValue(kind, out int spare) && spare > 0)
+                {
+                    onRack[kind] = spare - 1;
+                    continue;
+                }
 
                 if (TryMakeTool(village, trade, out string why)) made++;
                 else sapi.Logger.VerboseDebug("[F&F] {0} did not make a tool: {1}", village.Name, why);
