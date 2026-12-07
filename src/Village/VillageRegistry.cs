@@ -1264,6 +1264,7 @@ namespace FoundriesFrontiers
             EnsureFoundingSeed(v);
 
             ReleaseClaimedGround(v);
+            RecheckHeldFacilities(v);
             PruneFacilities(v);
             AssignBeds(v);
             AgePlots(v);
@@ -2243,12 +2244,24 @@ namespace FoundriesFrontiers
                 return null;
             }
 
+            // Where the old crate stood, if one was cleared, so it can be put back when no new
+            // spot takes: replacing a crate with nothing is worse than keeping the old one.
+            BlockPos clearedFrom = null;
+
             // Clear whatever is at the recorded spot first. A crate left in a bad state by
             // an older build would otherwise sit there refusing to be replaced.
             if (village.HasStorehouse)
             {
                 var was = new BlockPos(village.StorehouseX, village.StorehouseY, village.StorehouseZ, 0);
                 if (!IsChunkLoaded(was.X, was.Y, was.Z)) return null;
+
+                // Taking it out is a block change at its spot, so not on land claimed since.
+                LandClaim overOld = LandClaims.BlockingAt(village, was.X, was.Y, was.Z);
+                if (overOld != null)
+                {
+                    refusal = "the storehouse stands on land now claimed by " + LandClaims.OwnerName(overOld) + ", so it is left as it is";
+                    return null;
+                }
                 if (ba.GetBlockEntity(was) is BlockEntityStorehouse stale && !stale.Abandoned
                     && (stale.VillageId == village.Id || stale.VillageId == 0))
                 {
@@ -2256,6 +2269,7 @@ namespace FoundriesFrontiers
                     // removed with them still on it would spill that copy on the ground.
                     stale.Inventory?.Clear();
                     ba.SetBlock(0, was);
+                    clearedFrom = was;
                 }
                 village.HasStorehouse = false;
             }
@@ -2302,6 +2316,7 @@ namespace FoundriesFrontiers
                         if (ba.GetBlock(pos)?.BlockId == crate.BlockId) ba.SetBlock(0, pos);
                         sapi.Logger.Warning("[F&F] {0}'s storehouse did not take at {1}. Nothing was placed.", village.Name, pos);
                         refusal = "the storehouse would not stand at " + pos;
+                        if (clearedFrom != null) RestoreStorehouse(village, clearedFrom);
                         return null;
                     }
 
@@ -2320,6 +2335,12 @@ namespace FoundriesFrontiers
             }
 
             sapi.Logger.Notification("[F&F] No room for {0}'s storehouse near {1}.", village.Name, village.Centre);
+
+            // Nothing took. Put the old crate back where it was rather than leave none.
+            if (clearedFrom != null && RestoreStorehouse(village, clearedFrom))
+            {
+                sapi.Logger.Notification("[F&F] Put {0}'s old storehouse back at {1}.", village.Name, clearedFrom);
+            }
             refusal = claimedSpots == tried
                 ? "every spot two to four blocks out from the centre is on claimed land"
                 : claimedSpots > 0 && taken + claimedSpots == tried
@@ -2798,6 +2819,9 @@ namespace FoundriesFrontiers
             v.ToolRack ??= new Dictionary<string, int>();
             v.ViableSeeds ??= new List<string>();
             v.ViableSeeds.RemoveAll(s => s == null);
+
+            v.ClaimHeldFacilities ??= new List<int[]>();
+            v.ClaimHeldFacilities.RemoveAll(p => p == null || p.Length < 3);
         }
 
         private void OnGameWorldSave()

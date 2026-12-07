@@ -43,11 +43,15 @@ namespace FoundriesFrontiers
         [JsonProperty] public string FounderName;
 
         /// <summary>
-        /// Set when a bed or workstation was left unfiled, or dropped, because a land claim
-        /// covered it. While set, every change to the claims rescans the facilities, so they
-        /// come back when the claim goes. Saved, so that still happens after a restart.
+        /// Positions of beds and workstations left unfiled, or dropped, because a land claim
+        /// covered them, as x, y, z. Each is looked at again on every claim change and once
+        /// a day, and filed again once the claim lets the village use it and its chunk is
+        /// loaded. Saved, so a claim removed while the village is unloaded, or across a
+        /// restart, still gives the bed back. A list of positions rather than a full rescan,
+        /// because a player's own claimed house inside the village radius stays on it for
+        /// good and a full walk on every claim edit is a million blocks at tier 5.
         /// </summary>
-        [JsonProperty] public bool FacilitiesHeldByClaim;
+        [JsonProperty] public List<int[]> ClaimHeldFacilities = new List<int[]>();
 
         /// <summary>
         /// The wood the trees round here are made of, and the rock underneath.

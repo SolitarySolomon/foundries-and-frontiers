@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using Vintagestory.API.Common;
+using Vintagestory.API.MathTools;
 
 namespace FoundriesFrontiers
 {
@@ -43,18 +44,16 @@ namespace FoundriesFrontiers
             // have to know that.
             foreach (Village v in new List<Village>(byId.Values))
             {
-                ReleaseClaimedGround(v);
-
-                // Beds and workstations held back by a claim come back when it goes, or
-                // shrinks off them. Nothing else would file them again short of a new
-                // building or a tier change. Only where the ground is loaded, because that
-                // is all a scan can see; the flag waits for a later change otherwise. The
-                // scan sets the flag again for anything a claim still covers.
-                if (v.FacilitiesHeldByClaim && IsLoaded(v))
+                // One village throwing must not keep the rest from hearing about this change:
+                // the version has already been marked seen. The daily pass retries it.
+                try
                 {
-                    v.FacilitiesHeldByClaim = false;
-                    ScanFacilities(v);
-                    AssignBeds(v);
+                    ReleaseClaimedGround(v);
+                    RecheckHeldFacilities(v);
+                }
+                catch (System.Exception e)
+                {
+                    sapi.Logger.Warning("[F&F] Could not check {0} against the land claims: {1}", v?.Name, e.Message);
                 }
             }
         }
@@ -115,7 +114,7 @@ namespace FoundriesFrontiers
                     LandClaim claim = LandClaims.BlockingAt(village, f.X, f.Y, f.Z, ClaimAccess.Use);
                     if (claim == null) continue;
                     DropFacility(village, f);
-                    village.FacilitiesHeldByClaim = true;
+                    HoldForClaim(village, f.X, f.Y, f.Z);
                     lines.Add("the " + f.Kind.ToString().ToLowerInvariant() + " at " + f.X + ", " + f.Y + ", " + f.Z
                               + ", now land claimed by " + LandClaims.OwnerName(claim));
                 }
@@ -133,6 +132,60 @@ namespace FoundriesFrontiers
                 : village.Name + " has let go of " + lines.Count + " places on claimed land: " + string.Join("; ", lines) + ".";
             TellNear(village, told);
             return lines.Count;
+        }
+
+        /// <summary>Notes a bed or workstation position a claim keeps from the village.</summary>
+        private static void HoldForClaim(Village v, int x, int y, int z)
+        {
+            if (v == null) return;
+            v.ClaimHeldFacilities ??= new List<int[]>();
+            foreach (int[] p in v.ClaimHeldFacilities)
+            {
+                if (p != null && p.Length >= 3 && p[0] == x && p[1] == y && p[2] == z) return;
+            }
+            v.ClaimHeldFacilities.Add(new[] { x, y, z });
+        }
+
+        /// <summary>
+        /// Files again every held position whose claim now lets the village use it, where
+        /// its chunk is loaded. A position whose block is no longer a bed or workstation is
+        /// simply forgotten. A position still claimed, or not loaded, stays held. Cheap: a
+        /// claim test per position, and a block read only for the ones let go. Returns how
+        /// many came back.
+        /// </summary>
+        /// <summary>For the founder command: RecheckHeldFacilities, from outside.</summary>
+        public int RecheckClaimHeld(Village v) => RecheckHeldFacilities(v);
+
+        private int RecheckHeldFacilities(Village v)
+        {
+            List<int[]> held = v?.ClaimHeldFacilities;
+            if (held == null || held.Count == 0) return 0;
+
+            int filed = 0;
+            for (int i = held.Count - 1; i >= 0; i--)
+            {
+                int[] p = held[i];
+                if (p == null || p.Length < 3) { held.RemoveAt(i); continue; }
+                if (!LandClaims.Allows(v, p[0], p[1], p[2], ClaimAccess.Use)) continue;
+                if (!IsChunkLoaded(p[0], p[1], p[2])) continue;
+
+                held.RemoveAt(i);
+                var pos = new BlockPos(p[0], p[1], p[2], 0);
+                if (FacilityAt(v, pos) != null) continue;
+
+                // The same path a player placing a bed takes: recognised, in the band, in
+                // this village's claim, and filed once.
+                ReconcileFacilityAt(pos, true);
+                if (FacilityAt(v, pos) != null) filed++;
+            }
+
+            if (filed > 0)
+            {
+                AssignBeds(v);
+                sapi.Logger.Notification("[F&F] {0} took back {1} bed(s) or workstation(s) a land claim no longer covers.",
+                    v.Name, filed);
+            }
+            return filed;
         }
 
         /// <summary>
