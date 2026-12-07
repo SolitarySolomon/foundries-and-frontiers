@@ -134,6 +134,9 @@ namespace FoundriesFrontiers
 
             if (api.Side == EnumAppSide.Server)
             {
+                inventory.IsSealed = () => !Abandoned && VillageId != 0
+                    && Registry?.IsUnrecordedStorehouse(this) == true;
+
                 RebuildFromLedger();
 
                 // A crate loading with the id of a village that no longer exists is either

@@ -26,6 +26,7 @@ namespace FoundriesFrontiers
         {
             if (stack == null) return false;
             if (table == null) return false;
+            if (inventory is StorehouseInventory s && s.IsSealed != null && s.IsSealed()) return false;
             return table.Classify(stack) == Pool;
         }
 
@@ -96,6 +97,13 @@ namespace FoundriesFrontiers
         /// Set by the block entity, which is the only thing that knows.
         /// </summary>
         public Func<bool> IsMirror;
+
+        /// <summary>
+        /// Says whether the crate takes nothing at all: one carrying a village's id that is not
+        /// the crate on record. Its shelves are emptied on every rebuild, so anything a hopper
+        /// pushed into it would be deleted, not credited. Set by the block entity, server side.
+        /// </summary>
+        public Func<bool> IsSealed;
 
         /// <summary>
         /// Nothing on a ledger's shelf ages.

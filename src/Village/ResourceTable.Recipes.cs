@@ -280,6 +280,17 @@ namespace FoundriesFrontiers
         {
             if (c?.Code == null || ReferenceEquals(c, forWhat)) return null;
 
+            // Something further up that is still being priced is never priced at its own
+            // weight. Falling back to the weight here let sawing a planks block back down
+            // price a plank at the block's weight over four, which is the sixteen planks a
+            // log this whole file exists to stop. The route is dropped, and the answer
+            // above it is marked as having leaned on the ancestor so it is not memoised.
+            if (making.Contains(c))
+            {
+                leaned.Add(c);
+                return null;
+            }
+
             HashSet<CollectibleObject> l = NewSet();
             float? r = Make(c, mode, depth + 1, l);
             // A route through forWhat came back null inside Make, because forWhat is in
@@ -288,7 +299,14 @@ namespace FoundriesFrontiers
             // its weight must not stand in for it. Refusing whenever forWhat was touched at
             // all left a planks block unpriced: the plank leans on the block through sawing
             // the block back down, though its own cost comes from the log.
-            if (r == null && l.Contains(forWhat)) return null;
+            if (r == null && l.Contains(forWhat))
+            {
+                // Still report any other ancestor it leaned on, or forWhat could be memoised
+                // with a route that was only missing because that ancestor was in progress.
+                l.Remove(forWhat);
+                leaned.UnionWith(l);
+                return null;
+            }
 
             leaned.UnionWith(l);
             float? w = WeightOf(c);
