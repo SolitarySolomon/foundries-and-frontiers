@@ -552,7 +552,7 @@ namespace FoundriesFrontiers
         {
             if (block == null || block.Id == 0) return null;
 
-            ItemStack[] drops = block.GetDrops(entity.World, pos, null);
+            ItemStack[] drops = SafeDrops.Of(block, entity.World, pos);
             if (drops == null) return null;
 
             var table = Sapi?.ModLoader.GetModSystem<ResourceTable>();

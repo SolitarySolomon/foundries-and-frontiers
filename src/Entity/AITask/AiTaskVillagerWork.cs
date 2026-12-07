@@ -974,7 +974,7 @@ namespace FoundriesFrontiers
             var table = Sapi?.ModLoader.GetModSystem<ResourceTable>();
             if (table == null) return true;
 
-            ItemStack[] drops = block.GetDrops(entity.World, pos, null);
+            ItemStack[] drops = SafeDrops.Of(block, entity.World, pos);
             if (drops == null) return false;
 
             foreach (ItemStack drop in drops)
@@ -994,7 +994,7 @@ namespace FoundriesFrontiers
             if (!Villager.IsCarrying) return true;
             if (block == null) return true;
 
-            ItemStack[] drops = block.GetDrops(entity.World, pos, null);
+            ItemStack[] drops = SafeDrops.Of(block, entity.World, pos);
             if (drops == null || drops.Length == 0) return true;
 
             var table = Sapi?.ModLoader.GetModSystem<ResourceTable>();
@@ -1041,7 +1041,7 @@ namespace FoundriesFrontiers
             // would have opened a free-material hole with no warning.
             if (!ToolIsGoodEnough(block, pos)) return 0;
 
-            ItemStack[] drops = block.GetDrops(entity.World, pos, null) ?? Array.Empty<ItemStack>();
+            ItemStack[] drops = SafeDrops.Of(block, entity.World, pos) ?? Array.Empty<ItemStack>();
 
             // Break it with a drop multiplier of zero, because we have already taken the
             // drops above and are about to put them in the villager's hands. Breaking it

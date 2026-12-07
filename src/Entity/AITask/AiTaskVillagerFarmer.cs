@@ -162,7 +162,7 @@ namespace FoundriesFrontiers
             Block block = ba.GetBlock(pos);
             if (block == null || block.Id == 0) return false;
 
-            ItemStack[] drops = block.GetDrops(entity.World, pos, null) ?? Array.Empty<ItemStack>();
+            ItemStack[] drops = SafeDrops.Of(block, entity.World, pos) ?? Array.Empty<ItemStack>();
 
             // Which crop this was, and whether the weather is what killed it, read before
             // the block entity holding both goes away.
