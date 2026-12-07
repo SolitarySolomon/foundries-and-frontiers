@@ -272,10 +272,10 @@ namespace FoundriesFrontiers
                         .HandleWith(args => OnVillageJoin(sapi, args))
                     .EndSubCommand()
                     .BeginSubCommand("founder")
-                        .WithDescription("Name who founded a village, for land claims. /ff village founder [id] [me|none]")
+                        .WithDescription("Name who founded a village, for land claims. /ff village founder [me|none] [id]")
                         .RequiresPlayer()
-                        .WithArgs(sapi.ChatCommands.Parsers.OptionalInt("id", 0),
-                                  sapi.ChatCommands.Parsers.OptionalWord("who"))
+                        .WithArgs(sapi.ChatCommands.Parsers.OptionalWord("who"),
+                                  sapi.ChatCommands.Parsers.OptionalInt("id", 0))
                         .HandleWith(args => OnVillageFounder(sapi, args))
                     .EndSubCommand()
                     .BeginSubCommand("leave")
@@ -1665,6 +1665,10 @@ namespace FoundriesFrontiers
         }
 
         /// <summary>
+        /// The word first and the id second: an optional int parser given "me" fails the
+        /// whole command rather than being skipped (ChatCommandImpl, decompiled).
+        /// </summary>
+        /// <summary>
         /// Sets or clears a village's founder. Villages from before 0.19.0 have none, so
         /// every land claim stops them, the founder's own included; this is how they get
         /// one. Only the caller can be named, so nobody can tie a village to somebody
@@ -1676,7 +1680,11 @@ namespace FoundriesFrontiers
             if (player?.Entity == null) return TextCommandResult.Error("No player entity.");
 
             var reg = Registry(sapi);
-            int id = (int)args[0];
+            int id = (int)args[1];
+            string who = (args[0] as string)?.Trim().ToLowerInvariant();
+
+            // /ff village founder 3 reports on village 3.
+            if (who != null && int.TryParse(who, out int asId)) { id = asId; who = null; }
             BlockPos here = player.Entity.Pos.AsBlockPos;
             Village v = id > 0 ? reg.Get(id) : reg.VillageAt(here) ?? reg.Nearest(here, 200);
             if (v == null)
@@ -1684,7 +1692,6 @@ namespace FoundriesFrontiers
                 return TextCommandResult.Error(id > 0 ? "No village with id " + id + "." : "No village within 200 blocks.");
             }
 
-            string who = (args[1] as string)?.Trim().ToLowerInvariant();
             if (string.IsNullOrEmpty(who))
             {
                 return TextCommandResult.Success(v.Name + " (#" + v.Id + ") was founded by "
@@ -1706,8 +1713,15 @@ namespace FoundriesFrontiers
             // The founder decides which claims stop the village, so look again now rather
             // than at the next claim change.
             int released = reg.ReleaseClaimedGround(v);
+            int back = reg.RecheckClaimHeld(v);
+            bool open = FFConfig.Current.LandClaims?.FounderClaimsOpen ?? false;
             return TextCommandResult.Success(v.Name + " (#" + v.Id + ") now has "
-                + (v.FounderUid == null ? "no founder on record, so every land claim stops it" : player.PlayerName + " as its founder")
+                + (v.FounderUid == null
+                    ? "no founder on record, so every land claim stops it"
+                    : player.PlayerName + " as its founder" + (open
+                        ? ", whose own land claims it may work in"
+                        : ", though LandClaims.FounderClaimsOpen is off, so their claims still stop it"))
+                + (back > 0 ? ". It took back " + back + " bed(s) or workstation(s)" : "")
                 + (released > 0 ? ". It let go of " + released + " place(s) on claimed land." : "."));
         }
 
