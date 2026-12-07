@@ -88,7 +88,7 @@ namespace FoundriesFrontiers
         private VillageBuildSite TryStartAnUpgrade(Village village, bool affordable, out string error)
         {
             error = null;
-            HashSet<int> gaveUpOn = GaveUpOnRecently(village);
+            Dictionary<int, bool> gaveUpOn = GaveUpOnRecently(village);
 
             foreach ((VillageBuildSite old, List<BuildingPlan> targets) in UpgradeCandidates(village))
             {
@@ -96,7 +96,11 @@ namespace FoundriesFrontiers
                 {
                     bool canPay = BuildingCatalogue.CanAfford(village, plan);
                     if (canPay != affordable) continue;
-                    if (!canPay && gaveUpOn.Contains(old.Id)) continue;
+                    // Waited out for money: skipped unless it can pay now. Given up for any
+                    // other reason (stuck on something, would not come down): skipped for the
+                    // window regardless, since the refund makes it affordable at once and it
+                    // would be sited and paid for again the next morning.
+                    if (gaveUpOn.TryGetValue(old.Id, out bool forMoney) && (!forMoney || !canPay)) continue;
 
                     VillageBuildSite site = StartUpgrade(village, old, plan, out string why);
                     if (site != null) return site;
@@ -107,21 +111,26 @@ namespace FoundriesFrontiers
         }
 
         /// <summary>
-        /// The buildings whose replacement this village gave up waiting for inside the
-        /// waiting window, by the old building's site id.
+        /// The buildings whose replacement this village gave up on inside the waiting window,
+        /// by the old building's site id, each with whether it was given up for want of
+        /// materials (true) or for anything else (false).
         /// </summary>
-        private HashSet<int> GaveUpOnRecently(Village village)
+        private Dictionary<int, bool> GaveUpOnRecently(Village village)
         {
-            var ids = new HashSet<int>();
+            var ids = new Dictionary<int, bool>();
             if (village?.BuildSites == null) return ids;
 
             double now = sapi.World.Calendar.TotalDays;
             double window = FFConfig.Current.Build.WaitingGiveUpDays;
             foreach (VillageBuildSite s in village.BuildSites)
             {
-                if (!s.GaveUpWaiting || s.AbandonedTotalDays < 0 || s.ReplacesSiteId == 0) continue;
+                if (s.State != EnumBuildState.Abandoned || s.AbandonedTotalDays < 0 || s.ReplacesSiteId == 0) continue;
                 double ago = now - s.AbandonedTotalDays;
-                if (ago >= 0 && ago < window) ids.Add(s.ReplacesSiteId);
+                if (ago < 0 || ago >= window) continue;
+                // Any reason other than money wins: that one is not cured by saving up.
+                ids[s.ReplacesSiteId] = ids.TryGetValue(s.ReplacesSiteId, out bool was)
+                    ? was && s.GaveUpWaiting
+                    : s.GaveUpWaiting;
             }
             return ids;
         }
@@ -324,12 +333,12 @@ namespace FoundriesFrontiers
 
                         Block fluid = ba.GetBlock(pos, BlockLayersAccess.Fluid);
                         if (fluid != null && fluid.Id != 0 && fluid.IsLiquid()
-                            && !IsOwn(own, x, y + dy, z, fluid.BlockId))
+                            && !IsOwn(own, x, y + dy, z, fluid))
                             return "there is water in the old building";
 
                         Block b = ba.GetBlock(pos, BlockLayersAccess.Solid);
                         if (b == null || b.Id == 0) continue;
-                        if (IsOwn(own, x, y + dy, z, b.BlockId))
+                        if (IsOwn(own, x, y + dy, z, b))
                         {
                             if (HoldsSomething(pos)) return "the " + b.Code?.ToShortString() + " at " + pos + " has things in it";
                             continue;
@@ -338,6 +347,19 @@ namespace FoundriesFrontiers
                         return "a " + b.Code?.ToShortString() + " that is not the village's is in the old building at " + pos;
                     }
                 }
+            }
+
+            // The whole of the old building comes down, not only the part the new one covers,
+            // so a container of its own outside the overlap is asked too.
+            foreach (KeyValuePair<(int, int, int), (Block Local, Block Authored)> e in own)
+            {
+                (int ox, int oy, int oz) = e.Key;
+                if (ox >= x0 && ox <= x1 && oz >= z0 && oz <= z1 && oy >= y && oy < y + h) continue;
+                pos.Set(ox, oy, oz);
+                if (!ba.IsValidPos(pos) || ba.GetChunkAtBlockPos(pos) == null) continue;
+                Block b = ba.GetBlock(pos, BlockLayersAccess.Solid);
+                if (!IsOwn(own, ox, oy, oz, b)) continue;
+                if (HoldsSomething(pos)) return "the " + b.Code?.ToShortString() + " at " + pos + " has things in it";
             }
             return null;
         }
@@ -348,20 +370,43 @@ namespace FoundriesFrontiers
         /// because the village's wood and rock are read when it is placed and a building put up
         /// before they were known, or before they changed, stands in the plan's oak and granite.
         /// </summary>
-        private Dictionary<(int, int, int), (int Local, int Authored)> OwnBlocksOf(Village village, VillageBuildSite old, BuildingPlan oldPlan)
+        private Dictionary<(int, int, int), (Block Local, Block Authored)> OwnBlocksOf(Village village, VillageBuildSite old, BuildingPlan oldPlan)
         {
-            var own = new Dictionary<(int, int, int), (int, int)>();
+            var own = new Dictionary<(int, int, int), (Block, Block)>();
             foreach ((BlockPos o, Block authored) in oldPlan.LayoutFor(sapi.World, old.Rotation))
             {
                 if (authored == null || authored.Id == 0) continue;
                 Block b = MaterialRemap.Localise(sapi.World, authored, village.WoodType, village.RockType);
-                own[(old.X + o.X, old.Y + o.Y, old.Z + o.Z)] = (b.BlockId, authored.BlockId);
+                own[(old.X + o.X, old.Y + o.Y, old.Z + o.Z)] = (b, authored);
             }
             return own;
         }
 
-        private static bool IsOwn(Dictionary<(int, int, int), (int Local, int Authored)> own, int x, int y, int z, int blockId)
-            => own.TryGetValue((x, y, z), out var ids) && (ids.Local == blockId || ids.Authored == blockId);
+        private static bool IsOwn(Dictionary<(int, int, int), (Block Local, Block Authored)> own, int x, int y, int z, Block there)
+            => own.TryGetValue((x, y, z), out var ids) && (SameKind(there, ids.Local) || SameKind(there, ids.Authored));
+
+        private static readonly string[] MaterialKeys = { "wood", "rock" };
+
+        /// <summary>
+        /// Whether the block standing here is the plan's block, allowing for the states a
+        /// block takes on by itself once placed: snow settling on a fence or on boulders, a
+        /// firepit being lit. Those change the code and not what it is. Same domain, same
+        /// first code part, and the same wood and rock where the plan's block has one, so a
+        /// player's birch fence where the village's oak one stood is not taken.
+        /// </summary>
+        private static bool SameKind(Block there, Block expected)
+        {
+            if (there == null || expected == null || there.Id == 0) return false;
+            if (there.BlockId == expected.BlockId) return true;
+            if (there.Code == null || expected.Code == null) return false;
+            if (there.Code.Domain != expected.Code.Domain || there.Code.FirstCodePart() != expected.Code.FirstCodePart()) return false;
+            foreach (string key in MaterialKeys)
+            {
+                string want = expected.Variant?[key];
+                if (want != null && there.Variant?[key] != want) return false;
+            }
+            return true;
+        }
 
         /// <summary>Whether the block entity here has an inventory with anything in it.</summary>
         private bool HoldsSomething(BlockPos pos)
@@ -460,6 +505,16 @@ namespace FoundriesFrontiers
             done = false;
             IBlockAccessor ba = sapi.World.BlockAccessor;
             var layout = oldPlan.LayoutFor(sapi.World, old.Rotation);
+
+            // Built against a different layout (a mod added or removed, the schematic
+            // re-exported): the offsets no longer point at its blocks, so a pass would find
+            // almost nothing and call it gone with the walls still up. Stop instead; giving up
+            // before a block came down hands the old building back whole.
+            if (old.LayoutCount > 0 && old.LayoutCount != layout.Count)
+            {
+                Stuck(village, site, "the old " + oldPlan.Name + " was built from a different layout than this world has");
+                return 0;
+            }
             float[] cap = old.PaidCost ?? oldPlan.LedgerCost;
             old.Salvaged ??= new float[VillageResources.Count];
             int toolTier = builder?.ToolTier ?? 0;
@@ -488,7 +543,7 @@ namespace FoundriesFrontiers
                 int layer = local.ForFluidsLayer ? BlockLayersAccess.Fluid : BlockLayersAccess.Solid;
                 Block there = ba.GetBlock(at, layer);
                 // Its own block as this village places it today, or as the plan was drawn.
-                if (there == null || (there.BlockId != local.BlockId && there.BlockId != authored.BlockId)) continue;
+                if (!SameKind(there, local) && !SameKind(there, authored)) continue;
 
                 standing[i] = there;
                 where[i] = at;

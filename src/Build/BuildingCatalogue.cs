@@ -879,7 +879,10 @@ namespace FoundriesFrontiers
 
                 // Never put up something the village would pull down again at once: a tier
                 // 1 village that ranked a shelter would build it, then replace it with a hovel.
-                if (UpgradeTargets(village, plan, countBuilt).Count > 0) continue;
+                // Asked without the targets' caps: a campfire whose commons firepit is built
+                // and at its cap has no target left, and would otherwise be ranked and put up
+                // again beside the firepit that replaced it.
+                if (UpgradeTargets(village, plan, null).Count > 0) continue;
 
                 // Lower need value is more urgent, and a higher tier building of the same
                 // need beats a lower one, so a village stops putting up hovels once it
