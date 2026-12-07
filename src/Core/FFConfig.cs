@@ -226,6 +226,20 @@ namespace FoundriesFrontiers
             [JsonProperty] public float RuinLootFraction = 0.4f;
 
             /// <summary>
+            /// Whether a village founded on a superflat world starts with the wood and
+            /// stone for its first camp. A vanilla superflat world has no trees, sticks or
+            /// loose stone, so without this a village there can never build anything.
+            /// The amount is read from the plans' own costs at founding, not set here.
+            /// </summary>
+            [JsonProperty] public bool SuperflatStartingStock = true;
+
+            /// <summary>
+            /// How many of its culture's tier 0 shelters the superflat starting stock pays
+            /// for, alongside one of each other tier 0 building. Clamped to 0 to 4.
+            /// </summary>
+            [JsonProperty] public int SuperflatStartingShelters = 2;
+
+            /// <summary>
             /// Food value of one serving of a cooked meal. A pot of stew is worth this
             /// times however many helpings are left in it, which is why a nearly empty
             /// pot and a full one are not worth the same to a village.

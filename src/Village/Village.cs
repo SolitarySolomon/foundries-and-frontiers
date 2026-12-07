@@ -91,6 +91,12 @@ namespace FoundriesFrontiers
         [JsonProperty] public bool SeedKitGranted;
 
         /// <summary>
+        /// Whether the superflat starting stock of wood and stone has been credited. Set
+        /// after the credit, never before, and only ever by founding.
+        /// </summary>
+        [JsonProperty] public bool StartingStockGranted;
+
+        /// <summary>
         /// Whether the one-off repair of crop deaths written down by the damage-counter
         /// bug has run (VillageRegistry.ForgetCascadeDeaths). Saved, so the repair never
         /// runs over deaths the fixed code recorded. A village founded by the fixed code
