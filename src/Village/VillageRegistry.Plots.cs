@@ -448,7 +448,7 @@ namespace FoundriesFrontiers
             {
                 for (int i = p.WorkerIds.Count - 1; i >= 0; i--)
                 {
-                    if (sapi.World.GetEntityById(p.WorkerIds[i]) is FFVillager) continue;
+                    if (sapi.World.GetEntityById(p.WorkerIds[i]) is FFVillager f && f.VillageId == village.Id) continue;
                     if (village.MemberIds.Contains(p.WorkerIds[i])) continue;   // just unloaded
                     p.WorkerIds.RemoveAt(i);
                 }

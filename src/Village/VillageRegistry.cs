@@ -659,8 +659,14 @@ namespace FoundriesFrontiers
             long id = villager.VillageId;
             if (id != 0)
             {
-                Get(id)?.MemberIds.Remove(villager.EntityId);
+                Village old = Get(id);
+                old?.MemberIds.Remove(villager.EntityId);
                 UntrackLoaded(villager, id);
+
+                // And off the old village's plot. Left there, a loaded villager stayed a
+                // worker of a plot in a village it no longer belongs to, which kept the
+                // plot full and stopped it ever ageing out.
+                if (old != null) ReleasePlot(old, villager.EntityId);
             }
 
             villager.VillageId = 0;
