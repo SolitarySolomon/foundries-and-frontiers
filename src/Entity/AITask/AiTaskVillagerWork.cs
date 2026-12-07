@@ -133,6 +133,29 @@ namespace FoundriesFrontiers
         private int failuresHere;
         private int idleStrikes;
 
+        /// <summary>
+        /// Targets given up on in a row because no walk to them would start. Reset the
+        /// moment one is reached. Drives the backoff and keeps the log to two lines.
+        /// </summary>
+        private int unreachableStreak;
+
+        /// <summary>When a re-ordered walk to the same target may be asked for again.</summary>
+        private double nextGotoRetryAt;
+
+        /// <summary>
+        /// How long a refused walk waits before the same target is asked for again. The
+        /// pathfinder remembers a refused start and goal for twenty seconds and answers
+        /// again at once, so retrying on the next tick, as this did, spent all four tries
+        /// on the cached refusal inside a second.
+        /// </summary>
+        private const double GotoRetrySec = 2;
+
+        /// <summary>Given-up targets in a row before the one summary line is logged.</summary>
+        private const int UnreachableStreakReport = 5;
+
+        /// <summary>The longest pause between targets during a run of unreachable ones.</summary>
+        private const double UnreachableBackoffMaxSec = 120;
+
         /// <summary>How long to leave it before trying to site a plot again after a failure.</summary>
         private const double PlotRetrySeconds = 30;
 
@@ -399,38 +422,75 @@ namespace FoundriesFrontiers
                 stepStartedAt = Now;
                 nextActionAt = Now + WorkTimeSec;
                 FaceTarget();
+                if (unreachableStreak >= UnreachableStreakReport)
+                {
+                    Note("reached work again after " + unreachableStreak + " unreachable target(s)");
+                }
+                unreachableStreak = 0;
                 return true;
             }
 
             if (Now - stepStartedAt > FFConfig.Current.Work.GiveUpAfterSec)
             {
                 Villager.CancelGoto();
-                Note("could not reach " + Target);
                 DevStats.Bump(StatGaveUpWalking);
-                Skip(Target, SkipUnreachableSec);
-                Target = null;
-                Step = EnumWorkStep.Choosing;
+                GiveUpOnTarget("could not reach " + Target + " in time");
                 return true;
             }
 
             // The walk ended without arriving. Ask again rather than standing here: a
             // single refused path used to leave a villager idle for the whole timeout.
-            if (Villager.GotoTarget == null)
+            // But not on the very next tick: the refusal is cached for the same start
+            // and goal, so an immediate retry is the same answer again.
+            if (Villager.GotoTarget == null && Now >= nextGotoRetryAt)
             {
                 failuresHere++;
                 if (failuresHere > 3)
                 {
-                    Note("gave up on " + Target + " after " + failuresHere + " tries");
-                    Skip(Target, SkipUnreachableSec);
-                    Target = null;
-                    failuresHere = 0;
-                    Step = EnumWorkStep.Choosing;
+                    GiveUpOnTarget("gave up on " + Target + " after " + failuresHere + " tries ("
+                                   + Villager.LastGotoResult + ")");
                     return true;
                 }
+                nextGotoRetryAt = Now + GotoRetrySec;
                 Villager.OrderGoto(Target, MoveSpeeds.Walk);
             }
 
             return true;
+        }
+
+        /// <summary>
+        /// Drops a target no walk will reach, and **backs off and goes quiet when it keeps
+        /// happening.**
+        ///
+        /// On a superflat world seven farmers each logged "gave up on x, 2, z after 4
+        /// tries" several times a second: every target in the field was refused, the
+        /// four retries all hit the pathfinder's cached refusal inside a second, and the
+        /// next target was chosen at once and refused the same way. Now the first give-up
+        /// of a run is logged, then one line at the fifth with the pathfinder's last
+        /// reason, and nothing more until a target is reached; and each give-up in a row
+        /// doubles the pause before the next target is chosen, from 5 seconds to 2
+        /// minutes.
+        /// </summary>
+        private void GiveUpOnTarget(string why)
+        {
+            unreachableStreak++;
+
+            if (unreachableStreak == 1) Note(why);
+            else if (unreachableStreak == UnreachableStreakReport)
+            {
+                Note("cannot reach any of its last " + unreachableStreak + " targets"
+                     + (Plot != null ? " in plot #" + Plot.Id : "")
+                     + ", last because: " + Villager.LastGotoResult
+                     + ". Slowing down and not saying so again until one is reached");
+            }
+
+            Skip(Target, SkipUnreachableSec);
+            Target = null;
+            failuresHere = 0;
+            Step = EnumWorkStep.Choosing;
+
+            double pause = Math.Min(UnreachableBackoffMaxSec, 5.0 * Math.Pow(2, Math.Min(unreachableStreak - 1, 10)));
+            nextActionAt = Math.Max(nextActionAt, Now + pause);
         }
 
         private bool TickWorking(Village village)
