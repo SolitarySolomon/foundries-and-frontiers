@@ -34,7 +34,18 @@ namespace FoundriesFrontiers
         /// <summary>What this villager should be doing right now.</summary>
         public static EnumDayPhase PhaseFor(ICoreAPI api, BlockPos where)
         {
-            if (IsStorming(api, where)) return EnumDayPhase.Shelter;
+            SystemTemporalStability none = null;
+            return PhaseFor(api, where, ref none);
+        }
+
+        /// <summary>
+        /// The same, with the caller keeping the stability system in a field of its own.
+        /// For callers that ask every tick: the plain form looks the system up each time,
+        /// which is a walk over every loaded mod system (see ModSystemCache).
+        /// </summary>
+        public static EnumDayPhase PhaseFor(ICoreAPI api, BlockPos where, ref SystemTemporalStability stabilityCache)
+        {
+            if (IsStorming(api, where, ref stabilityCache)) return EnumDayPhase.Shelter;
 
             var cfg = FFConfig.Current.Schedule;
             float hour = (float)api.World.Calendar.HourOfDay;
@@ -53,7 +64,13 @@ namespace FoundriesFrontiers
         /// </summary>
         public static bool IsStorming(ICoreAPI api, BlockPos where)
         {
-            var stability = api.ModLoader.GetModSystem<SystemTemporalStability>();
+            SystemTemporalStability none = null;
+            return IsStorming(api, where, ref none);
+        }
+
+        public static bool IsStorming(ICoreAPI api, BlockPos where, ref SystemTemporalStability stabilityCache)
+        {
+            var stability = ModSystemCache.Get(api, ref stabilityCache);
             if (stability?.StormData == null) return false;
             if (!stability.StormData.nowStormActive) return false;
 

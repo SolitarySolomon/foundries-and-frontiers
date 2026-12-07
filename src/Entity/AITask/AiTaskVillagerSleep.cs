@@ -42,7 +42,7 @@ namespace FoundriesFrontiers
         /// </summary>
         protected override float ObservedRangeBlocks => -1;
 
-        private EnumDayPhase Phase => VillageSchedule.PhaseFor(entity.Api, entity.Pos.AsBlockPos);
+        private EnumDayPhase Phase => CurrentPhase();
 
         /// <summary>
         /// Wait this long before trying for a bed again after failing to reach one.

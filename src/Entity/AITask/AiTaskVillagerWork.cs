@@ -225,7 +225,7 @@ namespace FoundriesFrontiers
             // Somebody with fuller hands than this is already moving them.
             if (Villager.GotoTarget != null && Step == EnumWorkStep.Choosing) return false;
 
-            if (VillageSchedule.PhaseFor(entity.Api, entity.Pos.AsBlockPos) != EnumDayPhase.Work) return false;
+            if (CurrentPhase() != EnumDayPhase.Work) return false;
 
             Village village = Home;
             if (village == null) return false;

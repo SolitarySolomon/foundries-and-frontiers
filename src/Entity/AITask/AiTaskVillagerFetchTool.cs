@@ -54,7 +54,7 @@ namespace FoundriesFrontiers
             if (Villager.ToolStack != null) return false;
             if (Now < standDownUntil) return false;
 
-            if (VillageSchedule.PhaseFor(entity.Api, entity.Pos.AsBlockPos) != EnumDayPhase.Work) return false;
+            if (CurrentPhase() != EnumDayPhase.Work) return false;
 
             Village village = Home;
             if (village == null) return false;

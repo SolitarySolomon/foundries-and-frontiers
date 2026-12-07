@@ -2,6 +2,7 @@ using System;
 using Vintagestory.API.Common;
 using Vintagestory.API.Common.Entities;
 using Vintagestory.API.Datastructures;
+using Vintagestory.API.MathTools;
 using Vintagestory.API.Server;
 using Vintagestory.GameContent;
 
@@ -49,6 +50,24 @@ namespace FoundriesFrontiers
         /// </summary>
         protected VillageRegistry CachedRegistry
             => ModSystemCache.Get(entity.Api as ICoreServerAPI, ref registryCache);
+
+        private SystemTemporalStability stabilityCache;
+        private BlockPos phasePos;
+
+        /// <summary>
+        /// VillageSchedule.PhaseFor(entity.Api, entity.Pos.AsBlockPos), without its two
+        /// costs: the stability system is kept in a field rather than looked up per call,
+        /// and the position is one reused BlockPos filled exactly as AsBlockPos fills a
+        /// new one. The sleep task asks this on every tick all night.
+        /// </summary>
+        protected EnumDayPhase CurrentPhase()
+        {
+            EntityPos p = entity.Pos;
+            phasePos ??= new BlockPos(0, 0, 0, 0);
+            phasePos.Set((int)p.X, (int)p.Y, (int)p.Z);
+            phasePos.dimension = p.Dimension;
+            return VillageSchedule.PhaseFor(entity.Api, phasePos, ref stabilityCache);
+        }
 
         private double lastThoughtAt = double.NegativeInfinity;
         private readonly float stagger;
