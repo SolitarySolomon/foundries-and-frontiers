@@ -632,7 +632,10 @@ namespace FoundriesFrontiers
             // A player may have claimed the ground since it was sited. Nothing more is
             // cleared, levelled or built on it: the site is let go, refunded for what
             // was never built, before anything below touches a block.
-            if (SiteBounds(site, out int cMinX, out int cMinZ, out int cMaxX, out int cMaxZ)
+            // Except an upgrade already told to stop once the old building is down: it only
+            // takes down the village's own blocks from here, and asks the claim per block.
+            if (site.GiveUpOnceDown == null
+                && SiteBounds(site, out int cMinX, out int cMinZ, out int cMaxX, out int cMaxZ)
                 && !LandClaims.AreaAllows(village, cMinX, cMinZ, cMaxX, cMaxZ))
             {
                 ReleaseClaimedGround(village);
@@ -701,6 +704,14 @@ namespace FoundriesFrontiers
                 if (taken > 0) site.BlockedSinceTotalDays = -1;
                 if (!demolished || taken > 0) return taken;
                 if (site.State != EnumBuildState.Building) return 0;
+            }
+
+            // The old building is down and its value credited; now the upgrade is let go,
+            // refunded in full since nothing of it was built.
+            if (site.GiveUpOnceDown != null)
+            {
+                Abandon(village, site, site.GiveUpOnceDown);
+                return 0;
             }
 
             // Cut back whatever is standing in the way before the first block goes down.

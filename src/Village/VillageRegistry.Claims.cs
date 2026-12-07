@@ -93,6 +93,26 @@ namespace FoundriesFrontiers
                     if (claim == null) continue;
 
                     string why = "the ground is now land claimed by " + LandClaims.OwnerName(claim);
+
+                    // An upgrade part way through taking the old building down, where the claim
+                    // reaches the new building's ground but not the old one's: finish taking it
+                    // down first. Let go now, the half that is still standing would be a ruin on
+                    // unclaimed village ground for ever, and the village would have lost the
+                    // house and what it was worth. The rest is credited as it comes down, then
+                    // the upgrade is refunded in full and the village builds again elsewhere.
+                    if (FinishDemolitionFirst(village, site))
+                    {
+                        if (site.GiveUpOnceDown == null)
+                        {
+                            site.GiveUpOnceDown = why;
+                            site.Holdup = "taking down the old building, then giving up: " + why;
+                            lines.Add("the " + site.PlanCode + " at " + site.X + ", " + site.Z
+                                      + " will be given up once the building it replaces is down, now land claimed by "
+                                      + LandClaims.OwnerName(claim));
+                        }
+                        continue;
+                    }
+
                     // What Abandon will actually do, not what it is meant to: with no record of
                     // the payment and no plan left, it refunds nothing and logs a loss.
                     bool refunded = site.Paid && (site.PaidCost != null || Buildings?.Get(site.PlanCode)?.LedgerCost != null);

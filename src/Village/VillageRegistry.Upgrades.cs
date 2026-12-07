@@ -726,6 +726,24 @@ namespace FoundriesFrontiers
             return taken;
         }
 
+        /// <summary>
+        /// Whether a paid upgrade that a new land claim has reached should first finish
+        /// taking the old building down: it has started, it is not finished, and the claim
+        /// misses the old building's own footprint, so every block still to come down is on
+        /// village ground. A claim over the old footprint itself is the player claiming the
+        /// house, and what stands of it is left to them. Not started is handed back whole by
+        /// the give-up, and finished has nothing left to lose.
+        /// </summary>
+        private bool FinishDemolitionFirst(Village village, VillageBuildSite site)
+        {
+            if (site == null || site.ReplacesSiteId == 0 || site.State != EnumBuildState.Building) return false;
+            VillageBuildSite old = SiteById(village, site.ReplacesSiteId);
+            if (old == null || old.State != EnumBuildState.Replaced || old.ReplacedBySiteId != site.Id) return false;
+            if (!old.DemolitionStarted || old.Demolished) return false;
+            if (!SiteBounds(old, out int minX, out int minZ, out int maxX, out int maxZ)) return false;
+            return LandClaims.AreaAllows(village, minX, minZ, maxX, maxZ);
+        }
+
         private void FinishSalvage(Village village, float[] credited)
         {
             foreach (float c in credited)
