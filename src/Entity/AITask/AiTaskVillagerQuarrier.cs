@@ -255,10 +255,11 @@ namespace FoundriesFrontiers
             if (block == null || block.Id == 0) return false;
             if (block.BlockMaterial != EnumBlockMaterial.Stone) return false;
 
-            // Worked stone is not a quarry face, it is somebody's wall.
-            string path = block.Code?.Path ?? "";
-            return !path.StartsWith("stonebrick") && !path.StartsWith("cobblestone")
-                && !path.StartsWith("polishedrock") && !path.StartsWith("drystone");
+            // Natural rock by code. Anything else of Stone material is somebody's wall: a
+            // deny list of worked stone missed rockpolished (it named polishedrock), aged
+            // and mossy bricks, plaster, quartz and every block with no material key.
+            string first = block.FirstCodePart();
+            return first == "rock" || first == "crackedrock";
         }
 
         /// <summary>How long to leave a survey that read nothing before trying it again.</summary>

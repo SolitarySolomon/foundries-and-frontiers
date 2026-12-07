@@ -494,6 +494,24 @@ namespace FoundriesFrontiers
         /// the tool. Split out so that a cut refused for the tool alone can be told apart
         /// from a cut refused because the block is not the workings' business.
         /// </summary>
+        /// <summary>
+        /// The first code parts of the blocks worldgen lays down as ground and as what
+        /// grows on it, read from the 1.22.7 stone, soil and plant blocktypes. Anything
+        /// else in a pit is somebody's, and is left standing.
+        /// </summary>
+        private static readonly System.Collections.Generic.HashSet<string> NaturalGround =
+            new System.Collections.Generic.HashSet<string>
+            {
+                "rock", "crackedrock", "regolith",
+                "gravel", "dirtygravel", "muddygravel", "sludgygravel",
+                "sand", "sandwavy",
+                "soil", "forestfloor", "bonysoil", "peat", "rawclay",
+                "loosestones", "looseboulders", "looseflints",
+                "tallgrass", "tallfern", "tallplant", "fern", "flower", "herb", "mushroom",
+                "lichen", "hanginglichen", "fallenleaves", "wildvine",
+                "leaves", "leavesbranchy", "leavesnarrow",
+            };
+
         protected virtual bool IsGroundToCut(Block block)
         {
             if (block == null || block.Id == 0) return false;
@@ -506,39 +524,22 @@ namespace FoundriesFrontiers
             string path = block.Code?.Path;
             if (path == null) return false;
 
-            bool ground = block.BlockMaterial == EnumBlockMaterial.Stone
-                       || block.BlockMaterial == EnumBlockMaterial.Gravel
-                       || block.BlockMaterial == EnumBlockMaterial.Sand
-                       || block.BlockMaterial == EnumBlockMaterial.Soil
-                       || block.BlockMaterial == EnumBlockMaterial.Plant
-                       || block.BlockMaterial == EnumBlockMaterial.Leaves
-                       || path.StartsWith("rock") || path.StartsWith("forestfloor")
-                       || path.StartsWith("loose");
-
             // Ore in the way of the cut is left standing. It belongs to whoever comes
             // down here with a pickaxe of their own.
             if (block.BlockMaterial == EnumBlockMaterial.Ore) return false;
             if (path.StartsWith("ore-")) return false;
 
-            if (!ground) return false;
+            // **Natural ground by code, not by material.** This used to take anything of
+            // Stone, Gravel, Sand, Soil, Plant or Leaves material and then name the
+            // worked blocks to leave alone, and the list was always short: aged, cracked,
+            // mossy and lichen stone bricks, mossy cobblestone, plaster, quartz, stone
+            // paths, daub, rockpolished (the real code; the list said polishedrock) and
+            // anything with no blockmaterial key, which defaults to Stone. A pit cut every
+            // one of them as overburden. Now only what worldgen lays down is cut.
+            if (!NaturalGround.Contains(block.FirstCodePart())) return false;
 
-            // Worked stone is something somebody placed. A quarry does not eat walls.
-            if (path.StartsWith("stonebrick") || path.StartsWith("cobblestone")
-                || path.StartsWith("polishedrock") || path.StartsWith("drystone")) return false;
-
-            // **The materials are broader than their names.** Plant is crops as well as
-            // weeds, Leaves includes leaves a player placed, and Soil includes cob, mud
-            // brick, rammed earth, packed dirt, peat brick and straw bedding, all of them
-            // things a person builds with. Prefixes from the 1.22.7 soil blocktypes.
-            // Farmland needs no line here: it carries a block entity and is refused above.
-            if (block.BlockMaterial == EnumBlockMaterial.Plant && path.StartsWith("crop")) return false;
-            if (block.BlockMaterial == EnumBlockMaterial.Leaves && path.Contains("-placed")) return false;
-            if (path.StartsWith("cob") || path.StartsWith("mudbrick") || path.StartsWith("rammed")
-                || path.StartsWith("packeddirt") || path.StartsWith("drypackeddirt")
-                || path.StartsWith("peatbrick") || path.StartsWith("strawbedding")
-                || path.StartsWith("hay") || path.StartsWith("pumpkin")
-                || path.StartsWith("peatpile") || path.StartsWith("charcoalpile")
-                || path.StartsWith("coalpile")) return false;
+            // Leaves a player placed carry "-placed" in their code.
+            if (path.Contains("-placed")) return false;
 
             return true;
         }
