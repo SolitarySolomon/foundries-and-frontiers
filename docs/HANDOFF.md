@@ -10,7 +10,39 @@ and this file wins on what is broken.
 
 ---
 
-## Status at 0.19.0 (newest; read this first)
+## Status at 0.20.0 (newest; read this first)
+
+One branch on 0.19.0 with three review rounds (notes: `blueprints-tiers-2.md` in the
+side-session notes folder). **None of it has been run in game.**
+
+- **Upgrades fit the grid.** Tier 0 buildings are sited with room to grow, and upgrade
+  siting measures separation against the old footprint plus its growth, so a shelter in a
+  tight 0.18.0 layout can still become a hovel (with a one-block path to its neighbours).
+- **A claim beside an upgrade mid-demolition** no longer leaves a ruin: the builder finishes
+  taking the old building down (salvage credited), then the new site is given up and
+  refunded in full.
+- **Foragers cut tall grass** with a knife for dry grass, as a player does, so a village on
+  flat ground can afford beds. Claims and player placements are respected.
+- **Earth pits (Corey's decision).** With no grass to cut and no slope to level, the digger
+  turns a terrace plot into a one-block-deep pit sized to the earth shortfall, and stops
+  once nothing waits on earth.
+- **Superflat starting stock (Corey's decision).** A vanilla superflat world has no trees,
+  sticks or loose stone, so a village founded on one (`SaveGame.WorldType == "superflat"`)
+  starts with the wood and stone of its first camp, read from the plans: two of its
+  culture's shelters, one campfire, one camp larder, and three spare tier 0 tools
+  (`SuperflatStartingShelters`, `SuperflatStartingToolSpares`). Credited once, at founding.
+
+**First things to check in game:** found a fresh village on superflat and watch it dig a
+small earth pit ("digging a NxN earth pit") and build its shelters with no `/ff village give`;
+on a normal world, watch a forager cut grass; `/ff village tier 1` in a tightly laid village
+and every shelter should upgrade.
+
+The two medium upgrade findings listed under 0.19.0 are fixed here. The rest of the 0.19.0
+open list stands.
+
+---
+
+## Status at 0.19.0
 
 Three branches on 0.18.0, each with its own two review rounds, merged with one more review
 of the merge. **None of it has been run in game.** Full notes, in-game checks included, are
@@ -43,7 +75,7 @@ in the side-session notes folder (`crop-death.md`, `land-claims.md`, `blueprints
   the difference. `/ff village build upgrade` forces one.
 
 **Open, needs a decision or a later pass:**
-- **A village on flat ground can never house anyone.** Every bed costs earth, and earth only
+- **(Fixed in 0.20.0.) A village on flat ground could never house anyone.** Every bed costs earth, and earth only
   comes from levelling slopes. Suggested: a forager with a knife cuts tall grass for dry
   grass, as a player does. The most important follow-up.
 - **No job earns clay**, so no clay building can be afforded without a player.
