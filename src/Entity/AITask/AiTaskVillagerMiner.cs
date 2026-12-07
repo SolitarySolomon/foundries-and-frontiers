@@ -276,8 +276,10 @@ namespace FoundriesFrontiers
             source = null;
             IBlockAccessor ba = entity.World.BlockAccessor;
 
+            // Rubble is sampled, never broken, so it must come from real rock: the same
+            // face test the quarry uses, not any Stone block (a quern or a wall is Stone).
             Block below = ba.GetBlock(face.DownCopy());
-            if (below != null && below.BlockMaterial == EnumBlockMaterial.Stone)
+            if (CompatLists.IsFaceRock(below))
             {
                 ItemStack got = SampleDropOf(below, face);
                 if (got != null) source = below;
@@ -288,7 +290,7 @@ namespace FoundriesFrontiers
             {
                 Vec3i n = BlockFacing.HORIZONTALS[i].Normali;
                 Block side = ba.GetBlock(new BlockPos(face.X + n.X, face.Y + n.Y, face.Z + n.Z, 0));
-                if (side != null && side.BlockMaterial == EnumBlockMaterial.Stone)
+                if (CompatLists.IsFaceRock(side))
                 {
                     ItemStack got = SampleDropOf(side, face);
                     if (got != null) source = side;

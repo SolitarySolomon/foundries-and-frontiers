@@ -132,6 +132,14 @@ namespace FoundriesFrontiers
             return answer.ok;
         }
 
+        /// <summary>Whether this block's block entity is the engine's bed, or a subclass of it.</summary>
+        private bool HasBedEntity(Block block)
+        {
+            if (string.IsNullOrEmpty(block?.EntityClass)) return false;
+            Type type = sapi.ClassRegistry.GetBlockEntity(block.EntityClass);
+            return type != null && typeof(BlockEntityBed).IsAssignableFrom(type);
+        }
+
         private bool RecogniseUncached(Block block, out EnumFacilityKind kind, out EnumTrade serves)
         {
             kind = EnumFacilityKind.Bed;
@@ -147,7 +155,14 @@ namespace FoundriesFrontiers
                 // Something a villager can actually lie in. The sleep task mounts the
                 // bed's block entity, so a block that merely has "bed" in its name is not
                 // one: vanilla strawbedding matched the fragment and counted as housing.
-                if (block is not BlockBed) continue;
+                //
+                // What the sleep task needs is the engine's bed block entity, nothing more:
+                // it casts to BlockEntityBed and mounts its seat. So the test is that, not
+                // "the block is a BlockBed". The old test refused a modded bed with its own
+                // block class that uses the vanilla bed block entity, which works, and
+                // accepted a BlockBed subclass with some other block entity, which nobody
+                // can get into. Every vanilla bed head is both, so vanilla is unchanged.
+                if (!HasBedEntity(block)) continue;
 
                 // A bed is two blocks, a head and a feet. Counting both makes every bed
                 // two beds, which is how four beds reported as eight. The head is the

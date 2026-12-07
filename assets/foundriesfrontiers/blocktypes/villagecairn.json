@@ -1,7 +1,7 @@
 {
 	code: "villagecairn",
-	class: "BlockVillageCairn",
-	entityClass: "VillageCairn",
+	class: "foundriesfrontiers.BlockVillageCairn",
+	entityClass: "foundriesfrontiers.VillageCairn",
 	// Two variant groups, and both of them are the point.
 	//
 	// rock: built from whatever the local bedrock is, so the stones look like the ones

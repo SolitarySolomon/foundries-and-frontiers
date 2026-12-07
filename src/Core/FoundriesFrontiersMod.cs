@@ -47,10 +47,15 @@ namespace FoundriesFrontiers
             api.RegisterEntityBehaviorClass("ffchatter", typeof(EntityBehaviorVillagerChatter));
 
             // Blocks. Both sides again: the client needs the class to draw and describe it.
-            api.RegisterBlockClass("BlockVillageCairn", typeof(BlockVillageCairn));
-            api.RegisterBlockEntityClass("VillageCairn", typeof(BlockEntityVillageCairn));
-            api.RegisterBlockClass("BlockStorehouse", typeof(BlockStorehouse));
-            api.RegisterBlockEntityClass("Storehouse", typeof(BlockEntityStorehouse));
+            //
+            // **Namespaced, because the engine's class registry is one flat dictionary for
+            // every mod and a second registration silently replaces the first.** A plain
+            // "Storehouse" is a name another mod could easily use, and whichever loaded
+            // last would own every storehouse block in the world.
+            api.RegisterBlockClass(ModId + ".BlockVillageCairn", typeof(BlockVillageCairn));
+            api.RegisterBlockClass(ModId + ".BlockStorehouse", typeof(BlockStorehouse));
+            RegisterBlockEntity(api, "VillageCairn", typeof(BlockEntityVillageCairn));
+            RegisterBlockEntity(api, "Storehouse", typeof(BlockEntityStorehouse));
 
             // Our AI tasks. Registered by code so entity JSON can reference them,
             // which keeps tuning in data rather than requiring a rebuild.
@@ -75,6 +80,41 @@ namespace FoundriesFrontiers
             Vintagestory.GameContent.AiTaskRegistry.Register<AiTaskVillagerFetchTool>("fffetchtool");
         }
 
+        /// <summary>
+        /// Registers a block entity class under its namespaced name, and under the bare
+        /// name it had before, so that existing saves still load.
+        ///
+        /// The class name is written into the chunk beside each block entity, so a
+        /// storehouse saved as "Storehouse" is looked up by that name on load, and with no
+        /// mapping the engine throws it away along with the village's goods. The old name
+        /// goes in first and only if nobody else holds it. The namespaced one goes in last
+        /// because the engine keeps the most recent name for a type, and that is the name
+        /// every save from now on is written under, so an old storehouse is rewritten
+        /// under the new name the next time its chunk saves.
+        ///
+        /// The check only sees mods that started before this one. A mod that registers the
+        /// same bare name later takes it over without any warning here, and then an old
+        /// save's storehouse loads as that mod's class. Nothing in the API can prevent that;
+        /// it only matters for a save made before the rename, and only with such a mod.
+        /// </summary>
+        private void RegisterBlockEntity(ICoreAPI api, string legacyName, Type type)
+        {
+            Type holder = api.ClassRegistry.GetBlockEntity(legacyName);
+            if (holder == null)
+            {
+                api.RegisterBlockEntityClass(legacyName, type);
+            }
+            else if (holder != type)
+            {
+                api.Logger.Warning(
+                    "{0} Another mod already registers a block entity called '{1}' ({2}). A {1} saved "
+                    + "by an older Foundries & Frontiers will load as that mod's class, not ours.",
+                    LogPrefix, legacyName, holder.FullName);
+            }
+
+            api.RegisterBlockEntityClass(ModId + "." + legacyName, type);
+        }
+
         public override void StartServerSide(ICoreServerAPI sapi)
         {
             base.StartServerSide(sapi);
@@ -84,6 +124,7 @@ namespace FoundriesFrontiers
             // loads a different world gets the first world's blocks built into the
             // second one's houses.
             MaterialRemap.Reset();
+            SafeDrops.Reset();
             this.sapi = sapi;
 
             Log("Foundries & Frontiers {0} starting (game {1})",

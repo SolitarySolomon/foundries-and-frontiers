@@ -1,7 +1,7 @@
 {
 	code: "storehouse",
-	class: "BlockStorehouse",
-	entityClass: "Storehouse",
+	class: "foundriesfrontiers.BlockStorehouse",
+	entityClass: "foundriesfrontiers.Storehouse",
 	// The game's own crate shape. A storehouse becomes a real building in Phase C; until
 	// then this is the thing villagers walk their haul to, and borrowing a shape that
 	// already reads as "stored goods" beats inventing one badly.

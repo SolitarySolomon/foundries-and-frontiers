@@ -631,7 +631,7 @@ namespace FoundriesFrontiers
                 case EnumBlockMaterial.Plant:
                     // Wild things only. Not on this list, and so left alone: crop, deadcrop,
                     // hay, pumpkin, cropprop, pineapple, and anything a mod adds.
-                    return WildPlants.Contains(b.FirstCodePart());
+                    return CompatLists.WildPlants.Contains(b.FirstCodePart());
 
                 case EnumBlockMaterial.Leaves:
                     // leaves-placed, leavesbranchy-placed, leavesnarrow-placed,
@@ -651,18 +651,11 @@ namespace FoundriesFrontiers
             return b.Replaceable >= 6000;
         }
 
-        /// <summary>
-        /// First code parts of the Plant-material blocks worldgen scatters and nobody
-        /// plants on purpose, read off the 1.22.7 survival assets. A sapling is on it
-        /// although a player can plant one, because there is no telling the two apart
-        /// and a sapling costs a player one seed.
-        /// </summary>
-        private static readonly HashSet<string> WildPlants = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
-        {
-            "tallgrass", "flower", "fern", "tallfern", "herb", "lichen", "hanginglichen",
-            "mushroom", "sapling", "tallplant", "wildvine", "wildvinestatic",
-            "barrelcactus", "saguarocactus", "attachingplant", "mosslayertinted"
-        };
+        // The wild plant list (first code parts of the Plant-material blocks worldgen
+        // scatters and nobody plants on purpose) lives in config/compat.json, read by
+        // CompatLists, so a mod adding its own wild plants can extend it. A sapling is on
+        // it although a player can plant one, because there is no telling the two apart
+        // and a sapling costs a player one seed.
 
         private void Finish(Village village, VillageBuildSite site, BuildingPlan plan)
         {
@@ -1131,19 +1124,13 @@ namespace FoundriesFrontiers
             // could site nothing at all.
             if (b != null && string.Equals(b.FirstCodePart(), "snowblock", StringComparison.OrdinalIgnoreCase)) return true;
             if (!Ground.IsTerrain(b)) return false;
-            return NaturalGround.Contains(b.FirstCodePart());
+            return CompatLists.NaturalGround.Contains(b.FirstCodePart());
         }
 
-        private static readonly HashSet<string> NaturalGround = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
-        {
-            "soil", "bonysoil", "forestfloor", "gravel", "dirtygravel", "muddygravel", "sludgygravel",
-            "sand", "sandwavy", "rock", "crackedrock", "ore", "rawclay", "peat", "regolith",
-            "ice", "lakeice", "glacierice", "packedglacierice",
-            // Worldgen scatter with no replaceable value, so the engine defaults it to Stone
-            // and it reads as terrain: seashells on every beach, bones, termite mounds on
-            // the savanna, stalagmites, meteorites. Left off, a beach refused every site.
-            "seashell", "bonyremains", "termitemound", "stalagsection", "meteorite"
-        };
+        // The natural ground list lives in config/compat.json, read by CompatLists. It
+        // includes the worldgen scatter with no replaceable value, which the engine
+        // defaults to Stone and so reads as terrain: seashells on every beach, bones,
+        // termite mounds, stalagmites, meteorites. Left off, a beach refused every site.
 
         private bool OverlapsASite(Village village, int x, int z, int w, int d)
         {

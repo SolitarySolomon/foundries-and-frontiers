@@ -544,6 +544,7 @@ namespace FoundriesFrontiers
             }
 
             var codes = plan.Schematic.BlockCodes;
+            var missing = new HashSet<string>();
 
             for (int i = 0; i < n; i++)
             {
@@ -554,7 +555,8 @@ namespace FoundriesFrontiers
                 if (codes == null || !codes.TryGetValue(key, out AssetLocation code) || code == null) continue;
 
                 Block block = api.World.GetBlock(code);
-                if (block == null || block.Id == 0) continue;
+                if (block == null) { missing.Add(code.ToShortString()); continue; }
+                if (block.Id == 0) continue;
 
                 // Markers the exporter left behind rather than material: worldgen's
                 // underground and aboveground hints, and the filler and pathway blocks
@@ -580,6 +582,16 @@ namespace FoundriesFrontiers
                 {
                     plan.Unpriced++;
                 }
+            }
+
+            // A block this world does not have, usually from a mod that is not installed.
+            // The engine logs it once at validation, but the building is still built and
+            // costed without those blocks, so it goes up with holes in it and is cheaper
+            // than it should be. Said here as well, where /ff buildings shows it.
+            if (missing.Count > 0)
+            {
+                complaints.Add(plan.Code + " uses " + missing.Count + " block code(s) this world does not have, "
+                    + "so it is built and costed without them: " + string.Join(", ", missing));
             }
         }
 

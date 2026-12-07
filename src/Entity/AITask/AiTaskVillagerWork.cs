@@ -443,7 +443,7 @@ namespace FoundriesFrontiers
             // trunk first and the rest of the tree comes down after it, so the block that
             // was the target is gone while the work very much is not.
             Block block = entity.World.BlockAccessor.GetBlock(Target);
-            if (!IsTarget(block, Target) && !StillBusyAt(Target))
+            if ((!IsTarget(block, Target) && !StillBusyAt(Target)) || SafeDrops.Throws(block))
             {
                 Target = null;
                 Step = EnumWorkStep.Choosing;
@@ -734,7 +734,7 @@ namespace FoundriesFrontiers
 
                     Block block = ba.GetBlock(pos);
                     if (block == null || block.Id == 0) continue;
-                    if (!IsTarget(block, pos)) continue;
+                    if (SafeDrops.Throws(block) || !IsTarget(block, pos)) continue;
 
                     // EntityPos.SquareDistanceTo(pos.ToVec3d().Add(0.5, 0, 0.5)) written
                     // out, without the Vec3d. Dimension 0, so the block's InternalY is y.
@@ -996,7 +996,7 @@ namespace FoundriesFrontiers
             var table = CachedTable;
             if (table == null) return true;
 
-            ItemStack[] drops = block.GetDrops(entity.World, pos, null);
+            ItemStack[] drops = SafeDrops.Of(block, entity.World, pos);
             if (drops == null) return false;
 
             foreach (ItemStack drop in drops)
@@ -1016,7 +1016,7 @@ namespace FoundriesFrontiers
             if (!Villager.IsCarrying) return true;
             if (block == null) return true;
 
-            ItemStack[] drops = block.GetDrops(entity.World, pos, null);
+            ItemStack[] drops = SafeDrops.Of(block, entity.World, pos);
             if (drops == null || drops.Length == 0) return true;
 
             var table = CachedTable;
@@ -1063,7 +1063,12 @@ namespace FoundriesFrontiers
             // would have opened a free-material hole with no warning.
             if (!ToolIsGoodEnough(block, pos)) return 0;
 
-            ItemStack[] drops = block.GetDrops(entity.World, pos, null) ?? Array.Empty<ItemStack>();
+            ItemStack[] drops = SafeDrops.Of(block, entity.World, pos) ?? Array.Empty<ItemStack>();
+
+            // A block that threw when asked for its drops throws again inside the engine's
+            // own break, which asks the same question, so it is left standing. The scan and
+            // the target check skip it from now on.
+            if (SafeDrops.Throws(block)) return 0;
 
             // Break it with a drop multiplier of zero, because we have already taken the
             // drops above and are about to put them in the villager's hands. Breaking it

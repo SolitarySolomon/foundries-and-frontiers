@@ -421,7 +421,18 @@ namespace FoundriesFrontiers
             // nothing, the plot check had nothing to check, and the axe's fallback broke
             // the block anyway: a player's redwood wall came down one block at a time.
             if (path.Contains("-placed")) return false;
-            return path.StartsWith("log-grown") || path.StartsWith("logsection-grown");
+            if (path.StartsWith("log-grown") || path.StartsWith("logsection-grown")) return true;
+
+            // Another mod's tree. Its trunk need not be called log-grown, so ask the same
+            // thing the engine's own felling asks (ItemAxe.FindTree): a wood block that
+            // carries a felling group and spreads. A placed log has no felling group.
+            if (CompatLists.IsVanilla(block) || block.BlockMaterial != EnumBlockMaterial.Wood) return false;
+            if (block.EntityClass != null) return false;
+            var attrs = block.Attributes;
+            return attrs != null
+                && attrs["treeFellingGroupCode"].AsString() != null
+                && attrs["treeFellingGroupSpreadIndex"].AsInt(0) >= 2
+                && attrs["treeFellingCanChop"].AsBool(true);
         }
 
         public override string DebugLabel()
