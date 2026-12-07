@@ -1340,19 +1340,6 @@ namespace FoundriesFrontiers
         // --- tools -------------------------------------------------------------------
 
         /// <summary>
-        /// Replaces a villager's tool out of the village's own stores.
-        ///
-        /// Tools wear out and break. Before this they simply did not come back, so a
-        /// lumberjack whose axe gave up quietly stopped felling trees and started taking
-        /// one log at a time, and nothing anywhere said why. A village that cannot notice
-        /// its own workers going bare handed is a village that silently stops growing.
-        ///
-        /// The tool is made, not conjured: metal or stone for the head depending on what
-        /// the village has learned to work, and wood for the handle either way. A village
-        /// that cannot pay leaves them bare handed, which is a real state with a real cost
-        /// rather than a hidden one, and it says so in the log.
-        /// </summary>
-        /// <summary>
         /// Which row of the tool cost tables a tool is priced from: 0 for stone and
         /// flint, 1 copper, 2 the bronzes, gold and silver, 3 iron, 4 steel.
         ///
@@ -1369,6 +1356,7 @@ namespace FoundriesFrontiers
             {
                 case "copper":
                 case "scrap":
+                case "ruined":
                     return 1;
                 case "tinbronze":
                 case "bismuthbronze":
@@ -1376,11 +1364,14 @@ namespace FoundriesFrontiers
                 case "brass":
                 case "gold":
                 case "silver":
+                case "ornategold":
+                case "ornatesilver":
                     return 2;
                 case "iron":
                 case "meteoriciron":
                     return 3;
                 case "steel":
+                case "admin":
                     return 4;
                 case null:
                     // No material named: the old mapping, shifted so stone (tier 1) is row 0.
@@ -1391,6 +1382,19 @@ namespace FoundriesFrontiers
             }
         }
 
+        /// <summary>
+        /// Replaces a villager's tool out of the village's own stores.
+        ///
+        /// Tools wear out and break. Before this they simply did not come back, so a
+        /// lumberjack whose axe gave up quietly stopped felling trees and started taking
+        /// one log at a time, and nothing anywhere said why. A village that cannot notice
+        /// its own workers going bare handed is a village that silently stops growing.
+        ///
+        /// The tool is made, not conjured: metal or stone for the head depending on what
+        /// the village has learned to work, and wood for the handle either way. A village
+        /// that cannot pay leaves them bare handed, which is a real state with a real cost
+        /// rather than a hidden one, and it says so in the log.
+        /// </summary>
         public bool TryMakeTool(Village village, EnumTrade trade, out string outcome)
         {
             outcome = null;
