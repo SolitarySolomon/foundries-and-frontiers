@@ -824,6 +824,40 @@ Nothing in Phase D can place a building until this exists.
       *Test:* a village that survives its first winter.
 - [ ] **E9 · Fire tender:** hearths, torches and lamps as *maintained* state that burns down
       and needs refuelling. A failing village goes dark before anything else breaks.
+      **Street and building lights (Corey, December 2026).** Towns light their streets and
+      buildings so monsters do not spawn among the houses, and the fire tender goes round
+      relighting them. What the game says, read from the 1.22.7 assets:
+      - Drifters spawn only where **block light is 7 or less**
+        (`entities/lore/drifter.json`: `maxLightLevel: 7`, `lightLevelType: "OnlyBlockLight"`,
+        so daylight does not count and an unlit street at noon is still spawnable ground).
+      - A lit torch gives light 14 (cloth 15) (`blocktypes/wood/torch.json`, `lightHsv`).
+      - **Torches burn out**: crude after 24 in-game hours, basic 48, cloth 72, into a
+        `burnedout` block that drops nothing. That is the fire tender's job: an unattended
+        village goes dark within two or three days.
+      - The torch holder (`blocktypes/metal/torchholder.json`, brass) holds a torch at light
+        14. Whether a torch in a holder still burns out has **not** been checked; decompile
+        `BlockEntityTorchHolder` before building a tier's lighting on it.
+      - How far light 14 reaches before falling to 7 depends on how the engine spreads light
+        (one level a block is the usual rule). Decompile the light propagation before fixing
+        a torch spacing; do not guess one.
+      **In blueprints:** torches on the outside walls by the door, and inside where a room
+      would otherwise be dark, drawn as `torch-*-lit-*` in the spec. Check before drawing them
+      that a schematic places a lit torch with its burn timer running (it has a block entity
+      for the transient change) and that the checker accepts a wall-attached block, which
+      needs the wall it hangs on (`BlockTorch` breaks when its support goes).
+      **On streets:** streets are a route finder, not schematics (D3), so street lights are a
+      fitting the street layer drops at a spacing: a post with a torch on top, later a
+      holder or lantern. The spacing comes from the measured light falloff above.
+      **The fire tender's round:** a list of the village's lights (every one it placed,
+      recorded when placed, never found by scanning for torch blocks, or it would claim a
+      player's). Each evening it walks the round, and at a burned out or missing one takes a
+      torch from the store, walks to it, and swaps it for a lit one. The torch is a real item
+      paid from the ledger (`recipes/grid/torch.json`: two dry grass and a stick make a basic
+      torch, the 48 hour one); the walk is
+      real, per the rule that magic which moves a villager is not cheap. A village with no
+      fire tender, or no torches in store, goes dark, and that darkness is the first visible
+      sign of a failing village this item asks for. **The trade must exist in
+      `villager.json`'s variant group** (bug class 7), or the task refuses forever.
 - [ ] **E10 · Heat and light coverage:** detect whether a bed has a heat source in range and
       how much of a claim is lit. Both are tier gates and both need real queries.
       **Villagers feel the cold the way a player does (Corey, December 2026).** Rather than
