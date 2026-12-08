@@ -5,7 +5,7 @@
 // three courses of roof over the walls plus the ridge. North at the top.
 {
   "code": "hovel-norman-a",
-  "manifest": { "name": "Cot", "need": "Housing", "cultures": ["norman"], "tier": 1, "quality": 1, "maxPerVillage": 0 },
+  "manifest": { "name": "Cot", "need": "Housing", "cultures": ["norman"], "tier": 1, "quality": 1, "maxPerVillage": 0, "upgradesTo": ["house-norman-a", "house-norman-b", "house-norman-c"] },
   "palette": {
     "T": "log-placed-oak-ud",
     "d": "cob-none",

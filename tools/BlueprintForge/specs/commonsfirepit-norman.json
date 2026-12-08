@@ -4,7 +4,7 @@
 // the ridge. Way in at the middle of the south side. North at the top.
 {
   "code": "commonsfirepit-norman",
-  "manifest": { "name": "Fire Yard", "need": "Amenity", "cultures": ["norman"], "tier": 1, "quality": 1, "maxPerVillage": 1 },
+  "manifest": { "name": "Fire Yard", "need": "Amenity", "cultures": ["norman"], "tier": 1, "quality": 1, "maxPerVillage": 1, "upgradesTo": ["villagehearth"] },
   "palette": {
     "#": "cob-none",
     "L": "log-placed-oak-ud",

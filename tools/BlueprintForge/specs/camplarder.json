@@ -4,7 +4,7 @@
 // storehouse itself, and the schematics README forbids it in a file. Open to the north.
 {
   "code": "camplarder",
-  "manifest": { "name": "Camp Larder", "need": "Storage", "cultures": [], "tier": 0, "quality": 1, "maxPerVillage": 1 },
+  "manifest": { "name": "Camp Larder", "need": "Storage", "cultures": [], "tier": 0, "quality": 1, "maxPerVillage": 1, "upgradesTo": ["storeshed"] },
   "palette": {
     "c": "cob-none",
     "C": "crate"

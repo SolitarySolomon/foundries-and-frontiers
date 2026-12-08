@@ -5,7 +5,7 @@
 // Corner pieces: NW "-east", NE "-south", SW "-north", SE "-west". North at the top.
 {
   "code": "hovel-woodfolk-a",
-  "manifest": { "name": "Stilt Hut", "need": "Housing", "cultures": ["woodfolk"], "tier": 1, "quality": 1, "maxPerVillage": 0 },
+  "manifest": { "name": "Stilt Hut", "need": "Housing", "cultures": ["woodfolk"], "tier": 1, "quality": 1, "maxPerVillage": 0, "upgradesTo": ["house-woodfolk-a", "house-woodfolk-b", "house-woodfolk-c"] },
   "palette": {
     "L": "log-placed-oak-ud",
     "P": "planks-oak-we",

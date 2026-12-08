@@ -5,7 +5,7 @@
 // climbs toward the south, so it is the NORTH slope. North at the top.
 {
   "code": "headmanshut-norman",
-  "manifest": { "name": "Hall House", "need": "Housing", "cultures": ["norman"], "tier": 1, "quality": 2, "maxPerVillage": 1 },
+  "manifest": { "name": "Hall House", "need": "Housing", "cultures": ["norman"], "tier": 1, "quality": 2, "maxPerVillage": 1, "upgradesTo": ["hall-norman"] },
   "palette": {
     "T": "log-placed-oak-ud",
     "d": "cob-none",

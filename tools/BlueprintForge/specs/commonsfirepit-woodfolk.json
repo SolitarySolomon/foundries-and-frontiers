@@ -6,7 +6,7 @@
 // North at the top.
 {
   "code": "commonsfirepit-woodfolk",
-  "manifest": { "name": "Fire Ring", "need": "Amenity", "cultures": ["woodfolk"], "tier": 1, "quality": 1, "maxPerVillage": 1 },
+  "manifest": { "name": "Fire Ring", "need": "Amenity", "cultures": ["woodfolk"], "tier": 1, "quality": 1, "maxPerVillage": 1, "upgradesTo": ["villagehearth"] },
   "palette": {
     "L": "log-placed-oak-ud",
     "w": "planks-oak-we",

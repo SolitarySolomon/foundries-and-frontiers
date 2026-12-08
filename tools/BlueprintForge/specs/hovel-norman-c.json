@@ -4,7 +4,7 @@
 // deep. Thatch has no species, so the remap leaves it alone. North at the top.
 {
   "code": "hovel-norman-c",
-  "manifest": { "name": "Stone Footed House", "need": "Housing", "cultures": ["norman"], "tier": 1, "quality": 2, "maxPerVillage": 0 },
+  "manifest": { "name": "Stone Footed House", "need": "Housing", "cultures": ["norman"], "tier": 1, "quality": 2, "maxPerVillage": 0, "upgradesTo": ["house-norman-a", "house-norman-b", "house-norman-c"] },
   "palette": {
     "#": "cobblestone-granite",
     "T": "log-placed-oak-ud",

@@ -7,7 +7,7 @@
 // North at the top.
 {
   "code": "hovel-woodfolk-c",
-  "manifest": { "name": "Tree House", "need": "Housing", "cultures": ["woodfolk"], "tier": 1, "quality": 1, "maxPerVillage": 0 },
+  "manifest": { "name": "Tree House", "need": "Housing", "cultures": ["woodfolk"], "tier": 1, "quality": 1, "maxPerVillage": 0, "upgradesTo": ["house-woodfolk-a", "house-woodfolk-b", "house-woodfolk-c"] },
   "palette": {
     "L": "log-placed-oak-ud",
     "w": "cob-none",

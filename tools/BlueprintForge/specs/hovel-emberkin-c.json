@@ -5,7 +5,7 @@
 // North at the top.
 {
   "code": "hovel-emberkin-c",
-  "manifest": { "name": "Party Wall House", "need": "Housing", "cultures": ["emberkin"], "tier": 1, "quality": 1, "maxPerVillage": 0 },
+  "manifest": { "name": "Party Wall House", "need": "Housing", "cultures": ["emberkin"], "tier": 1, "quality": 1, "maxPerVillage": 0, "upgradesTo": ["house-emberkin-a", "house-emberkin-b", "house-emberkin-c"] },
   "palette": {
     "m": "rammed-light-plain",
     "D": { "door": "door-solid-oak", "facing": "south" },

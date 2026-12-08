@@ -1,0 +1,75 @@
+// Tier 2, written by tools/BlueprintForge/tier2/make-tier2-specs.js. Build 9 x 9 x 5. Housing, 2 beds.
+// Two rammed earth rooms under one flat plank roof with a parapet: the hearth room at the
+// front, the sleeping room behind a doorway.
+// North at the top.
+{
+  "code": "house-emberkin-a",
+  "manifest": {
+    "name": "Earth House",
+    "need": "Housing",
+    "cultures": [
+      "emberkin"
+    ],
+    "tier": 2,
+    "quality": 2,
+    "maxPerVillage": 4
+  },
+  "palette": {
+    "X": "planks-oak-we",
+    "m": "rammed-light-plain",
+    "F": "firepit-extinct",
+    "H": "bed-wood-head-south",
+    "f": "bed-wood-feet-south",
+    "D": {
+      "door": "door-solid-oak",
+      "facing": "north"
+    }
+  },
+  "layers": [
+    [ "mmmmDmmmm",
+      "m.......m",
+      "m...F...m",
+      "m.......m",
+      "mmmm.mmmm",
+      "m.......m",
+      "m.H...H.m",
+      "m.f...f.m",
+      "mmmmmmmmm" ],
+    [ "mmmmDmmmm",
+      "m.......m",
+      "m.......m",
+      "m.......m",
+      "mmmm.mmmm",
+      "m.......m",
+      "m.......m",
+      "m.......m",
+      "mmmmmmmmm" ],
+    [ "mm.mmm.mm",
+      "m.......m",
+      "m.......m",
+      "m.......m",
+      "mmmmmmmmm",
+      "m.......m",
+      "m.......m",
+      "m.......m",
+      "mmmmmmmmm" ],
+    [ "XXXXXXXXX",
+      "XXXXXXXXX",
+      "XXXXXXXXX",
+      "XXXXXXXXX",
+      "XXXXXXXXX",
+      "XXXXXXXXX",
+      "XXXXXXXXX",
+      "XXXXXXXXX",
+      "XXXXXXXXX" ],
+    [ "mmmmmmmmm",
+      "m.......m",
+      "m.......m",
+      "m.......m",
+      "m.......m",
+      "m.......m",
+      "m.......m",
+      "m.......m",
+      "mmmmmmmmm" ]
+  ]
+}

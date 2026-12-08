@@ -54,7 +54,10 @@
       "cultures": [],
       "tier": 0,
       "quality": 1,
-      "maxPerVillage": 1
+      "maxPerVillage": 1,
+      "upgradesTo": [
+        "storeshed"
+      ]
     },
     {
       "code": "commonsfirepit-emberkin",
@@ -65,7 +68,10 @@
       ],
       "tier": 1,
       "quality": 1,
-      "maxPerVillage": 1
+      "maxPerVillage": 1,
+      "upgradesTo": [
+        "villagehearth"
+      ]
     },
     {
       "code": "commonsfirepit-norman",
@@ -76,7 +82,10 @@
       ],
       "tier": 1,
       "quality": 1,
-      "maxPerVillage": 1
+      "maxPerVillage": 1,
+      "upgradesTo": [
+        "villagehearth"
+      ]
     },
     {
       "code": "commonsfirepit-norse",
@@ -87,7 +96,10 @@
       ],
       "tier": 1,
       "quality": 1,
-      "maxPerVillage": 1
+      "maxPerVillage": 1,
+      "upgradesTo": [
+        "villagehearth"
+      ]
     },
     {
       "code": "commonsfirepit-woodfolk",
@@ -98,7 +110,10 @@
       ],
       "tier": 1,
       "quality": 1,
-      "maxPerVillage": 1
+      "maxPerVillage": 1,
+      "upgradesTo": [
+        "villagehearth"
+      ]
     },
     {
       "code": "headmanshut-emberkin",
@@ -109,7 +124,10 @@
       ],
       "tier": 1,
       "quality": 2,
-      "maxPerVillage": 1
+      "maxPerVillage": 1,
+      "upgradesTo": [
+        "hall-emberkin"
+      ]
     },
     {
       "code": "headmanshut-norman",
@@ -120,7 +138,10 @@
       ],
       "tier": 1,
       "quality": 2,
-      "maxPerVillage": 1
+      "maxPerVillage": 1,
+      "upgradesTo": [
+        "hall-norman"
+      ]
     },
     {
       "code": "headmanshut-norse",
@@ -131,7 +152,10 @@
       ],
       "tier": 1,
       "quality": 2,
-      "maxPerVillage": 1
+      "maxPerVillage": 1,
+      "upgradesTo": [
+        "hall-norse"
+      ]
     },
     {
       "code": "headmanshut-woodfolk",
@@ -142,7 +166,10 @@
       ],
       "tier": 1,
       "quality": 2,
-      "maxPerVillage": 1
+      "maxPerVillage": 1,
+      "upgradesTo": [
+        "hall-woodfolk"
+      ]
     },
     {
       "code": "hovel-emberkin-a",
@@ -153,7 +180,12 @@
       ],
       "tier": 1,
       "quality": 1,
-      "maxPerVillage": 4
+      "maxPerVillage": 4,
+      "upgradesTo": [
+        "house-emberkin-a",
+        "house-emberkin-b",
+        "house-emberkin-c"
+      ]
     },
     {
       "code": "hovel-emberkin-b",
@@ -164,7 +196,12 @@
       ],
       "tier": 1,
       "quality": 1,
-      "maxPerVillage": 4
+      "maxPerVillage": 4,
+      "upgradesTo": [
+        "house-emberkin-a",
+        "house-emberkin-b",
+        "house-emberkin-c"
+      ]
     },
     {
       "code": "hovel-emberkin-c",
@@ -175,7 +212,12 @@
       ],
       "tier": 1,
       "quality": 1,
-      "maxPerVillage": 4
+      "maxPerVillage": 4,
+      "upgradesTo": [
+        "house-emberkin-a",
+        "house-emberkin-b",
+        "house-emberkin-c"
+      ]
     },
     {
       "code": "hovel-norman-a",
@@ -186,7 +228,12 @@
       ],
       "tier": 1,
       "quality": 1,
-      "maxPerVillage": 4
+      "maxPerVillage": 4,
+      "upgradesTo": [
+        "house-norman-a",
+        "house-norman-b",
+        "house-norman-c"
+      ]
     },
     {
       "code": "hovel-norman-b",
@@ -197,7 +244,12 @@
       ],
       "tier": 1,
       "quality": 1,
-      "maxPerVillage": 4
+      "maxPerVillage": 4,
+      "upgradesTo": [
+        "house-norman-a",
+        "house-norman-b",
+        "house-norman-c"
+      ]
     },
     {
       "code": "hovel-norman-c",
@@ -208,7 +260,12 @@
       ],
       "tier": 1,
       "quality": 2,
-      "maxPerVillage": 4
+      "maxPerVillage": 4,
+      "upgradesTo": [
+        "house-norman-a",
+        "house-norman-b",
+        "house-norman-c"
+      ]
     },
     {
       "code": "hovel-norse-a",
@@ -219,7 +276,12 @@
       ],
       "tier": 1,
       "quality": 1,
-      "maxPerVillage": 4
+      "maxPerVillage": 4,
+      "upgradesTo": [
+        "house-norse-a",
+        "house-norse-b",
+        "house-norse-c"
+      ]
     },
     {
       "code": "hovel-norse-b",
@@ -230,7 +292,12 @@
       ],
       "tier": 1,
       "quality": 1,
-      "maxPerVillage": 4
+      "maxPerVillage": 4,
+      "upgradesTo": [
+        "house-norse-a",
+        "house-norse-b",
+        "house-norse-c"
+      ]
     },
     {
       "code": "hovel-norse-c",
@@ -241,7 +308,12 @@
       ],
       "tier": 1,
       "quality": 1,
-      "maxPerVillage": 4
+      "maxPerVillage": 4,
+      "upgradesTo": [
+        "house-norse-a",
+        "house-norse-b",
+        "house-norse-c"
+      ]
     },
     {
       "code": "hovel-woodfolk-a",
@@ -252,7 +324,12 @@
       ],
       "tier": 1,
       "quality": 1,
-      "maxPerVillage": 4
+      "maxPerVillage": 4,
+      "upgradesTo": [
+        "house-woodfolk-a",
+        "house-woodfolk-b",
+        "house-woodfolk-c"
+      ]
     },
     {
       "code": "hovel-woodfolk-b",
@@ -263,7 +340,12 @@
       ],
       "tier": 1,
       "quality": 1,
-      "maxPerVillage": 4
+      "maxPerVillage": 4,
+      "upgradesTo": [
+        "house-woodfolk-a",
+        "house-woodfolk-b",
+        "house-woodfolk-c"
+      ]
     },
     {
       "code": "hovel-woodfolk-c",
@@ -274,7 +356,12 @@
       ],
       "tier": 1,
       "quality": 1,
-      "maxPerVillage": 4
+      "maxPerVillage": 4,
+      "upgradesTo": [
+        "house-woodfolk-a",
+        "house-woodfolk-b",
+        "house-woodfolk-c"
+      ]
     },
     {
       "code": "shelter-emberkin",
@@ -339,5 +426,199 @@
         "hovel-woodfolk-b",
         "hovel-woodfolk-c"
       ]
+    },
+    {
+      "code": "hall-emberkin",
+      "name": "Headman's Court",
+      "need": "Housing",
+      "cultures": [
+        "emberkin"
+      ],
+      "tier": 2,
+      "quality": 2,
+      "maxPerVillage": 1
+    },
+    {
+      "code": "hall-norman",
+      "name": "Manor Hall",
+      "need": "Housing",
+      "cultures": [
+        "norman"
+      ],
+      "tier": 2,
+      "quality": 2,
+      "maxPerVillage": 1
+    },
+    {
+      "code": "hall-norse",
+      "name": "Longhall",
+      "need": "Housing",
+      "cultures": [
+        "norse"
+      ],
+      "tier": 2,
+      "quality": 2,
+      "maxPerVillage": 1
+    },
+    {
+      "code": "hall-woodfolk",
+      "name": "Council Lodge",
+      "need": "Housing",
+      "cultures": [
+        "woodfolk"
+      ],
+      "tier": 2,
+      "quality": 2,
+      "maxPerVillage": 1
+    },
+    {
+      "code": "house-emberkin-a",
+      "name": "Earth House",
+      "need": "Housing",
+      "cultures": [
+        "emberkin"
+      ],
+      "tier": 2,
+      "quality": 2,
+      "maxPerVillage": 4
+    },
+    {
+      "code": "house-emberkin-b",
+      "name": "Courtyard House",
+      "need": "Housing",
+      "cultures": [
+        "emberkin"
+      ],
+      "tier": 2,
+      "quality": 2,
+      "maxPerVillage": 4
+    },
+    {
+      "code": "house-emberkin-c",
+      "name": "Shaded House",
+      "need": "Housing",
+      "cultures": [
+        "emberkin"
+      ],
+      "tier": 2,
+      "quality": 2,
+      "maxPerVillage": 4
+    },
+    {
+      "code": "house-norman-a",
+      "name": "Timber House",
+      "need": "Housing",
+      "cultures": [
+        "norman"
+      ],
+      "tier": 2,
+      "quality": 2,
+      "maxPerVillage": 4
+    },
+    {
+      "code": "house-norman-b",
+      "name": "Wide House",
+      "need": "Housing",
+      "cultures": [
+        "norman"
+      ],
+      "tier": 2,
+      "quality": 2,
+      "maxPerVillage": 4
+    },
+    {
+      "code": "house-norman-c",
+      "name": "Hall House",
+      "need": "Housing",
+      "cultures": [
+        "norman"
+      ],
+      "tier": 2,
+      "quality": 2,
+      "maxPerVillage": 4
+    },
+    {
+      "code": "house-norse-a",
+      "name": "Plank Longhouse",
+      "need": "Housing",
+      "cultures": [
+        "norse"
+      ],
+      "tier": 2,
+      "quality": 2,
+      "maxPerVillage": 4
+    },
+    {
+      "code": "house-norse-b",
+      "name": "Byre Longhouse",
+      "need": "Housing",
+      "cultures": [
+        "norse"
+      ],
+      "tier": 2,
+      "quality": 2,
+      "maxPerVillage": 4
+    },
+    {
+      "code": "house-norse-c",
+      "name": "Shingle House",
+      "need": "Housing",
+      "cultures": [
+        "norse"
+      ],
+      "tier": 2,
+      "quality": 2,
+      "maxPerVillage": 4
+    },
+    {
+      "code": "house-woodfolk-a",
+      "name": "Stilt House",
+      "need": "Housing",
+      "cultures": [
+        "woodfolk"
+      ],
+      "tier": 2,
+      "quality": 2,
+      "maxPerVillage": 4
+    },
+    {
+      "code": "house-woodfolk-b",
+      "name": "Lodge",
+      "need": "Housing",
+      "cultures": [
+        "woodfolk"
+      ],
+      "tier": 2,
+      "quality": 2,
+      "maxPerVillage": 4
+    },
+    {
+      "code": "house-woodfolk-c",
+      "name": "Trunk House",
+      "need": "Housing",
+      "cultures": [
+        "woodfolk"
+      ],
+      "tier": 2,
+      "quality": 2,
+      "maxPerVillage": 4
+    },
+    {
+      "code": "storeshed",
+      "name": "Store Shed",
+      "need": "Storage",
+      "cultures": [],
+      "tier": 2,
+      "quality": 2,
+      "maxPerVillage": 1
+    },
+    {
+      "code": "villagehearth",
+      "name": "Village Hearth",
+      "need": "Amenity",
+      "cultures": [],
+      "tier": 2,
+      "quality": 2,
+      "maxPerVillage": 1
     }
 ]

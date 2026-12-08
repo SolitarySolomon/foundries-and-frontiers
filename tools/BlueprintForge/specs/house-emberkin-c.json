@@ -1,0 +1,86 @@
+// Tier 2, written by tools/BlueprintForge/tier2/make-tier2-specs.js. Build 7 x 11 x 5. Housing, 2 beds.
+// One deep rammed earth room under a flat plank roof, with a plank awning on log posts
+// shading the north door.
+// North at the top.
+{
+  "code": "house-emberkin-c",
+  "manifest": {
+    "name": "Shaded House",
+    "need": "Housing",
+    "cultures": [
+      "emberkin"
+    ],
+    "tier": 2,
+    "quality": 2,
+    "maxPerVillage": 4
+  },
+  "palette": {
+    "L": "log-placed-oak-ud",
+    "X": "planks-oak-we",
+    "m": "rammed-light-plain",
+    "F": "firepit-extinct",
+    "H": "bed-wood-head-south",
+    "f": "bed-wood-feet-south",
+    "D": {
+      "door": "door-solid-oak",
+      "facing": "north"
+    }
+  },
+  "layers": [
+    [ ".L...L.",
+      ".......",
+      "mmmDmmm",
+      "m.....m",
+      "m.....m",
+      "m..F..m",
+      "m.....m",
+      "m.....m",
+      "mH...Hm",
+      "mf...fm",
+      "mmmmmmm" ],
+    [ ".L...L.",
+      ".......",
+      "mmmDmmm",
+      "m.....m",
+      "m.....m",
+      "m.....m",
+      "m.....m",
+      "m.....m",
+      "m.....m",
+      "m.....m",
+      "mmmmmmm" ],
+    [ ".L...L.",
+      ".......",
+      "mmmmmmm",
+      "m.....m",
+      "m.....m",
+      "m.....m",
+      ".......",
+      "m.....m",
+      "m.....m",
+      "m.....m",
+      "mmmmmmm" ],
+    [ ".XXXXX.",
+      ".XXXXX.",
+      "XXXXXXX",
+      "XXXXXXX",
+      "XXXXXXX",
+      "XXXXXXX",
+      "XXXXXXX",
+      "XXXXXXX",
+      "XXXXXXX",
+      "XXXXXXX",
+      "XXXXXXX" ],
+    [ ".......",
+      ".......",
+      "mmmmmmm",
+      "m.....m",
+      "m.....m",
+      "m.....m",
+      "m.....m",
+      "m.....m",
+      "m.....m",
+      "m.....m",
+      "mmmmmmm" ]
+  ]
+}

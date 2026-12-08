@@ -6,7 +6,7 @@
 // Corner pieces: NW "-east", NE "-south", SW "-north", SE "-west". North at the top.
 {
   "code": "hovel-woodfolk-b",
-  "manifest": { "name": "Twin Huts", "need": "Housing", "cultures": ["woodfolk"], "tier": 1, "quality": 1, "maxPerVillage": 0 },
+  "manifest": { "name": "Twin Huts", "need": "Housing", "cultures": ["woodfolk"], "tier": 1, "quality": 1, "maxPerVillage": 0, "upgradesTo": ["house-woodfolk-a", "house-woodfolk-b", "house-woodfolk-c"] },
   "palette": {
     "w": "cob-none",
     "D": { "door": "door-solid-oak", "facing": "south" },

@@ -1,0 +1,79 @@
+// Tier 2, written by tools/BlueprintForge/tier2/make-tier2-specs.js. Build 7 x 7 x 7. Storage.
+// Every culture. A plank shed under shingles with crates along both walls. The crates are
+// the vanilla ones, not the mod's storehouse block, which a village places for itself.
+// North at the top.
+{
+  "code": "storeshed",
+  "manifest": {
+    "name": "Store Shed",
+    "need": "Storage",
+    "cultures": [],
+    "tier": 2,
+    "quality": 2,
+    "maxPerVillage": 1
+  },
+  "palette": {
+    "L": "log-placed-oak-ud",
+    "X": "planks-oak-we",
+    "Z": "planks-oak-ns",
+    "C": "crate",
+    "D": {
+      "door": "door-solid-oak",
+      "facing": "north"
+    },
+    "w": "plankstairs-oak-up-east-free",
+    "e": "plankstairs-oak-up-west-free",
+    "R": "plankslab-oak-down-free"
+  },
+  "layers": [
+    [ "LXXDXXL",
+      "Z.....Z",
+      "ZC...CZ",
+      "ZC...CZ",
+      "ZC...CZ",
+      "Z.....Z",
+      "LXXXXXL" ],
+    [ "LXXDXXL",
+      "Z.....Z",
+      "Z.....Z",
+      "Z.....Z",
+      "Z.....Z",
+      "Z.....Z",
+      "LXXXXXL" ],
+    [ "LXXXXXL",
+      "Z.....Z",
+      "Z.....Z",
+      "Z.....Z",
+      "Z.....Z",
+      "Z.....Z",
+      "LXXXXXL" ],
+    [ "wXXXXXe",
+      "w.....e",
+      "w.....e",
+      "w.....e",
+      "w.....e",
+      "w.....e",
+      "wXXXXXe" ],
+    [ ".wXXXe.",
+      ".w...e.",
+      ".w...e.",
+      ".w...e.",
+      ".w...e.",
+      ".w...e.",
+      ".wXXXe." ],
+    [ "..wXe..",
+      "..w.e..",
+      "..w.e..",
+      "..w.e..",
+      "..w.e..",
+      "..w.e..",
+      "..wXe.." ],
+    [ "...R...",
+      "...R...",
+      "...R...",
+      "...R...",
+      "...R...",
+      "...R...",
+      "...R..." ]
+  ]
+}

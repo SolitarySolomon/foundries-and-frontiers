@@ -4,7 +4,7 @@
 // "thatch-west", which climbs west toward the main house. North at the top.
 {
   "code": "hovel-norman-b",
-  "manifest": { "name": "Two Bay House", "need": "Housing", "cultures": ["norman"], "tier": 1, "quality": 1, "maxPerVillage": 0 },
+  "manifest": { "name": "Two Bay House", "need": "Housing", "cultures": ["norman"], "tier": 1, "quality": 1, "maxPerVillage": 0, "upgradesTo": ["house-norman-a", "house-norman-b", "house-norman-c"] },
   "palette": {
     "T": "log-placed-oak-ud",
     "d": "cob-none",

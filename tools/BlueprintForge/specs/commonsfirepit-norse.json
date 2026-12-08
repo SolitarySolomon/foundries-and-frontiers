@@ -5,7 +5,7 @@
 // the east, so it is the WEST slope. North at the top.
 {
   "code": "commonsfirepit-norse",
-  "manifest": { "name": "Fire Hall", "need": "Amenity", "cultures": ["norse"], "tier": 1, "quality": 1, "maxPerVillage": 1 },
+  "manifest": { "name": "Fire Hall", "need": "Amenity", "cultures": ["norse"], "tier": 1, "quality": 1, "maxPerVillage": 1, "upgradesTo": ["villagehearth"] },
   "palette": {
     "L": "log-placed-oak-ud",
     "b": "plankslab-oak-down-free",

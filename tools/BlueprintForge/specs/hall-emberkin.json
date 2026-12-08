@@ -1,0 +1,74 @@
+// Tier 2, written by tools/BlueprintForge/tier2/make-tier2-specs.js. Build 13 x 11 x 4. Housing, 2 beds.
+// Rammed earth round a court: a roofed hall range across the north with the fire, the
+// family's room in the south range, the court open between them, the gate in the north wall.
+// North at the top.
+{
+  "code": "hall-emberkin",
+  "manifest": {
+    "name": "Headman's Court",
+    "need": "Housing",
+    "cultures": [
+      "emberkin"
+    ],
+    "tier": 2,
+    "quality": 2,
+    "maxPerVillage": 1
+  },
+  "palette": {
+    "X": "planks-oak-we",
+    "m": "rammed-light-plain",
+    "F": "firepit-extinct",
+    "H": "bed-wood-head-south",
+    "f": "bed-wood-feet-south",
+    "D": {
+      "door": "door-solid-oak",
+      "facing": "north"
+    }
+  },
+  "layers": [
+    [ "mmmmmmDmmmmmm",
+      "m...........m",
+      "m..F.....F..m",
+      "m...........m",
+      "mmmmmm.mmmmmm",
+      "m...........m",
+      "m...........m",
+      "mmmmmm.mmmmmm",
+      "m..H.....H..m",
+      "m..f.....f..m",
+      "mmmmmmmmmmmmm" ],
+    [ "mmmmmmDmmmmmm",
+      "m...........m",
+      "m...........m",
+      "m...........m",
+      "mmmmmm.mmmmmm",
+      "m...........m",
+      "m...........m",
+      "mmmmmm.mmmmmm",
+      "m...........m",
+      "m...........m",
+      "mmmmmmmmmmmmm" ],
+    [ "mmmmmmmmmmmmm",
+      "m...........m",
+      "m...........m",
+      "m...........m",
+      "mmmmmmmmmmmmm",
+      "m...........m",
+      "m...........m",
+      "mmmmmmmmmmmmm",
+      "m...........m",
+      "m...........m",
+      "mmmmmmmmmmmmm" ],
+    [ "XXXXXXXXXXXXX",
+      "XXXXXXXXXXXXX",
+      "XXXXXXXXXXXXX",
+      "XXXXXXXXXXXXX",
+      "XXXXXXXXXXXXX",
+      ".............",
+      ".............",
+      "XXXXXXXXXXXXX",
+      "XXXXXXXXXXXXX",
+      "XXXXXXXXXXXXX",
+      "XXXXXXXXXXXXX" ]
+  ]
+}

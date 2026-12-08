@@ -1,0 +1,90 @@
+// Tier 2, written by tools/BlueprintForge/tier2/make-tier2-specs.js. Build 9 x 7 x 8. Housing, 2 beds.
+// Three bays across, the door off centre to the west, the fire against the east wall and
+// the beds along the south wall.
+// North at the top.
+{
+  "code": "house-norman-b",
+  "manifest": {
+    "name": "Wide House",
+    "need": "Housing",
+    "cultures": [
+      "norman"
+    ],
+    "tier": 2,
+    "quality": 2,
+    "maxPerVillage": 4
+  },
+  "palette": {
+    "L": "log-placed-oak-ud",
+    "X": "planks-oak-we",
+    "Z": "planks-oak-ns",
+    "F": "firepit-extinct",
+    "H": "bed-wood-head-south",
+    "f": "bed-wood-feet-south",
+    "D": {
+      "door": "door-solid-oak",
+      "facing": "north"
+    },
+    "w": "slantedroofing-thatch-east-free",
+    "e": "slantedroofing-thatch-west-free",
+    "R": "slantedroofingridge-thatch-ns-free"
+  },
+  "layers": [
+    [ "LXDXLXXXL",
+      "Z.......Z",
+      "Z......FZ",
+      "L.......L",
+      "Z.H..H..Z",
+      "Z.f..f..Z",
+      "LXXXLXXXL" ],
+    [ "LXDXLX.XL",
+      "Z.......Z",
+      "........Z",
+      "L.......L",
+      "Z........",
+      "Z.......Z",
+      "LXXXLXXXL" ],
+    [ "LXXXLXXXL",
+      "Z.......Z",
+      "Z.......Z",
+      "L.......L",
+      "Z.......Z",
+      "Z.......Z",
+      "LXXXLXXXL" ],
+    [ "wXXXXXXXe",
+      "w.......e",
+      "w.......e",
+      "w.......e",
+      "w.......e",
+      "w.......e",
+      "wXXXXXXXe" ],
+    [ ".wXXXXXe.",
+      ".w.....e.",
+      ".w.....e.",
+      ".w.....e.",
+      ".w.....e.",
+      ".w.....e.",
+      ".wXXXXXe." ],
+    [ "..wXXXe..",
+      "..w...e..",
+      "..w...e..",
+      "..w...e..",
+      "..w...e..",
+      "..w...e..",
+      "..wXXXe.." ],
+    [ "...wXe...",
+      "...w.e...",
+      "...w.e...",
+      "...w.e...",
+      "...w.e...",
+      "...w.e...",
+      "...wXe..." ],
+    [ "....R....",
+      "....R....",
+      "....R....",
+      "....R....",
+      "....R....",
+      "....R....",
+      "....R...." ]
+  ]
+}

@@ -133,3 +133,37 @@ Still outside a band, on purpose or for want of a better block:
    coming in, which is the gap above.
 3. `/ff village tier 1` and a few more days. Wood should jump once the lumberjack has an
    axe. That flow against the hovel column is the real test of the tier 1 band.
+
+## Tier 2, the timber tier (0.27.0)
+
+Planks unlock at tier 2 in `resources.json`, so tier 2 is sawn timber, and every house
+sleeps two. Priced by `tools/BlueprintForge` (`check`); `/ff buildings` in game is the
+authoritative figure. No tier 2 income has been measured, so these are not checked against
+anything a village earns yet; the lumberjack's daily wood at tier 1 and 2 is the number to
+read in game before calling any of them too dear.
+
+| Building | Pools | Total |
+|---|---|---|
+| house-emberkin-a | 87.5 wood, 102.5 earth | 190 |
+| house-emberkin-b | 42.5 wood, 86.5 earth | 129 |
+| house-emberkin-c | 103.5 wood, 85 earth | 188.5 |
+| house-norman-a | 192.5 wood, 166 earth | 358.5 |
+| house-norman-b | 189.5 wood, 164 earth | 353.5 |
+| house-norman-c | 200.5 wood, 196 earth | 396.5 |
+| house-norse-a | 302.5 wood, 31 earth | 333.5 |
+| house-norse-b | 258 wood, 136.6 earth | 394.6 |
+| house-norse-c | 223.5 wood, 31 earth | 254.5 |
+| house-woodfolk-a | 234 wood, 88.4 earth | 322.4 |
+| house-woodfolk-b | 239.5 wood, 104.1 earth | 343.6 |
+| house-woodfolk-c | 202.5 wood, 103 earth | 305.5 |
+| hall-emberkin | 125.5 wood, 127 earth | 252.5 |
+| hall-norman | 315.5 wood, 330 earth | 645.5 |
+| hall-norse | 384 wood, 31 earth | 415 |
+| hall-woodfolk | 420 wood, 139.6 earth | 559.6 |
+| storeshed | 185.5 wood | 185.5 |
+| villagehearth | 164.5 wood | 164.5 |
+
+Per bed a tier 2 house costs about what a tier 1 hovel does (two beds for 129 to 397,
+against one for 102 to 216), so rebuilding at tier 2 is growth as much as it is quality.
+Emberkin are again the cheapest, rammed earth being a cheap wall; Norman thatch is again
+the dearest earth.

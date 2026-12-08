@@ -7,7 +7,7 @@
 // climbs going west. North at the top.
 {
   "code": "headmanshut-emberkin",
-  "manifest": { "name": "Courtyard House", "need": "Housing", "cultures": ["emberkin"], "tier": 1, "quality": 2, "maxPerVillage": 1 },
+  "manifest": { "name": "Courtyard House", "need": "Housing", "cultures": ["emberkin"], "tier": 1, "quality": 2, "maxPerVillage": 1, "upgradesTo": ["hall-emberkin"] },
   "palette": {
     "m": "rammed-light-plain",
     "s": "plankstairs-oak-up-west-free",

@@ -5,7 +5,7 @@
 // Simplified from the Bench: the walls do not bow out at the middle. North at the top.
 {
   "code": "hovel-norse-a",
-  "manifest": { "name": "Turf Hall", "need": "Housing", "cultures": ["norse"], "tier": 1, "quality": 1, "maxPerVillage": 0 },
+  "manifest": { "name": "Turf Hall", "need": "Housing", "cultures": ["norse"], "tier": 1, "quality": 1, "maxPerVillage": 0, "upgradesTo": ["house-norse-a", "house-norse-b", "house-norse-c"] },
   "palette": {
     "c": "cob-none",
     "L": "log-placed-oak-ud",

@@ -6,7 +6,7 @@
 // north, so the lean-to sheds to the south. North at the top.
 {
   "code": "commonsfirepit-emberkin",
-  "manifest": { "name": "Cook Yard", "need": "Amenity", "cultures": ["emberkin"], "tier": 1, "quality": 1, "maxPerVillage": 1 },
+  "manifest": { "name": "Cook Yard", "need": "Amenity", "cultures": ["emberkin"], "tier": 1, "quality": 1, "maxPerVillage": 1, "upgradesTo": ["villagehearth"] },
   "palette": {
     "m": "rammed-light-plain",
     "L": "log-placed-oak-ud",

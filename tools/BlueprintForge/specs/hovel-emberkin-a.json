@@ -6,7 +6,7 @@
 // the north side, so it climbs going north. North at the top.
 {
   "code": "hovel-emberkin-a",
-  "manifest": { "name": "Flat Roof House", "need": "Housing", "cultures": ["emberkin"], "tier": 1, "quality": 1, "maxPerVillage": 0 },
+  "manifest": { "name": "Flat Roof House", "need": "Housing", "cultures": ["emberkin"], "tier": 1, "quality": 1, "maxPerVillage": 0, "upgradesTo": ["house-emberkin-a", "house-emberkin-b", "house-emberkin-c"] },
   "palette": {
     "m": "rammed-light-plain",
     "L": "log-placed-oak-ud",

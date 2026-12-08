@@ -1,0 +1,67 @@
+// Tier 2, written by tools/BlueprintForge/tier2/make-tier2-specs.js. Build 9 x 9 x 4. Housing, 2 beds.
+// Rammed earth round an open courtyard: the north range under a flat plank roof sleeps
+// two and opens onto the court, the court keeps the fire in the open, the gateway into
+// the court is in the south wall. The blank north wall can back onto a street.
+// North at the top.
+{
+  "code": "house-emberkin-b",
+  "manifest": {
+    "name": "Courtyard House",
+    "need": "Housing",
+    "cultures": [
+      "emberkin"
+    ],
+    "tier": 2,
+    "quality": 2,
+    "maxPerVillage": 4
+  },
+  "palette": {
+    "X": "planks-oak-we",
+    "m": "rammed-light-plain",
+    "F": "firepit-extinct",
+    "H": "bed-wood-head-south",
+    "f": "bed-wood-feet-south",
+    "B": {
+      "door": "door-solid-oak",
+      "facing": "south"
+    }
+  },
+  "layers": [
+    [ "mmmmmmmmm",
+      "mH.....Hm",
+      "mf.....fm",
+      "mmmm.mmmm",
+      "m.......m",
+      "m.......m",
+      "m.F.....m",
+      "m.......m",
+      "mmmmBmmmm" ],
+    [ "mmmmmmmmm",
+      "m.......m",
+      "m.......m",
+      "mmmm.mmmm",
+      "m.......m",
+      "m.......m",
+      "m.......m",
+      "m.......m",
+      "mmmmBmmmm" ],
+    [ "mm.mmm.mm",
+      "m.......m",
+      "m.......m",
+      "mmmmmmmmm",
+      "m.......m",
+      "m.......m",
+      "m.......m",
+      "m.......m",
+      "mmmmmmmmm" ],
+    [ "XXXXXXXXX",
+      "XXXXXXXXX",
+      "XXXXXXXXX",
+      "XXXXXXXXX",
+      ".........",
+      ".........",
+      ".........",
+      ".........",
+      "........." ]
+  ]
+}

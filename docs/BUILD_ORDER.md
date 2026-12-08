@@ -736,6 +736,9 @@ Nothing in Phase D can place a building until this exists.
       old hovel in the corner of a stone town is character.
 - [ ] **E2 · Per-tier dwellings and walls:** one dwelling and one perimeter per tier, 0–4,
       two cultures. Tier-1 wall is stakes with gaps; tier-4 is mortared stone.
+      *0.27.0, tier 2 dwellings:* three two-bed timber houses and a hall per culture, plus a
+      shared store shed and village hearth, with upgrade links from every tier 1 building.
+      Walls are not started.
 - [ ] **E3 · Infrastructure buildings:** woodshed, well, compost yard, smokehouse, granary,
       cellar, lamp posts, market, workshops. Roughly two thirds of the ~40-building catalogue.
       **Workshops arrive with the work that needs them (Corey, December 2026), not ahead of

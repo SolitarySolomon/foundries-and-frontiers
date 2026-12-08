@@ -7,7 +7,7 @@
 // caps, so the NW corner is "-east", NE "-south", SW "-north", SE "-west". North at the top.
 {
   "code": "headmanshut-woodfolk",
-  "manifest": { "name": "Great Round House", "need": "Housing", "cultures": ["woodfolk"], "tier": 1, "quality": 2, "maxPerVillage": 1 },
+  "manifest": { "name": "Great Round House", "need": "Housing", "cultures": ["woodfolk"], "tier": 1, "quality": 2, "maxPerVillage": 1, "upgradesTo": ["hall-woodfolk"] },
   "palette": {
     "L": "log-placed-oak-ud",
     "P": "planks-oak-we",

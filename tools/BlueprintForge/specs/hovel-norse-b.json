@@ -7,7 +7,7 @@
 // The porch takes the north row, so the hall itself is ten long. North at the top.
 {
   "code": "hovel-norse-b",
-  "manifest": { "name": "Stave Hall", "need": "Housing", "cultures": ["norse"], "tier": 1, "quality": 1, "maxPerVillage": 0 },
+  "manifest": { "name": "Stave Hall", "need": "Housing", "cultures": ["norse"], "tier": 1, "quality": 1, "maxPerVillage": 0, "upgradesTo": ["house-norse-a", "house-norse-b", "house-norse-c"] },
   "palette": {
     "X": "planks-oak-we",
     "Z": "planks-oak-ns",

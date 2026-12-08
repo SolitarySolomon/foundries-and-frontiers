@@ -5,7 +5,7 @@
 // North at the top.
 {
   "code": "hovel-norse-c",
-  "manifest": { "name": "Byre House", "need": "Housing", "cultures": ["norse"], "tier": 1, "quality": 1, "maxPerVillage": 0 },
+  "manifest": { "name": "Byre House", "need": "Housing", "cultures": ["norse"], "tier": 1, "quality": 1, "maxPerVillage": 0, "upgradesTo": ["house-norse-a", "house-norse-b", "house-norse-c"] },
   "palette": {
     "c": "cob-none",
     "L": "log-placed-oak-ud",
