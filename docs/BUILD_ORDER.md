@@ -1099,6 +1099,23 @@ Nothing in Phase D can place a building until this exists.
 - [ ] **H8 · Multiplayer audit:** per-player standing, home village cap, shared damage vs
       individual blame, two players in one village.
 - [ ] **H9 · Balance pass:** long playthroughs, tuning.
+- [ ] **H9a · Whole codebase review (Corey, December 2026):** before release, one pass
+      over all of `src/` as a whole rather than version by version, in four parts, each
+      run separately and each reported as a list of findings with file, line and the
+      concrete case before anything is changed:
+      - *Duplicate code:* the same job done in two places (a fourth way of finding the
+        ground, two copies of a scan, a config clamp written twice), folded into one.
+      - *Inefficient code:* allocation in hot paths, repeated block lookups, scans that
+        could be cached in `BlockIdCache`, LINQ in per-tick code. Measured with `DevStats`
+        and `/ff debug perf` before and after, never guessed.
+      - *Optimisation:* the slowest timers in a long run, from `foundriesfrontiers.log`'s
+        perf lines, taken in order of cost.
+      - *Trying to break it:* an adversarial pass with the bug class list in `CLAUDE.md`,
+        plus hostile inputs: broken and null config, a village unloaded for a season, two
+        players, claims laid over a working village, blocks broken mid job, the world
+        edge, negative coordinates, a save from every old version.
+      Each part is its own commit, and nothing ships from it without the build, a zip grep
+      and a review of the fixes.
 - [ ] **H10 · Release engineering:** semantic versioning, changelog, the mod's ModDB entry,
       install and config documentation for players, and a compatibility statement naming
       the Vintage Story versions supported. Then **v1.0**.
