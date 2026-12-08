@@ -20,7 +20,9 @@
     "f": "bed-wood-feet-south",
     "q": "planks-oak-ud",
     "a": "rammed-light-thickheavy",
-    "C": "crate"
+    "C": "crate",
+    "g": "rammed-light-thinlight",
+    "l": "rammed-light-thicklight"
   },
   "layers": [
     [ "aaaaaaaaa",
@@ -41,7 +43,7 @@
       "ms...d..m",
       "m....m..m",
       "mmm.mmmmm" ],
-    [ "mmmmqmmmm",
+    [ "mmmmqmggm",
       "m.......m",
       "m.......m",
       "mmmmmmmmm",
@@ -53,7 +55,7 @@
     [ "mmmmmmmmm",
       "mmmmmmmmm",
       "mmmmmmmmm",
-      "mmmmmmmmm",
+      "gmmllmmmm",
       ".s...mmmm",
       ".....mmmm",
       ".....mmmm",
@@ -62,11 +64,11 @@
     [ "mmmmmmmmm",
       "m.......m",
       "m.......m",
-      "m.mmmm..m",
+      "g.llll..m",
+      ".....l..m",
       ".....m..m",
       ".....m..m",
       ".....m..m",
-      ".....m..m",
-      ".....mmmm" ]
+      ".....mgmm" ]
   ]
 }

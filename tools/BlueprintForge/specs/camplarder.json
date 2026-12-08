@@ -9,14 +9,15 @@
   "manifest": { "name": "Camp Larder", "need": "Storage", "cultures": [], "tier": 0, "quality": 1, "maxPerVillage": 1, "upgradesTo": ["storeshed"] },
   "palette": {
     "c": "cob-none",
-    "C": "crate"
+    "C": "crate",
+    "g": "packeddirt"
   },
   "layers": [
     [ "c.c",
       "cCc",
       "ccc" ],
-    [ "c.c",
-      "ccc",
-      "ccc" ]
+    [ "g.c",
+      "gcc",
+      "ggc" ]
   ]
 }

@@ -22,7 +22,8 @@
     "c": "slantedroofingcornerouter-sod-north-free",
     "d": "slantedroofingcornerouter-sod-west-free",
     "r": "plankslab-oak-down-free",
-    "R": "slantedroofingridge-sod-ns-free"
+    "R": "slantedroofingridge-sod-ns-free",
+    "g": "packeddirt"
   },
   "layers": [
     [ ".www...www.",
@@ -33,11 +34,11 @@
       "w...w.w...w",
       ".wDw...www." ],
     [ ".www...www.",
-      "w...w.w...w",
+      "g...w.w...g",
+      "g...wgg...w",
+      "g.........w",
       "w...www...w",
-      "w.........w",
-      "w...www...w",
-      "w...w.w...w",
+      "w...w.w...g",
       ".wDw...www." ],
     [ "aSSSb.aSSSb",
       "E...W.E...W",

@@ -12,6 +12,7 @@
 
 const fs = require('fs');
 const path = require('path');
+const { weather } = require('../weather.js');
 
 const OUT = path.join(__dirname, '..', 'specs');
 
@@ -72,6 +73,9 @@ const ROOFS = {
  *           the walls (partitions too) becomes the given block, and a parapet becomes 'p'
  *   infill  the block for the panels between the frame, in place of planks (Norman cob)
  *   palePlate the wall plate in debarked logs rather than bark
+ *   barge   true by default on a pitched roof: the roof runs on one row past each gable end, a
+ *           hood over a gable door; it takes a front row if there is one, else adds a row
+ *   weather true by default: cob and rammed earth weathered into patches (../weather.js)
  *   truss   true by default: each gable has a log collar two courses above the plate and a king post
  *   parapet block for a flat roof's parapet
  *
@@ -92,9 +96,16 @@ const ROOFS = {
  * (RoomRegistry: a room is a closed flood under 14 across). Glass is not a tier 2 material.
  */
 function building(o) {
-  const W = o.W, D = o.D, front = o.front || 0, base = o.stilts ? 2 : 0;
+  const W = o.W, D = o.D, base = o.stilts ? 2 : 0;
   const wallH = o.wallH || 3;
   const pitched = o.roof && o.roof !== 'flat' && o.roof !== 'none';
+  // The barge: the roof runs on one row past each gable end. In front it takes the row nearest
+  // the wall if there are front rows already (the porch rows), and a new one if not.
+  const barge = pitched && o.barge !== false;
+  // A building with a porch keeps its odd depth: the barge goes over the porch end only, since
+  // a row at the back alone would make the depth even and leave no middle to turn on.
+  const bn = barge && !o.front ? 1 : 0, front = (o.front || 0) + bn;
+  const bargeBack = barge && !o.front;
   const eaves = pitched && o.eaves !== false;
   const vigas = o.roof === 'flat' && !!o.vigas;
   const ox = (eaves || vigas) ? 1 : 0, Wo = W + 2 * ox;
@@ -104,7 +115,7 @@ function building(o) {
   const roofLayers = o.roof === 'flat' ? 2 : o.roof === 'none' ? 1 : half + 1;
   let H = base + wallH + roofLayers;
   for (const [y] of o.roofItems || []) H = Math.max(H, base + wallH + y + 1);
-  const rows = front + D;
+  const rows = front + D + (bargeBack ? 1 : 0);
   const g = [];
   for (let y = 0; y < H; y++) g.push(Array.from({ length: rows }, () => Array(Wo).fill('.')));
   // Throws on a cell outside the drawing: dropping it quietly is how a trunk meant to rise
@@ -158,7 +169,7 @@ function building(o) {
     if (!planked && y > 1) setI(base + y - 1, front + r, c, r === 0 || r === D - 1 ? 'h' : 'v');
   }
   for (const [y, r, c, ch] of o.items || []) setI(base + y, front + r, c, ch);
-  for (const [y, r, c, ch] of o.frontItems || []) setI(y, r, c, ch);
+  for (const [y, r, c, ch] of o.frontItems || []) setI(y, r + bn, c, ch);
 
   // Roof.
   const top = base + wallH;
@@ -175,9 +186,15 @@ function building(o) {
     // the first course is a block lower and a column further out, beside the wall plate, and
     // every course after it is where it was. The ridge is at the same height either way.
     const k0 = eaves ? -1 : 0;
+    const r0 = barge ? -1 : 0, r1 = bargeBack ? D : D - 1;
+    // The barge rows are outside the walls; anything already there (a porch) is a clash.
+    const roofSet = (y, r, c, ch) => {
+      if ((r < 0 || r >= D) && g[y][front + r][c] !== '.') throw new Error(o.code + ': the barge at ' + [y, front + r, c] + ' runs into ' + g[y][front + r][c]);
+      set(y, front + r, c, ch);
+    };
     for (let k = 0; k <= half - 1 - k0; k++) {
       const y = top + k0 + k;
-      for (let r = 0; r < D; r++) { set(y, front + r, k, 'w'); set(y, front + r, Wo - 1 - k, 'e'); }
+      for (let r = r0; r <= r1; r++) { roofSet(y, r, k, 'w'); roofSet(y, r, Wo - 1 - k, 'e'); }
       if (!o.openGables && y >= top) {
         // A framed gable: a log collar across it two courses above the plate, over a course of
         // boards, and a king post
@@ -189,7 +206,7 @@ function building(o) {
         }
       }
     }
-    for (let r = 0; r < D; r++) set(top + half, front + r, (Wo - 1) / 2, 'R');
+    for (let r = r0; r <= r1; r++) roofSet(top + half, r, (Wo - 1) / 2, 'R');
     for (const [y, r, c, ch] of o.roofItems || []) setI(top + y, front + r, c, ch);
   }
 
@@ -214,7 +231,10 @@ function building(o) {
   for (const ch of Object.keys(palette)) if (used.has(ch)) pal[ch] = palette[ch];
   for (const ch of used) if (!pal[ch]) throw new Error(o.code + ': character ' + ch + ' has no palette entry');
 
-  return { layers: g.map(layer => layer.map(row => row.join(''))), palette: pal, size: Wo + ' x ' + rows + ' x ' + H };
+  // Weathering (weather.js): cob and rammed earth broken into patches of their neighbours.
+  const wz = o.weather === false ? { layers: g.map(layer => layer.map(row => row.join(''))), palette: pal }
+    : weather(o.code, g.map(layer => layer.map(row => row.join(''))), pal);
+  return { layers: wz.layers, palette: wz.palette, size: Wo + ' x ' + rows + ' x ' + H };
 }
 
 function write(o) {
@@ -343,7 +363,7 @@ write({
   code: 'hall-norse', name: 'Longhall', need: 'Housing', cultures: ['norse'], max: 1, beds: 2,
   note: ['The headman\'s longhall: plank staves under shingles, two rows of log posts, three',
          'fires down the aisle, benches along both walls, the family at the south end.'],
-  W: 9, D: 15, wallH: 3, roof: 'shingle', palePlate: true, doorCol: 4,
+  W: 9, D: 15, wallH: 3, roof: 'shingle', barge: false, palePlate: true, doorCol: 4,
   posts: [[3, 2], [3, 6], [6, 2], [6, 6], [9, 2], [9, 6]],
   windows: [[1, 4, 0], [1, 4, 8], [1, 8, 0], [1, 8, 8]],
   items: [[0, 3, 4, 'F'], [0, 6, 4, 'F'], [0, 9, 4, 'F'],

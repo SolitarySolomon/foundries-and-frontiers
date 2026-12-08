@@ -50,6 +50,20 @@ The other commands:
 5. Run `build`. Fix every ERROR. Then paste the new entry from `manifest-entries.json` into
    `config/buildings.json`.
 
+### Weathering
+
+`weather.js` breaks up a wall of one block so it does not read as a flat sheet: exposed cob
+gets patches of packed dirt (never on the foot course, more towards the top, a little more
+at corners), and exposed plain rammed earth gets short runs of its lift bands. It is noise,
+seeded by the building's code, so the same spec always comes out the same and a second run
+changes nothing. The rules and their shares are the `RULES` table at the top of the file.
+
+The tier 2 generator applies it to what it writes (`weather: false` on a building turns it
+off). Hand-drawn specs are weathered by `node tools/BlueprintForge/weather-specs.js`, which
+skips anything the generator wrote. To retune a rule on hand specs, restore them from git
+first: the script only ever turns the plain block into the patch block, never back, so
+running it again with a smaller share does not take any patches away.
+
 ### Rules the generator enforces
 
 - **Face north.** The front wall, the one with the door, is the top row of every layer.

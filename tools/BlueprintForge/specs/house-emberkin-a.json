@@ -27,7 +27,8 @@
     "D": {
       "door": "door-solid-oak",
       "facing": "north"
-    }
+    },
+    "g": "rammed-light-thicklight"
   },
   "layers": [
     [ ".aaaaDaaaa.",
@@ -48,7 +49,7 @@
       ".m.......m.",
       ".m.......m.",
       ".mmmmmmmmm." ],
-    [ ".mmUmmmUmm.",
+    [ ".mmUgggUmm.",
       ".m.......m.",
       ".m.......m.",
       ".m.......m.",
@@ -57,7 +58,7 @@
       ".m.......m.",
       ".m.......m.",
       ".mmmmmmmmm." ],
-    [ "hmmmmmmmmmh",
+    [ "hmmmmmmgmmh",
       ".mXXXXXXXm.",
       "hmXXXXXXXmh",
       ".mXXXXXXXm.",

@@ -19,7 +19,8 @@
     "S": "slantedroofing-thatch-south-free",
     "N": "slantedroofing-thatch-north-free",
     "q": "log-placed-oak-we",
-    "U": "planks-oak-ud"
+    "U": "planks-oak-ud",
+    "g": "packeddirt"
   },
   "layers": [
     [ ".......",
@@ -48,12 +49,12 @@
       "d.....d",
       "d.....d",
       "d.....d",
-      "d.....d",
+      "g.....d",
       "NNNNNNN" ],
     [ ".......",
       ".......",
       "SSSSSSS",
-      "d.....d",
+      "g.....d",
       "d.....d",
       "NNNNNNN",
       "......." ],

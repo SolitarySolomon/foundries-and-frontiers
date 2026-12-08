@@ -742,6 +742,8 @@ Nothing in Phase D can place a building until this exists.
       *0.27.1:* every tier 1 and tier 2 house seals as a room (shutters for windows, smoke
       holes roofed over), ridges sit on their slopes, and tier 2 has wall plates, eaves and
       vigas. This is the room E10's warmth will read.
+      *0.27.2:* pitched tier 2 roofs carry a barge (a row past each gable end), and cob and
+      rammed earth walls are weathered with patches and lift bands (`tools/BlueprintForge/weather.js`).
 - [ ] **E3 · Infrastructure buildings:** woodshed, well, compost yard, smokehouse, granary,
       cellar, lamp posts, market, workshops. Roughly two thirds of the ~40-building catalogue.
       **Workshops arrive with the work that needs them (Corey, December 2026), not ahead of

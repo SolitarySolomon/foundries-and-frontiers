@@ -16,7 +16,8 @@
     "H": "bed-wood-head-south",
     "f": "bed-wood-feet-south",
     "j": "planks-oak-ud",
-    "a": "rammed-light-thickheavy"
+    "a": "rammed-light-thickheavy",
+    "g": "rammed-light-thicklight"
   },
   "layers": [
     [ "aaaaaaa",
@@ -33,9 +34,9 @@
       "mmmDmmm",
       "mmm.mmm",
       "mmm.mmm" ],
-    [ "mmmmmmm",
-      "m.....m",
-      "m.....j",
+    [ "gmmmmmm",
+      "g.....m",
+      "g.....j",
       "m.....m",
       "mmmmmmm",
       "mmm.mmm",
@@ -46,7 +47,7 @@
       "m.....m",
       "mmmmmmm",
       "mmmmmmm",
-      "mmmmmmm" ],
+      "gmmmmmm" ],
     [ "mmmmmmm",
       "mmmmmmm",
       "mmmmmmm",

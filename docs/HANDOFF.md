@@ -10,7 +10,33 @@ and this file wins on what is broken.
 
 ---
 
-## Status at 0.27.1 (newest; read this first)
+## Status at 0.27.2 (newest; read this first)
+
+Roofs and walls, from renders. No code changes. **Not run in game.**
+
+- **Barges.** A pitched tier 2 roof now runs on one row past each gable end, as well as the
+  eaves past each long wall. A building with a porch gets the row over the porch end only,
+  because a row at the back as well would make its depth even and a building with an even
+  side has no middle to turn on. hall-norse has none: it would be 17 long, and past 15 a
+  building needs flat ground across its whole footprint.
+- **Weathering** (`tools/BlueprintForge/weather.js`). Cob facing the outside gets patches of
+  packed dirt, more towards the top; plain rammed earth facing out gets short runs of its
+  lift bands. Neither touches the foot course, or a face into a room (outside is found by
+  flooding the air from round the drawing; review caught the first version weathering
+  inside walls). Patches rather than speckle, and never a whole course, which is
+  what the build guides warn against. Seeded by the building's code, so it is the same every
+  run. Both blocks are full solid cubes made from soil, so rooms, beds and the tier rules
+  are untouched; costs move by a few earth.
+- **Tried and dropped:** a log at each end of the ridge, standing for the ridge beam. In the
+  renders it read as a pair of chimneys.
+- **Not done:** the sod roofs are still one flat green sheet. The game's eave piece
+  (`slantedroofingbottom`) would give a kicked drip edge, but only its bottom face is solid,
+  and how it meets the course above it cannot be judged from the viewer. It wants a look in
+  game before it goes into 40 buildings.
+- `docs/TIER_BUDGET.md`'s tier 1 "Now" column had not been refreshed since 0.27.1 and is
+  now. Six hovels and the Norman firepit sit over their bands, from 0.27.1's logs.
+
+## Status at 0.27.1
 
 A blueprint pass: defects found by looking at the buildings in the new 3D viewer, and the
 tier 2 set dressed. No code changes. **Not run in game.**

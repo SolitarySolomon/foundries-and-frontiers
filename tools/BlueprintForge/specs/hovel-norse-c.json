@@ -22,7 +22,8 @@
     "E": "slantedroofing-sod-east-free",
     "W": "slantedroofing-sod-west-free",
     "R": "slantedroofingridge-sod-ns-free",
-    "U": "planks-oak-ud"
+    "U": "planks-oak-ud",
+    "g": "packeddirt"
   },
   "layers": [
     [ "cccDccc",
@@ -51,7 +52,7 @@
       "E.....W",
       "E.....W",
       "EccdccW" ],
-    [ ".EcccW.",
+    [ ".EccgW.",
       ".E...W.",
       ".E...W.",
       ".EL.LW.",

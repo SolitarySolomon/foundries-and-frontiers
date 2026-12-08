@@ -31,7 +31,9 @@
     "B": {
       "door": "door-solid-oak",
       "facing": "south"
-    }
+    },
+    "g": "rammed-light-thicklight",
+    "l": "rammed-light-thinlight"
   },
   "layers": [
     [ "aaaaaaDaaaaaa",
@@ -60,23 +62,23 @@
       "m...........m",
       "m...........m",
       "m...........m",
-      "mmmmmmmmmmmmm",
+      "mmmmmmmmmmggm",
       "m...........m",
       "m...........m",
-      "mmmmmmmmmmmmm",
+      "mmmggmmmmmmmm",
       "m...........m",
       "m...........m",
-      "mmmUmmmmmUmmm" ],
-    [ "mmmmmmmmmmmmm",
+      "mmmUggmmmUmmm" ],
+    [ "lmmmmmmmmmmmm",
       "mXXXXXXXXXXXm",
       "mXXXXXXXXXXXm",
       "mXXXXXXXXXXXm",
       "mmmmmmmmmmmmm",
       ".............",
       ".............",
-      "mmmmmmmmmmmmm",
+      "gmmmmmmmmmmmm",
+      "gXXXXXXXXXXXm",
       "mXXXXXXXXXXXm",
-      "mXXXXXXXXXXXm",
-      "mmmmmmmmmmmmm" ]
+      "mmmggmmmmmmmm" ]
   ]
 }

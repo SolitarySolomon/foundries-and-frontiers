@@ -20,7 +20,8 @@
     "f": "bed-wood-feet-south",
     "n": "slantedroofing-thatch-north-free",
     "q": "planks-oak-ud",
-    "a": "rammed-light-thickheavy"
+    "a": "rammed-light-thickheavy",
+    "g": "rammed-light-thinlight"
   },
   "layers": [
     [ "aaaaaaa",
@@ -41,7 +42,7 @@
       "m...mmm",
       "m...mss",
       "m...m..",
-      "mmmmm..",
+      "mmmgm..",
       ".......",
       "nnnnn.." ],
     [ "mmmmmmm",

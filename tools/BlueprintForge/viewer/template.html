@@ -69,8 +69,8 @@ small{color:var(--mute);font-size:13px}
 <script>/*DATA*/</script>
 <script>
 {
-const MAT={log:['#6b4a2b','#b48a5a'],planks:['#b98a52'],slab:['#8f6a45'],stair:['#8f6a45'],thatch:['#d2b45a'],sod:['#5f8a3a','#7a5a38'],cob:['#a8683f'],rammed:['#cdb48d'],rammedheavy:['#b39a72'],rammedthin:['#dac39c'],rammedtop:['#bfa47c'],dlog:['#c9a36a','#d8b880'],dirt:['#7b5a3a'],cobble:['#8d8a85'],bamboo:['#9aa752'],bed:['#8a5d34','#b4423a'],bedhay:['#8a5d34','#d9c27a'],fire:['#55504a','#e07b2a'],crate:['#9a6b3a'],door:['#5e3f22'],fence:['#9a6f44'],stone:['#9b978f']};
-const NAMES={log:'Log',planks:'Planks',slab:'Plank slab',stair:'Plank stairs',thatch:'Thatch roofing',sod:'Sod roofing',cob:'Cob',rammed:'Rammed earth',rammedheavy:'Rammed earth, heavy band',rammedthin:'Rammed earth, thin band',rammedtop:'Rammed earth, thin heavy band',dlog:'Debarked log',dirt:'Packed dirt',cobble:'Cobblestone',bamboo:'Stacked bamboo',bed:'Wooden bed',bedhay:'Hay bed',fire:'Firepit',crate:'Crate',door:'Door',fence:'Fence',stone:'Loose stones'};
+const MAT={log:['#6b4a2b','#b48a5a'],planks:['#b98a52'],slab:['#8f6a45'],stair:['#8f6a45'],thatch:['#d2b45a'],sod:['#5f8a3a','#7a5a38'],cob:['#a8683f'],rammed:['#cdb48d'],rammedheavy:['#b39a72'],rammedthin:['#dac39c'],rammedtop:['#bfa47c'],rammedlift:['#d4bd95'],dlog:['#c9a36a','#d8b880'],dirt:['#7b5a3a'],cobble:['#8d8a85'],bamboo:['#9aa752'],bed:['#8a5d34','#b4423a'],bedhay:['#8a5d34','#d9c27a'],fire:['#55504a','#e07b2a'],crate:['#9a6b3a'],door:['#5e3f22'],fence:['#9a6f44'],stone:['#9b978f']};
+const NAMES={log:'Log',planks:'Planks',slab:'Plank slab',stair:'Plank stairs',thatch:'Thatch roofing',sod:'Sod roofing',cob:'Cob',rammed:'Rammed earth',rammedheavy:'Rammed earth, heavy band',rammedthin:'Rammed earth, thin band',rammedtop:'Rammed earth, thin heavy band',rammedlift:'Rammed earth, thick light band',dlog:'Debarked log',dirt:'Packed dirt',cobble:'Cobblestone',bamboo:'Stacked bamboo',bed:'Wooden bed',bedhay:'Hay bed',fire:'Firepit',crate:'Crate',door:'Door',fence:'Fence',stone:'Loose stones'};
 const DIRS={east:0,south:1,west:2,north:3};
 function kind(v){
   if(typeof v==='object'){ if(v.door) return {m:'door',s:'door',d:DIRS[v.facing]}; v=v.block; }
@@ -84,7 +84,7 @@ function kind(v){
   if(v.startsWith('slantedroofingcorner')) return {m:v.includes('thatch')?'thatch':'sod',s:'corner',d};
   if(v.startsWith('slantedroofing')) return {m:v.includes('thatch')?'thatch':'sod',s:'wedge',d};
   if(v.startsWith('cob-')) return {m:'cob',s:'cube'};
-  if(v.startsWith('rammed')) return {m:v.includes('thickheavy')?'rammedheavy':v.includes('thinlight')?'rammedthin':v.includes('thinheavy')?'rammedtop':'rammed',s:'cube'};
+  if(v.startsWith('rammed')) return {m:v.includes('thickheavy')?'rammedheavy':v.includes('thinlight')?'rammedthin':v.includes('thinheavy')?'rammedtop':v.includes('thicklight')?'rammedlift':'rammed',s:'cube'};
   if(v.startsWith('debarkedlog-')) return {m:'dlog',s:'cube',ax:p[2]};
   if(v.startsWith('packeddirt')) return {m:'dirt',s:'cube'};
   if(v.startsWith('cobblestone')) return {m:'cobble',s:'cube'};
@@ -132,7 +132,7 @@ function grid(s){ // -> voxels
 const TEXBASE=window.TEXBASE||null;
 const TEX={trunk:'wood/treetrunk/oak.png',bark:'wood/bark/oak.png',barkh:'wood/bark/oak-h.png',planks:'wood/planks/oak1.png',
   straw:'plant/grassroofing/straw1.png',hayside:'hay/normal-side.png',grass:['plant/grasscoverage/normal-top.png','#86b04f'],soil:'soil/fertlow.png',
-  cob:'soil/cob/normal1.png',rammed:'soil/rammed/light/plain1.png',rammedheavy:'soil/rammed/light/thickheavy1.png',rammedthin:'soil/rammed/light/thinlight1.png',rammedtop:'soil/rammed/light/thinheavy1.png',dlogend:'wood/debarked/oak.png',dlogside:'wood/treetrunk/debarked/oak.png',dirt:'soil/flooring/packeddirt1a.png',cobble:'stone/cobblestone/granite1.png',
+  cob:'soil/cob/normal1.png',rammed:'soil/rammed/light/plain1.png',rammedheavy:'soil/rammed/light/thickheavy1.png',rammedthin:'soil/rammed/light/thinlight1.png',rammedtop:'soil/rammed/light/thinheavy1.png',rammedlift:'soil/rammed/light/thicklight1.png',dlogend:'wood/debarked/oak.png',dlogside:'wood/treetrunk/debarked/oak.png',dirt:'soil/flooring/packeddirt1a.png',cobble:'stone/cobblestone/granite1.png',
   bamboo:'wood/planks/bamboo-side.png',blanket:'wood/bed/normal/blanket/morningstar-head.png',bedside:'wood/debarked/oak.png',pillow:'wood/bed/normal/pillow.png',
   haytop:'hay/bed/top1.png',hayside2:'hay/bed/side1.png',firelog:'wood/firepit/log.png',fireext:'wood/firepit/fire_extinct.png',
   crate:'wood/crate/oak-sides.png',debarked:'wood/debarked/oak.png',rock:'stone/rock/granite1.png'};
@@ -143,7 +143,7 @@ function texKey(k,n,f,i){
   switch(k.m){
     case 'log': { const end=(k.ax==='ud'&&!side)||(k.ax==='ns'&&Math.abs(n[2])>.5)||(k.ax==='we'&&Math.abs(n[0])>.5); return end?'trunk':(k.ax==='ud'?'bark':'barkh'); }
     case 'dlog': { const end=(k.ax==='ud'&&!side)||(k.ax==='ns'&&Math.abs(n[2])>.5)||(k.ax==='we'&&Math.abs(n[0])>.5); return end?'dlogside':'dlogend'; }
-    case 'rammedheavy': case 'rammedthin': case 'rammedtop': return k.m;
+    case 'rammedheavy': case 'rammedthin': case 'rammedtop': case 'rammedlift': return k.m;
     case 'planks': case 'slab': case 'stair': return 'planks';
     case 'thatch': return f&&f.t===2?'hayside':'straw';
     case 'sod': return f&&f.t===2?'soil':'grass';

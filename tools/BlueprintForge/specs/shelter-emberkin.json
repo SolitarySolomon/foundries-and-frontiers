@@ -8,7 +8,8 @@
     "r": "rammed-light-plain",
     "b": "stackedbamboo-ud",
     "H": "bed-hay-head-south",
-    "f": "bed-hay-feet-south"
+    "f": "bed-hay-feet-south",
+    "g": "rammed-light-thicklight"
   },
   "layers": [
     [ "bb.bb",
@@ -20,7 +21,7 @@
       "r...r",
       "r...r",
       "r...r",
-      "rrrrr" ],
+      "rrrrg" ],
     [ "bb.bb",
       ".....",
       ".....",
