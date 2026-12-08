@@ -1,10 +1,14 @@
 // Bench 11b, tier 1. Build 11 x 9 x 6. Housing, 1 bed and a firepit.
 // Two rammed earth ranges in an L round a walled courtyard: the north range sleeps, the west
 // range keeps the fire. Flat roofs at layer 4 with a parapet; a plank stair on a stepped
-// brick base climbs west along the north range and lets out onto the roof through a gap
+// earth base climbs west along the north range and lets out onto the roof through a gap
 // in the parapet. Courtyard walls two high with a gateway in the south wall. A high
-// window in the north wall. "plankstairs-oak-up-west" is tall on the west side, so it
+// board shutter in the north wall. "plankstairs-oak-up-west" is tall on the west side, so it
 // climbs going west. North at the top.
+// 0.27.1: windows closed with board shutters and smoke holes roofed over, so the room seals:
+// any hole lets the engine's room check (RoomRegistry) flood out, and then it is no room.
+// 0.27.1: the foot course is the game's heavy-banded rammed earth, a plinth under the plain walls.
+// 0.27.1 review: board shutter; the stair re-stepped so each tread has headroom under the next; the fire moved out of the doorway into the corner.
 {
   "code": "headmanshut-emberkin",
   "manifest": { "name": "Courtyard House", "need": "Housing", "cultures": ["emberkin"], "tier": 1, "quality": 2, "maxPerVillage": 1, "upgradesTo": ["hall-emberkin"] },
@@ -15,18 +19,20 @@
     "D": { "door": "door-solid-oak", "facing": "south" },
     "d": { "door": "door-solid-oak", "facing": "east" },
     "H": "bed-wood-head-south",
-    "f": "bed-wood-feet-south"
+    "f": "bed-wood-feet-south",
+    "q": "planks-oak-ud",
+    "a": "rammed-light-thickheavy"
   },
   "layers": [
-    [ "mmmmmmmmmmm",
-      "mH........m",
-      "mf........m",
-      "m..mmmmmmDm",
-      "m..mmmmms.m",
-      "m..m......m",
-      "m.Fd......m",
-      "m..m......m",
-      "mmmmmmm.mmm" ],
+    [ "aaaaaaaaaaa",
+      "aH........a",
+      "af........a",
+      "a..aaaaaaDa",
+      "a..aaaaas.a",
+      "a..a......a",
+      "a..d......a",
+      "aF.a......a",
+      "aaaaaaa.aaa" ],
     [ "mmmmmmmmmmm",
       "m.........m",
       "m.........m",
@@ -36,7 +42,7 @@
       "m..d......m",
       "m..m......m",
       "mmmmmmm.mmm" ],
-    [ "mmmmm.mmmmm",
+    [ "mmmmmqmmmmm",
       "m.........m",
       "m.........m",
       "m..mmmmmmmm",
@@ -49,7 +55,7 @@
       "m.........m",
       "m.........m",
       "m..mmmmmmmm",
-      "m..ms......",
+      "m..mms.....",
       "m..m.......",
       "m..m.......",
       "m..m.......",

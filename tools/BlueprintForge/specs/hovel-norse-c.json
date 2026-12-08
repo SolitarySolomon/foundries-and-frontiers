@@ -3,6 +3,10 @@
 // across the south end making an animal bay with its own door in the south gable.
 // Height is 5, not the Bench 6: lowering the walls a block lowers the ridge with them.
 // North at the top.
+// 0.27.1: windows closed with board shutters and smoke holes roofed over, so the room seals:
+// any hole lets the engine's room check (RoomRegistry) flood out, and then it is no room.
+// 0.27.1 review: the partition carried up into the roof, so the house and the byre are two rooms.
+// 0.27.1 review: board shutters each side of the door.
 {
   "code": "hovel-norse-c",
   "manifest": { "name": "Byre House", "need": "Housing", "cultures": ["norse"], "tier": 1, "quality": 1, "maxPerVillage": 0, "upgradesTo": ["house-norse-a", "house-norse-b", "house-norse-c"] },
@@ -17,7 +21,8 @@
     "f": "bed-wood-feet-south",
     "E": "slantedroofing-sod-east-free",
     "W": "slantedroofing-sod-west-free",
-    "R": "slantedroofingridge-sod-ns-free"
+    "R": "slantedroofingridge-sod-ns-free",
+    "U": "planks-oak-ud"
   },
   "layers": [
     [ "cccDccc",
@@ -33,7 +38,7 @@
       "c.....c",
       "c.....c",
       "cccdccc" ],
-    [ "EccDccW",
+    [ "EUcDcUW",
       "E.....W",
       "E.....W",
       "E.L.L.W",
@@ -55,7 +60,7 @@
       ".EL.LW.",
       ".E...W.",
       ".E...W.",
-      ".E...W.",
+      ".EcccW.",
       ".E...W.",
       ".E...W.",
       ".EcccW." ],
@@ -68,7 +73,7 @@
       "..E.W..",
       "..E.W..",
       "..E.W..",
-      "..E.W..",
+      "..EcW..",
       "..E.W..",
       "..E.W..",
       "..EcW.." ],
@@ -76,7 +81,7 @@
       "...R...",
       "...R...",
       "...R...",
-      ".......",
+      "...R...",
       "...R...",
       "...R...",
       "...R...",

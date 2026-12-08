@@ -1,7 +1,8 @@
-// Bench §11, tier 0, every culture. Build 5 x 5 x 2, inside 3 x 3. Amenity, a firepit.
+// Bench §11, tier 0, every culture. Build 5 x 5 x 1, inside 3 x 3. Amenity, a firepit.
 // "A ring of loose stones round a fire. No posts, no cover, nothing overhead."
 // Loose boulders are picked up, not quarried, so this stays legal for Woodfolk. They are
 // granite-typed, so the remap turns them into the local rock. North at the top.
+// 0.27.1 review: the stones ring the fire instead of lying scattered two blocks out.
 {
   "code": "campfire",
   "manifest": { "name": "Campfire", "need": "Amenity", "cultures": [], "tier": 0, "quality": 1, "maxPerVillage": 1, "upgradesTo": ["commonsfirepit-emberkin", "commonsfirepit-norman", "commonsfirepit-norse", "commonsfirepit-woodfolk"] },
@@ -11,10 +12,10 @@
     "F": "firepit-extinct"
   },
   "layers": [
-    [ ".s.s.",
-      "o...o",
-      "..F..",
-      "o...o",
-      ".s.s." ]
+    [ ".....",
+      ".oso.",
+      ".sFs.",
+      ".oso.",
+      "....." ]
   ]
 }

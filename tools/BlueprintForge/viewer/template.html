@@ -1,0 +1,278 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Village Blueprint Viewer</title>
+<meta name="claude:search" content="A 3D block viewer for the village buildings of a Vintage Story mod, drawn from the mod's blueprint specs. Pick a building from the list, drag to turn it, and slide the cutaway down to see the beds, fires and benches inside. Flat-coloured voxels on a builder's plate, like a schematic preview or a Minecraft-style structure viewer.">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Alegreya+Sans:wght@400;500;700;800&display=swap" rel="stylesheet">
+<style>
+/* VOICE: a builder's working sheet, plain and practical, the building is the point.
+   IDEA: a surveyor's plate on a workbench: the model sits on a square of turf, the list is a ledger.
+   PICTURE: the turnable voxel model itself, large, with a cutaway slider.
+   COLOUR and TYPE: weathered oak ground, linen panel, sod green accent; Alegreya Sans throughout.
+   LAYOUT: ledger list left, model right, facts under the model; stacks below 760px. */
+:root{color-scheme:light dark;--bg:light-dark(#efe9df,#1b1915);--panel:light-dark(#fbf8f2,#24211c);--ink:light-dark(#231d16,#ece5d8);--mute:light-dark(#6d6253,#a99d8a);--line:light-dark(#d8cfc1,#3a352d);--acc:light-dark(#3f6a2a,#8fc46a);--sel:light-dark(#dfe9d3,#2d3a25);--stage:light-dark(#d9d2c4,#2a2722)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 "Alegreya Sans",system-ui,sans-serif;overflow-x:clip}
+header{padding:22px max(3vw,16px) 6px}
+h1{font-size:clamp(28px,4vw,40px);line-height:1.05;margin:0;font-weight:800;text-wrap:balance}
+header p{margin:6px 0 0;color:var(--mute);max-width:70ch}
+.wrap{display:grid;grid-template-columns:260px minmax(0,1fr);gap:18px;padding:14px max(3vw,16px) 32px;align-items:start}
+nav{background:var(--panel);border:1px solid var(--line);border-radius:10px;max-height:calc(100vh - 40px);overflow:auto;position:sticky;top:12px}
+nav h2{font-size:13px;color:var(--mute);margin:0;padding:12px 14px 4px;font-weight:700}
+nav button{display:flex;justify-content:space-between;gap:8px;width:100%;text-align:left;border:0;background:none;color:inherit;font:inherit;font-size:15px;padding:7px 14px;min-height:38px;cursor:pointer;align-items:center}
+nav button span{color:var(--mute);font-size:13px;white-space:nowrap}
+nav button:hover{background:var(--sel)}
+nav button[aria-current=true]{background:var(--sel);font-weight:700;box-shadow:inset 3px 0 0 var(--acc)}
+button:focus-visible,input:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+main{display:grid;gap:14px}
+.stagebox{background:var(--panel);border:1px solid var(--line);border-radius:10px;overflow:hidden}
+.top{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:6px 16px;padding:14px 16px 0}
+.top h2{margin:0;font-size:26px;line-height:1.1}
+.top code{color:var(--mute);font-size:14px}
+.fig{position:relative;height:min(62vh,600px);min-height:340px;background:var(--stage);margin:12px 16px 0;border-radius:8px;touch-action:none;cursor:grab}
+.fig canvas{position:absolute;inset:0;width:100%;height:100%}
+.fig .hint{position:absolute;left:10px;bottom:8px;font-size:13px;color:var(--mute);pointer-events:none}
+.fig .n{position:absolute;right:12px;top:10px;font-size:13px;font-weight:700;color:var(--mute);pointer-events:none}
+.ctl{display:flex;flex-wrap:wrap;gap:10px 18px;align-items:center;padding:12px 16px 16px}
+.ctl button{font:inherit;font-size:15px;min-height:44px;padding:0 16px;border-radius:8px;border:1px solid var(--line);background:var(--bg);color:inherit;cursor:pointer}
+.ctl label{display:flex;align-items:center;gap:10px;flex:1 1 260px}
+.ctl input[type=range]{flex:1;accent-color:var(--acc);min-height:44px}
+.facts{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:1px;background:var(--line);border:1px solid var(--line);border-radius:10px;overflow:hidden}
+.facts div{background:var(--panel);padding:10px 14px}
+.facts b{display:block;font-size:13px;color:var(--mute);font-weight:500}
+.facts i{font-style:normal;font-size:17px;font-weight:700}
+.notes{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:14px 16px}
+.notes p{margin:0 0 10px;max-width:75ch}
+.key{display:flex;flex-wrap:wrap;gap:6px 14px;font-size:14px;margin:0;padding:0;list-style:none}
+.key li{display:flex;align-items:center;gap:6px}
+.key s{width:14px;height:14px;border-radius:3px;border:1px solid rgba(0,0,0,.25);display:inline-block}
+small{color:var(--mute);font-size:13px}
+@media(max-width:760px){.wrap{grid-template-columns:1fr}nav{position:static;max-height:240px}.fig{height:56vh}}
+</style></head><body>
+<header><h1>What the villages build</h1>
+<p>Every blueprint in the mod, drawn straight from the BlueprintForge specs. Drag to turn a building, slide the cutaway down to look inside. Colours are flat stand-ins for the real textures, and blocks are shown in oak and granite, which the game swaps for the village's own wood and rock.</p></header>
+<div class="wrap">
+<nav id="nav" aria-label="Buildings"></nav>
+<main>
+<section class="stagebox">
+<div class="top"><h2 id="name"></h2><code id="code"></code></div>
+<div class="fig" id="fig"><canvas id="cv"></canvas><span class="n" id="north">N</span><span class="hint">Drag to turn. Arrow keys work too.</span></div>
+<div class="ctl">
+<button id="left" type="button">Turn left</button><button id="right" type="button">Turn right</button>
+<label for="cut">Cutaway <input type="range" id="cut" min="1" max="8" value="8"><span id="cutv"></span></label>
+</div>
+</section>
+<div class="facts" id="facts"></div>
+<section class="notes"><p id="desc"></p><ul class="key" id="key"></ul></section>
+</main></div>
+<script>/*DATA*/</script>
+<script>
+{
+const MAT={log:['#6b4a2b','#b48a5a'],planks:['#b98a52'],slab:['#8f6a45'],stair:['#8f6a45'],thatch:['#d2b45a'],sod:['#5f8a3a','#7a5a38'],cob:['#a8683f'],rammed:['#cdb48d'],rammedheavy:['#b39a72'],rammedthin:['#dac39c'],rammedtop:['#bfa47c'],dlog:['#c9a36a','#d8b880'],dirt:['#7b5a3a'],cobble:['#8d8a85'],bamboo:['#9aa752'],bed:['#8a5d34','#b4423a'],bedhay:['#8a5d34','#d9c27a'],fire:['#55504a','#e07b2a'],crate:['#9a6b3a'],door:['#5e3f22'],fence:['#9a6f44'],stone:['#9b978f']};
+const NAMES={log:'Log',planks:'Planks',slab:'Plank slab',stair:'Plank stairs',thatch:'Thatch roofing',sod:'Sod roofing',cob:'Cob',rammed:'Rammed earth',rammedheavy:'Rammed earth, heavy band',rammedthin:'Rammed earth, thin band',rammedtop:'Rammed earth, thin heavy band',dlog:'Debarked log',dirt:'Packed dirt',cobble:'Cobblestone',bamboo:'Stacked bamboo',bed:'Wooden bed',bedhay:'Hay bed',fire:'Firepit',crate:'Crate',door:'Door',fence:'Fence',stone:'Loose stones'};
+const DIRS={east:0,south:1,west:2,north:3};
+function kind(v){
+  if(typeof v==='object'){ if(v.door) return {m:'door',s:'door',d:DIRS[v.facing]}; v=v.block; }
+  const p=v.split('-'), d=DIRS[p.find(x=>DIRS[x]!==undefined)]??0;
+  if(v.startsWith('log-')) return {m:'log',s:'cube',ax:p[3]};
+  if(v.startsWith('planks-')) return {m:'planks',s:'cube'};
+  if(v.startsWith('plankslab')) return {m:'slab',s:v.includes('-up-')?'slabup':'slab'};
+  if(v.startsWith('plankstairs')) return {m:'stair',s:'stair',d};
+  if(v.startsWith('slantedroofingridge')) return {m:v.includes('thatch')?'thatch':'sod',s:'ridge',d:v.includes('-ns-')?0:1};
+  if(v.startsWith('slantedroofingtip')) return {m:v.includes('thatch')?'thatch':'sod',s:'tip',d:0};
+  if(v.startsWith('slantedroofingcorner')) return {m:v.includes('thatch')?'thatch':'sod',s:'corner',d};
+  if(v.startsWith('slantedroofing')) return {m:v.includes('thatch')?'thatch':'sod',s:'wedge',d};
+  if(v.startsWith('cob-')) return {m:'cob',s:'cube'};
+  if(v.startsWith('rammed')) return {m:v.includes('thickheavy')?'rammedheavy':v.includes('thinlight')?'rammedthin':v.includes('thinheavy')?'rammedtop':'rammed',s:'cube'};
+  if(v.startsWith('debarkedlog-')) return {m:'dlog',s:'cube',ax:p[2]};
+  if(v.startsWith('packeddirt')) return {m:'dirt',s:'cube'};
+  if(v.startsWith('cobblestone')) return {m:'cobble',s:'cube'};
+  if(v.startsWith('stackedbamboo')) return {m:'bamboo',s:'cube'};
+  if(v.startsWith('bed-')) return {m:v.includes('hay')?'bedhay':'bed',s:'bed',head:v.includes('head')};
+  if(v.startsWith('firepit')) return {m:'fire',s:'fire'};
+  if(v.startsWith('crate')) return {m:'crate',s:'crate'};
+  if(v.startsWith('woodenfence')) return {m:'fence',s:'fence'};
+  if(v.includes('boulders')||v.includes('loosestones')) return {m:'stone',s:'stones'};
+  return {m:'cobble',s:'cube'};
+}
+// geometry in unit block coords, canonical facing east (+x); z grows south
+const box=(x0,y0,z0,x1,y1,z1,top)=>[
+  {p:[[x0,y1,z0],[x1,y1,z0],[x1,y1,z1],[x0,y1,z1]],t:top?1:0},{p:[[x0,y0,z1],[x1,y0,z1],[x1,y0,z0],[x0,y0,z0]]},
+  {p:[[x0,y0,z0],[x1,y0,z0],[x1,y1,z0],[x0,y1,z0]]},{p:[[x1,y0,z1],[x0,y0,z1],[x0,y1,z1],[x1,y1,z1]]},
+  {p:[[x1,y0,z0],[x1,y0,z1],[x1,y1,z1],[x1,y1,z0]]},{p:[[x0,y0,z1],[x0,y0,z0],[x0,y1,z0],[x0,y1,z1]]}];
+const SHAPES={
+  slab:()=>box(0,0,0,1,.5,1),slabup:()=>box(0,.5,0,1,1,1),
+  stair:()=>[...box(0,0,0,1,.5,1),...box(.5,.5,0,1,1,1)],
+  wedge:()=>[{p:[[0,0,0],[1,1,0],[1,1,1],[0,0,1]]},{p:[[1,0,0],[1,0,1],[1,1,1],[1,1,0]],t:2},{p:[[0,0,0],[1,0,0],[1,1,0]],t:2},{p:[[1,0,1],[0,0,1],[1,1,1]],t:2},{p:[[0,0,1],[1,0,1],[1,0,0],[0,0,0]],t:2}],
+  ridge:()=>[{p:[[-.4,-.4,0],[.5,.5,0],[.5,.5,1],[-.4,-.4,1]]},{p:[[1.4,-.4,1],[.5,.5,1],[.5,.5,0],[1.4,-.4,0]]},{p:[[-.4,-.4,0],[1.4,-.4,0],[.5,.5,0]],t:2},{p:[[1.4,-.4,1],[-.4,-.4,1],[.5,.5,1]],t:2}],
+  tip:()=>[{p:[[0,0,0],[.5,.6,.5],[1,0,0]]},{p:[[1,0,0],[.5,.6,.5],[1,0,1]]},{p:[[1,0,1],[.5,.6,.5],[0,0,1]]},{p:[[0,0,1],[.5,.6,.5],[0,0,0]]}],
+  corner:()=>[{p:[[0,0,0],[1,.75,1],[0,0,1]]},{p:[[0,0,0],[1,0,0],[1,.75,1]]},{p:[[1,0,0],[1,0,1],[1,.75,1]],t:2},{p:[[0,0,1],[1,.75,1],[1,0,1]],t:2}],
+  bed:k=>box(0,0,0,1,.56,1,1).concat(k.head?box(.2,.56,.15,.8,.68,.45,0):[]),
+  fire:()=>[...box(.1,0,.1,.9,.18,.9),...box(.3,.18,.3,.7,.32,.7,1)],
+  crate:()=>box(.06,0,.06,.94,.88,.94),
+  door:()=>box(.4,0,0,.6,1,1),
+  fence:()=>[...box(.38,0,.38,.62,1,.62)],
+  stones:()=>[...box(.15,0,.2,.45,.22,.5),...box(.55,0,.5,.85,.3,.8)]
+};
+function rot(pt,d){let[x,y,z]=pt;x-=.5;z-=.5;for(let i=0;i<d;i++){const t=x;x=-z;z=t;}return[x+.5,y,z+.5];}
+const SOLID=new Set(['cube']);
+let cur=null, yaw=-Math.PI/4*1.0+0.35, pitch=0.6, cutMax=8;
+const nav=document.getElementById('nav'), cv=document.getElementById('cv'), fig=document.getElementById('fig');
+const cut=document.getElementById('cut'), cutv=document.getElementById('cutv');
+function grid(s){ // -> voxels
+  const H=s.layers.length,D=s.layers[0].length,W=s.layers[0][0].length,vox=[],map=new Map(),used=new Set();
+  s.layers.forEach((L,y)=>L.forEach((row,z)=>[...row].forEach((ch,x)=>{
+    const v=s.pal[ch]; if(!v) return; const k=kind(v); used.add(k.m);
+    const o={x,y,z,k}; vox.push(o); map.set(x+','+y+','+z,o);})));
+  return {W,D,H,vox,map,used};
+}
+// Game textures, read at view time from the player's own install (never embedded, never
+// published): TEXBASE is set by the local copy of this page; the published one leaves it null.
+const TEXBASE=window.TEXBASE||null;
+const TEX={trunk:'wood/treetrunk/oak.png',bark:'wood/bark/oak.png',barkh:'wood/bark/oak-h.png',planks:'wood/planks/oak1.png',
+  straw:'plant/grassroofing/straw1.png',hayside:'hay/normal-side.png',grass:['plant/grasscoverage/normal-top.png','#86b04f'],soil:'soil/fertlow.png',
+  cob:'soil/cob/normal1.png',rammed:'soil/rammed/light/plain1.png',rammedheavy:'soil/rammed/light/thickheavy1.png',rammedthin:'soil/rammed/light/thinlight1.png',rammedtop:'soil/rammed/light/thinheavy1.png',dlogend:'wood/debarked/oak.png',dlogside:'wood/treetrunk/debarked/oak.png',dirt:'soil/flooring/packeddirt1a.png',cobble:'stone/cobblestone/granite1.png',
+  bamboo:'wood/planks/bamboo-side.png',blanket:'wood/bed/normal/blanket/morningstar-head.png',bedside:'wood/debarked/oak.png',pillow:'wood/bed/normal/pillow.png',
+  haytop:'hay/bed/top1.png',hayside2:'hay/bed/side1.png',firelog:'wood/firepit/log.png',fireext:'wood/firepit/fire_extinct.png',
+  crate:'wood/crate/oak-sides.png',debarked:'wood/debarked/oak.png',rock:'stone/rock/granite1.png'};
+const IMGS={};
+if(TEXBASE) for(const [k,v] of Object.entries(TEX)){const im=new Image();im.onload=()=>{IMGS[k]=im;clearTimeout(window.__rt);window.__rt=setTimeout(()=>window.__redraw&&window.__redraw(),60);};im.src=TEXBASE+(Array.isArray(v)?v[0]:v);}
+function texKey(k,n,f,i){
+  const up=n[1]>.5, down=n[1]<-.5, side=!up&&!down;
+  switch(k.m){
+    case 'log': { const end=(k.ax==='ud'&&!side)||(k.ax==='ns'&&Math.abs(n[2])>.5)||(k.ax==='we'&&Math.abs(n[0])>.5); return end?'trunk':(k.ax==='ud'?'bark':'barkh'); }
+    case 'dlog': { const end=(k.ax==='ud'&&!side)||(k.ax==='ns'&&Math.abs(n[2])>.5)||(k.ax==='we'&&Math.abs(n[0])>.5); return end?'dlogside':'dlogend'; }
+    case 'rammedheavy': case 'rammedthin': case 'rammedtop': return k.m;
+    case 'planks': case 'slab': case 'stair': return 'planks';
+    case 'thatch': return f&&f.t===2?'hayside':'straw';
+    case 'sod': return f&&f.t===2?'soil':'grass';
+    case 'cob': case 'rammed': case 'dirt': case 'cobble': case 'bamboo': case 'crate': return k.m;
+    case 'bed': return f&&f.t===1?'blanket':(up&&f&&f.t===0?'pillow':'bedside');
+    case 'bedhay': return f&&f.t===1?'haytop':'hayside2';
+    case 'fire': return f&&f.t===1?'fireext':'firelog';
+    case 'door': case 'fence': return 'debarked';
+    case 'stone': return 'rock';
+  }
+  return null;
+}
+function shade(hex,f){const n=parseInt(hex.slice(1),16);const c=[n>>16,(n>>8)&255,n&255].map(v=>Math.max(0,Math.min(255,Math.round(v*f))));return`rgb(${c})`;}
+const LIGHT=(()=>{const l=[-.45,1,.55],m=Math.hypot(...l);return l.map(v=>v/m)})();
+function draw(){
+  if(!cur) return;
+  const r=fig.getBoundingClientRect();
+  const proj=render(cv,r.width,r.height,cur.g,yaw,pitch,cutMax);
+  const np=proj([cur.g.W/2,0,-2.3]);const nEl=document.getElementById('north');
+  nEl.style.left=Math.max(4,Math.min(r.width-20,np[0]-5))+'px';nEl.style.top=Math.max(4,Math.min(r.height-24,np[1]-10))+'px';nEl.style.right='auto';
+}
+function render(cv,w,h,g,yaw,pitch,cutMax){
+  const ctx=cv.getContext('2d'),dpr=devicePixelRatio||1,r={width:w,height:h};
+  cv.width=w*dpr;cv.height=h*dpr;ctx.setTransform(dpr,0,0,dpr,0,0);ctx.clearRect(0,0,w,h);
+  const cx=g.W/2,cz=g.D/2,cy=g.H/2;
+  const cs=Math.cos(yaw),sn=Math.sin(yaw),cp=Math.cos(pitch),sp=Math.sin(pitch);
+  const R=Math.hypot(g.W,g.D)/2+1, need=Math.max(2*R/r.width, (g.H*cp+2*R*sp)/r.height);
+  const sc=0.9/need, ox=r.width/2, oy=r.height/2;
+  const proj=([x,y,z])=>{x-=cx;z-=cz;y-=cy;const xr=x*cs-z*sn,zr=x*sn+z*cs;return[ox+xr*sc,oy-(y*cp-zr*sp)*sc,zr*cp+y*sp];};
+  const faces=[];
+  let base=-1e9;const add=(pts,col,tk)=>{
+    // world normal from first three points
+    const a=pts[0],b=pts[1],c=pts[2];const u=[b[0]-a[0],b[1]-a[1],b[2]-a[2]],v=[c[0]-a[0],c[1]-a[1],c[2]-a[2]];
+    let n=[u[1]*v[2]-u[2]*v[1],u[2]*v[0]-u[0]*v[2],u[0]*v[1]-u[1]*v[0]];const m=Math.hypot(...n)||1;n=n.map(q=>-q/m);
+    // camera direction in world: toward viewer
+    const cam=[sn*cp,sp,cs*cp]; if(n[0]*cam[0]+n[1]*cam[1]+n[2]*cam[2]<=1e-4) return;
+    const P=pts.map(proj);const depth=base*1000+P.reduce((s,q)=>s+q[2],0)/P.length;
+    const lit=.58+.42*Math.max(0,n[0]*LIGHT[0]+n[1]*LIGHT[1]+n[2]*LIGHT[2]);
+    const L=(a,b)=>Math.hypot(b[0]-a[0],b[1]-a[1],b[2]-a[2]);
+    const tx=typeof tk==='function'?tk(n):tk;
+    faces.push({P,depth,col:shade(col,lit),lit,tx,fw:L(pts[0],pts[1]),fh:L(pts[0],pts[pts.length-1])});
+  };
+  // ground plate
+  const m=1.5;add([[-m,-.02,-m],[g.W+m,-.02,-m],[g.W+m,-.02,g.D+m],[-m,-.02,g.D+m]],'#7d9a55','grass');
+  const solidAt=(x,y,z)=>{const o=g.map.get(x+','+y+','+z);return o&&o.y<cutMax&&o.k.s==='cube';};
+  for(const o of g.vox){
+    if(o.y>=cutMax) continue;
+    const k=o.k,col=MAT[k.m];base=proj([o.x+.5,o.y+.5,o.z+.5])[2];
+    if(k.s==='cube'){
+      const N=[[0,1,0],[0,-1,0],[0,0,-1],[0,0,1],[1,0,0],[-1,0,0]];
+      box(0,0,0,1,1,1).forEach((f,i)=>{
+        const nb=N[i]; if(solidAt(o.x+nb[0],o.y+nb[1],o.z+nb[2])) return;
+        let c=col[0]; if(k.m==='log'&&col[1]){const end=(k.ax==='ud'&&i<2)||(k.ax==='ns'&&(i===2||i===3))||(k.ax==='we'&&i>3);if(end)c=col[1];}
+        add(f.p.map(p=>[p[0]+o.x,p[1]+o.y,p[2]+o.z]),c,n=>texKey(k,n,null,i));
+      });
+      continue;
+    }
+    const fs=SHAPES[k.s](k), d=k.d||0;
+    for(const f of fs){
+      let c=col[0]; if(f.t===1&&col[1]) c=col[1]; if(f.t===2&&col[1]&&k.m==='sod') c=col[1];
+      add(f.p.map(p=>{const q=rot(p,d);return[q[0]+o.x,q[1]+o.y,q[2]+o.z]}),c,n=>texKey(k,n,f));
+    }
+  }
+  faces.sort((a,b)=>a.depth-b.depth);
+  ctx.lineJoin='round';ctx.lineWidth=Math.max(.5,sc/40);ctx.strokeStyle='rgba(30,20,10,.28)';
+  ctx.imageSmoothingEnabled=false;
+  for(const f of faces){
+    const path=()=>{ctx.beginPath();f.P.forEach((q,i)=>i?ctx.lineTo(q[0],q[1]):ctx.moveTo(q[0],q[1]));ctx.closePath();};
+    const im=f.tx&&IMGS[f.tx];
+    if(!im){path();ctx.fillStyle=f.col;ctx.fill();ctx.stroke();continue;}
+    // The texture's own pixels, one texture to one block, cropped for a face smaller than a block.
+    const P0=f.P[0],P1=f.P[1],P3=f.P[f.P.length-1];
+    const reps=Math.max(1,Math.ceil(f.fw-1e-3)),repsv=Math.max(1,Math.ceil(f.fh-1e-3));
+    const sw=im.width*Math.min(1,f.fw),sh=im.height*Math.min(1,f.fh);
+    ctx.save();path();ctx.clip();
+    for(let a=0;a<reps;a++)for(let b=0;b<repsv;b++){
+      const ux=(P1[0]-P0[0])/Math.max(f.fw,1e-6),uy=(P1[1]-P0[1])/Math.max(f.fw,1e-6),vx=(P3[0]-P0[0])/Math.max(f.fh,1e-6),vy=(P3[1]-P0[1])/Math.max(f.fh,1e-6);
+      ctx.save();ctx.transform(ux/im.width,uy/im.width,vx/im.height,vy/im.height,P0[0]+ux*a+vx*b,P0[1]+uy*a+vy*b);
+      ctx.drawImage(im,0,0,sw,sh,0,0,sw,sh);ctx.restore();
+    }
+    const tint=Array.isArray(TEX[f.tx])&&TEX[f.tx][1];
+    if(tint){ctx.globalCompositeOperation='multiply';ctx.fillStyle=tint;ctx.fill();ctx.globalCompositeOperation='source-over';}
+    ctx.fillStyle='rgba(0,0,0,'+(0.9*(1-f.lit)).toFixed(3)+')';ctx.fill();
+    ctx.restore();
+    path();ctx.strokeStyle='rgba(30,20,10,.12)';ctx.stroke();
+  }
+  return proj;
+}
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const TIERN=['Tier 0, the ruin camp','Tier 1','Tier 2, timber'];
+const items=SPECS.map(s=>({s,g:grid(s)}));
+function label(s){const c=s.m.cultures||[];return c.length?c.map(x=>x[0].toUpperCase()+x.slice(1)).join(', '):'All cultures';}
+nav.innerHTML=[0,1,2].map(t=>`<h2>${TIERN[t]}</h2>`+items.filter(i=>i.s.m.tier===t).map(i=>`<button type="button" data-c="${esc(i.s.code)}">${esc(i.s.m.name)}<span>${esc(label(i.s))}</span></button>`).join('')).join('');
+function pick(code,push){
+  const it=items.find(i=>i.s.code===code)||items.find(i=>i.s.m.tier===2)||items[0]; cur=it;
+  const s=it.s,g=it.g;
+  nav.querySelectorAll('button').forEach(b=>b.setAttribute('aria-current',b.dataset.c===s.code));
+  document.getElementById('name').textContent=s.m.name;document.getElementById('code').textContent=s.code;
+  const beds=g.vox.filter(o=>o.k.s==='bed'&&o.k.head).length, fires=g.vox.filter(o=>o.k.s==='fire').length;
+  const up=(s.m.upgradesTo||[]).map(c=>(items.find(i=>i.s.code===c)||{s:{m:{name:c}}}).s.m.name);
+  const from=items.filter(i=>(i.s.m.upgradesTo||[]).includes(s.code)).map(i=>i.s.m.name);
+  const F=[['Tier',s.m.tier],['Serves',s.m.need],['Cultures',label(s)],['Footprint',`${g.W} x ${g.D}`],['Height',`${g.H} blocks`],['Beds',beds],['Fires',fires],['Blocks',g.vox.length],['Max per village',s.m.maxPerVillage??'no cap']];
+  if(up.length)F.push(['Upgrades to',[...new Set(up)].join(', ')]); if(from.length)F.push(['Upgraded from',[...new Set(from)].join(', ')]);
+  document.getElementById('facts').innerHTML=F.map(([a,b])=>`<div><b>${esc(a)}</b><i>${esc(b)}</i></div>`).join('');
+  document.getElementById('desc').textContent=s.notes.replace(/\s*North at the top\.?/,'');
+  document.getElementById('key').innerHTML=[...g.used].map(k=>`<li><s style="background:${MAT[k][k==='bed'||k==='bedhay'||k==='fire'?1:0]}"></s>${esc(NAMES[k])}</li>`).join('');
+  cut.max=g.H;cutMax=g.H;cut.value=g.H;cutv.textContent='all '+g.H+' layers';
+  if(push) try{history.replaceState(null,'','#'+s.code)}catch(e){location.hash=s.code}
+  draw();
+}
+nav.addEventListener('click',e=>{const b=e.target.closest('button');if(b)pick(b.dataset.c,true);});
+cut.addEventListener('input',()=>{cutMax=+cut.value;cutv.textContent=cutMax>=cur.g.H?'all '+cur.g.H+' layers':'up to layer '+cutMax;draw();});
+const turn=a=>{yaw+=a;draw();};
+document.getElementById('left').onclick=()=>turn(-Math.PI/2);document.getElementById('right').onclick=()=>turn(Math.PI/2);
+let drag=null;
+fig.addEventListener('pointerdown',e=>{drag={x:e.clientX,y:e.clientY};fig.setPointerCapture(e.pointerId);fig.style.cursor='grabbing';});
+fig.addEventListener('pointermove',e=>{if(!drag)return;yaw+=(e.clientX-drag.x)*0.01;pitch=Math.max(.15,Math.min(1.3,pitch+(e.clientY-drag.y)*0.006));drag={x:e.clientX,y:e.clientY};draw();});
+const end=()=>{drag=null;fig.style.cursor='';};fig.addEventListener('pointerup',end);fig.addEventListener('pointercancel',end);
+document.addEventListener('keydown',e=>{if(e.target.tagName==='INPUT')return;if(e.key==='ArrowLeft'){turn(-.3);e.preventDefault();}if(e.key==='ArrowRight'){turn(.3);e.preventDefault();}});
+window.__redraw=()=>{draw();if(window.__sheetRedraw)window.__sheetRedraw();};
+const ro=new ResizeObserver(draw);ro.observe(fig);
+window.addEventListener('hashchange',()=>pick(location.hash.slice(1),false));
+window.__ff={render,items,IMGS,TEX};
+if(location.hash.startsWith('#sheet')){
+  const q=location.hash.slice(6).replace(/^-/,''), ang=q.endsWith('back')?Math.PI:0, pre=q.replace(/-?back$/,'');
+  document.querySelector('.wrap').innerHTML='<div id=sh style="grid-column:1/-1;display:grid;grid-template-columns:repeat(3,1fr);gap:6px"></div>';
+  const sh=document.getElementById('sh');
+  for(const it of items.filter(i=>!pre||i.s.code.startsWith(pre))){const d=document.createElement('div');d.innerHTML='<div style="font-size:13px">'+esc(it.s.code)+'</div>';const c=document.createElement('canvas');c.style.width='100%';c.style.height='300px';d.appendChild(c);sh.appendChild(d);
+    requestAnimationFrame(()=>render(c,c.clientWidth,300,it.g,0.55+ang,0.6,99));}
+} else pick(location.hash.slice(1)||'house-norse-a',false);
+}
+</script></body></html>

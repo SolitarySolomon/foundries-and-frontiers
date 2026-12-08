@@ -20,3 +20,4 @@ desktop.ini
 # Scratch
 *.tmp
 _*.txt
+tools/BlueprintForge/viewer/.viewer-data.js

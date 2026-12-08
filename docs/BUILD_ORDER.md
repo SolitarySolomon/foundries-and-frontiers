@@ -739,6 +739,9 @@ Nothing in Phase D can place a building until this exists.
       *0.27.0, tier 2 dwellings:* three two-bed timber houses and a hall per culture, plus a
       shared store shed and village hearth, with upgrade links from every tier 1 building.
       Walls are not started.
+      *0.27.1:* every tier 1 and tier 2 house seals as a room (shutters for windows, smoke
+      holes roofed over), ridges sit on their slopes, and tier 2 has wall plates, eaves and
+      vigas. This is the room E10's warmth will read.
 - [ ] **E3 · Infrastructure buildings:** woodshed, well, compost yard, smokehouse, granary,
       cellar, lamp posts, market, workshops. Roughly two thirds of the ~40-building catalogue.
       **Workshops arrive with the work that needs them (Corey, December 2026), not ahead of

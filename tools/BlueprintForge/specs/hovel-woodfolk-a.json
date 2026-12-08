@@ -1,8 +1,11 @@
-// Bench 11b, tier 1. Build 9 x 9 x 6, inside about 5 x 5. Housing, 1 bed.
+// Bench 11b, tier 1. Build 9 x 9 x 9, inside about 5 x 5. Housing, 1 bed.
 // Raised octagon on six log stilts: a plank floor a block up, cob walls with the
-// corners cut, a hipped sod roof in two courses with a cob cap (the nearest thing to
+// corners cut, a hipped sod roof closed to a sod tip in four courses (the nearest thing to
 // a cone the roofing blocks allow). Up two plank stairs to a landing at the south door.
 // Corner pieces: NW "-east", NE "-south", SW "-north", SE "-west". North at the top.
+// 0.27.1: windows closed with board shutters and smoke holes roofed over, so the room seals:
+// any hole lets the engine's room check (RoomRegistry) flood out, and then it is no room.
+// 0.27.1 review: the hip closed with two more rings of sod and a tip, each ring on a bed of cob, in place of a flat cob cap that read as a table top.
 {
   "code": "hovel-woodfolk-a",
   "manifest": { "name": "Stilt Hut", "need": "Housing", "cultures": ["woodfolk"], "tier": 1, "quality": 1, "maxPerVillage": 0, "upgradesTo": ["house-woodfolk-a", "house-woodfolk-b", "house-woodfolk-c"] },
@@ -22,7 +25,9 @@
     "a": "slantedroofingcornerouter-sod-east-free",
     "b": "slantedroofingcornerouter-sod-south-free",
     "c": "slantedroofingcornerouter-sod-north-free",
-    "d": "slantedroofingcornerouter-sod-west-free"
+    "d": "slantedroofingcornerouter-sod-west-free",
+    "j": "planks-oak-ud",
+    "t": "slantedroofingtip-sod-free"
   },
   "layers": [
     [ ".........",
@@ -56,7 +61,7 @@
       "...www...",
       "..w...w..",
       ".w.....w.",
-      ".w.......",
+      ".w.....j.",
       ".w.....w.",
       "..w...w..",
       "...wDw...",
@@ -78,6 +83,33 @@
       ".EhhhhhW.",
       ".EhhhhhW.",
       ".cNNNNNd.",
+      "........." ],
+    [ ".........",
+      ".........",
+      "..aSSSb..",
+      "..EhhhW..",
+      "..EhhhW..",
+      "..EhhhW..",
+      "..cNNNd..",
+      ".........",
+      "........." ],
+    [ ".........",
+      ".........",
+      ".........",
+      "...aSb...",
+      "...EhW...",
+      "...cNd...",
+      ".........",
+      ".........",
+      "........." ],
+    [ ".........",
+      ".........",
+      ".........",
+      ".........",
+      "....t....",
+      ".........",
+      ".........",
+      ".........",
       "........." ]
   ]
 }

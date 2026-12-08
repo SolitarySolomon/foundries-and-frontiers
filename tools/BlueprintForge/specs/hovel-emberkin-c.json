@@ -1,8 +1,12 @@
 // Bench 11b, tier 1. Build 7 x 7 x 5, inside 5 x 3. Housing, 1 bed.
 // A rammed earth room with a flat roof and one blank wall: the west wall has no opening, so
 // the next house can be built against it. The door is set two blocks back from the south
-// face at the end of a passage through a thick front wall. A high window to the east.
+// face at the end of a passage through a thick front wall. A high board shutter to the east.
 // North at the top.
+// 0.27.1: windows closed with board shutters and smoke holes roofed over, so the room seals:
+// any hole lets the engine's room check (RoomRegistry) flood out, and then it is no room.
+// 0.27.1: the foot course is the game's heavy-banded rammed earth, a plinth under the plain walls.
+// 0.27.1 review: board shutter.
 {
   "code": "hovel-emberkin-c",
   "manifest": { "name": "Party Wall House", "need": "Housing", "cultures": ["emberkin"], "tier": 1, "quality": 1, "maxPerVillage": 0, "upgradesTo": ["house-emberkin-a", "house-emberkin-b", "house-emberkin-c"] },
@@ -10,26 +14,28 @@
     "m": "rammed-light-plain",
     "D": { "door": "door-solid-oak", "facing": "south" },
     "H": "bed-wood-head-south",
-    "f": "bed-wood-feet-south"
+    "f": "bed-wood-feet-south",
+    "j": "planks-oak-ud",
+    "a": "rammed-light-thickheavy"
   },
   "layers": [
+    [ "aaaaaaa",
+      "aH....a",
+      "af....a",
+      "a.....a",
+      "aaaDaaa",
+      "aaa.aaa",
+      "aaa.aaa" ],
     [ "mmmmmmm",
-      "mH....m",
-      "mf....m",
+      "m.....m",
+      "m.....m",
       "m.....m",
       "mmmDmmm",
       "mmm.mmm",
       "mmm.mmm" ],
     [ "mmmmmmm",
       "m.....m",
-      "m.....m",
-      "m.....m",
-      "mmmDmmm",
-      "mmm.mmm",
-      "mmm.mmm" ],
-    [ "mmmmmmm",
-      "m.....m",
-      "m......",
+      "m.....j",
       "m.....m",
       "mmmmmmm",
       "mmm.mmm",

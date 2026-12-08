@@ -1,9 +1,10 @@
 // Bench 11b, tier 1. Build 11 x 7 x 5 against the Bench 11 x 9 x 6. Housing, 1 bed.
 // Two small cob huts with cut corners side by side, joined by a short covered walkway
-// with cob sides, each hut under its own hipped sod roof with a cob cap. The door
+// with cob sides, each hut under its own hipped sod roof capped with a short ridge. The door
 // is in the south of the west hut; the bed is in the east hut. Kept on the ground: the
 // two raised huts the Bench implies would not leave room for stairs in this footprint.
 // Corner pieces: NW "-east", NE "-south", SW "-north", SE "-west". North at the top.
+// 0.27.1 review: the walkway between the huts is roofed with a board gutter, not ridges hung crosswise in the valley; each hut is capped with a ridge sitting on its last pair of slopes, not a stub of cob.
 {
   "code": "hovel-woodfolk-b",
   "manifest": { "name": "Twin Huts", "need": "Housing", "cultures": ["woodfolk"], "tier": 1, "quality": 1, "maxPerVillage": 0, "upgradesTo": ["house-woodfolk-a", "house-woodfolk-b", "house-woodfolk-c"] },
@@ -12,16 +13,16 @@
     "D": { "door": "door-solid-oak", "facing": "south" },
     "H": "bed-wood-head-south",
     "f": "bed-wood-feet-south",
-    "h": "cob-none",
     "S": "slantedroofing-sod-south-free",
     "N": "slantedroofing-sod-north-free",
     "E": "slantedroofing-sod-east-free",
     "W": "slantedroofing-sod-west-free",
-    "Q": "slantedroofingridge-sod-we-free",
     "a": "slantedroofingcornerouter-sod-east-free",
     "b": "slantedroofingcornerouter-sod-south-free",
     "c": "slantedroofingcornerouter-sod-north-free",
-    "d": "slantedroofingcornerouter-sod-west-free"
+    "d": "slantedroofingcornerouter-sod-west-free",
+    "r": "plankslab-oak-down-free",
+    "R": "slantedroofingridge-sod-ns-free"
   },
   "layers": [
     [ ".www...www.",
@@ -40,9 +41,9 @@
       ".wDw...www." ],
     [ "aSSSb.aSSSb",
       "E...W.E...W",
-      "E...WQE...W",
-      "E...WQE...W",
-      "E...WQE...W",
+      "E...WrE...W",
+      "E...WrE...W",
+      "E...WrE...W",
       "E...W.E...W",
       "cNNNd.cNNNd" ],
     [ "...........",
@@ -54,9 +55,9 @@
       "..........." ],
     [ "...........",
       "...........",
-      "..h.....h..",
-      "..h.....h..",
-      "..h.....h..",
+      "..R.....R..",
+      "..R.....R..",
+      "..R.....R..",
       "...........",
       "..........." ]
   ]

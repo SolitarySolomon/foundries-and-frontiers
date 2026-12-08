@@ -134,7 +134,7 @@ Still outside a band, on purpose or for want of a better block:
 3. `/ff village tier 1` and a few more days. Wood should jump once the lumberjack has an
    axe. That flow against the hovel column is the real test of the tier 1 band.
 
-## Tier 2, the timber tier (0.27.0)
+## Tier 2, the timber tier (0.27.0, dressed in 0.27.1)
 
 Planks unlock at tier 2 in `resources.json`, so tier 2 is sawn timber, and every house
 sleeps two. Priced by `tools/BlueprintForge` (`check`); `/ff buildings` in game is the
@@ -142,28 +142,58 @@ authoritative figure. No tier 2 income has been measured, so these are not check
 anything a village earns yet; the lumberjack's daily wood at tier 1 and 2 is the number to
 read in game before calling any of them too dear.
 
-| Building | Pools | Total |
-|---|---|---|
-| house-emberkin-a | 87.5 wood, 102.5 earth | 190 |
-| house-emberkin-b | 42.5 wood, 86.5 earth | 129 |
-| house-emberkin-c | 103.5 wood, 85 earth | 188.5 |
-| house-norman-a | 192.5 wood, 166 earth | 358.5 |
-| house-norman-b | 189.5 wood, 164 earth | 353.5 |
-| house-norman-c | 200.5 wood, 196 earth | 396.5 |
-| house-norse-a | 302.5 wood, 31 earth | 333.5 |
-| house-norse-b | 258 wood, 136.6 earth | 394.6 |
-| house-norse-c | 223.5 wood, 31 earth | 254.5 |
-| house-woodfolk-a | 234 wood, 88.4 earth | 322.4 |
-| house-woodfolk-b | 239.5 wood, 104.1 earth | 343.6 |
-| house-woodfolk-c | 202.5 wood, 103 earth | 305.5 |
-| hall-emberkin | 125.5 wood, 127 earth | 252.5 |
-| hall-norman | 315.5 wood, 330 earth | 645.5 |
-| hall-norse | 384 wood, 31 earth | 415 |
-| hall-woodfolk | 420 wood, 139.6 earth | 559.6 |
-| storeshed | 185.5 wood | 185.5 |
-| villagehearth | 164.5 wood | 164.5 |
+| Building | Footprint | Pools | Total | At 0.27.0 |
+|---|---|---|---|---|
+| house-emberkin-a | 11 x 9 | 105.5 wood, 117.5 earth | 223 | 190 |
+| house-emberkin-b | 9 x 9 | 25 wood, 97.5 earth | 122.5 | 129 |
+| house-emberkin-c | 9 x 11 | 120.5 wood, 98 earth | 218.5 | 188.5 |
+| house-norman-a | 9 x 9 | 244.5 wood, 215.5 earth | 460 | 358.5 |
+| house-norman-b | 11 x 7 | 291.5 wood, 204.2 earth | 495.7 | 353.5 |
+| house-norman-c | 9 x 11 | 289.5 wood, 256.7 earth | 546.2 | 396.5 |
+| house-norse-a | 9 x 15 | 479 wood, 31 earth | 510 | 333.5 |
+| house-norse-b | 11 x 13 | 450.5 wood, 159.4 earth | 609.9 | 394.6 |
+| house-norse-c | 9 x 9 | 349 wood, 31 earth | 380 | 254.5 |
+| house-woodfolk-a | 9 x 11 | 338 wood, 104.1 earth | 442.1 | 322.4 |
+| house-woodfolk-b | 11 x 11 | 355.5 wood, 119.9 earth | 475.4 | 343.6 |
+| house-woodfolk-c | 11 x 9 | 328.5 wood, 119.9 earth | 448.4 | 305.5 |
+| hall-emberkin | 13 x 11 | 88.5 wood, 154 earth | 242.5 | 252.5 |
+| hall-norman | 13 x 13 | 426 wood, 405.4 earth | 831.4 | 645.5 |
+| hall-norse | 11 x 15 | 627.5 wood, 31 earth | 658.5 | 415 |
+| hall-woodfolk | 13 x 13 | 591 wood, 158.9 earth | 749.9 | 559.6 |
+| storeshed | 9 x 7 | 286 wood | 286 | 185.5 |
+| villagehearth | 11 x 9 | 346 wood | 346 | 164.5 |
 
-Per bed a tier 2 house costs about what a tier 1 hovel does (two beds for 129 to 397,
-against one for 102 to 216), so rebuilding at tier 2 is growth as much as it is quality.
-Emberkin are again the cheapest, rammed earth being a cheap wall; Norman thatch is again
-the dearest earth.
+0.27.1 dressed these and every one went up. Three things cost it:
+
+- **Eaves.** A pitched roof now runs on one block past each long wall, so every gabled
+  building is two wider and carries two more rows of roofing. Norman thatch is priced in
+  earth, which is why Norman earth rose as well as wood.
+- **The wall plate.** The top wall course is horizontal logs rather than planks. A log is
+  priced at 4 against 1 for a planks block in `resources.json`, so a plate round a 7 x 9
+  house is most of the wood increase. The sole plate (the same at the bottom course) was
+  tried and dropped for that reason: it roughly doubled the increase again.
+- **Vigas.** Emberkin flat roofs have a log end standing out past the east and west walls
+  on every other row. Only the ends are logs.
+
+The hard review that followed added more logs, and the table above is after it:
+
+- **Framed gables.** Every boarded gable has a log collar one course above the plate and a
+  king post to the ridge, instead of one flat sheet of boards.
+- **Posts that reach the roof.** An inside post used to stop at the top of the walls with
+  air above it; it now carries on up to the roof. The Norse longhouses have four to six.
+- **Framed shutters.** A shutter in cob or earth sits on a log sill; in a plank wall the
+  shutter is itself a log, because a board shutter in a board wall cannot be seen.
+- **Cob panels for the Norman frame**, in place of planks. That saved wood, but the frame
+  changes around the doors (posts either side) and the framing above outweighed it.
+
+All of it is logs at 4. Norse and Norman houses now run 380 to 610 and their halls 660 to
+830, against 123 to 243 for every Emberkin building. If the lumberjack's measured income cannot carry
+that, the first lever is the log price (a third too dear, below), the second is
+`truss: false` in `tools/BlueprintForge/tier2/make-tier2-specs.js`.
+
+Per bed a tier 2 house now costs a good deal more than a tier 1 hovel (two beds for 134 to
+528, against one for 102 to 216). Emberkin stay the cheapest by far, and Norman the
+dearest. In game a log saws into 12 boards (`recipes/grid/plank.json`) and four boards make a planks
+block (`planks.json`), so a log is worth three planks blocks, not the four `resources.json`
+charges. Every log in these buildings is priced a third too dear. That is a `resources.json`
+question, not a blueprint one, and is left for a decision.

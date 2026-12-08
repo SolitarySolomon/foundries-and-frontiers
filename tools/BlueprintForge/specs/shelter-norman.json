@@ -1,13 +1,14 @@
 // Bench §11, tier 0. Build 5 x 5 x 3, inside 3 x 3. Housing, 1 bed.
 // "Four cob stubs and one bare timber frame standing where the roof will go."
 // The frame is two posts and the ridge beam between them. No roof. North at the top.
+// 0.27.1 review: the beam across the poles is a board, not three blocks of plank in the air.
 {
   "code": "shelter-norman",
   "manifest": { "name": "Cob Stubs", "need": "Housing", "cultures": ["norman"], "tier": 0, "quality": 1, "maxPerVillage": 0, "upgradesTo": ["hovel-norman-a", "hovel-norman-b", "hovel-norman-c"] },
   "palette": {
     "c": "cob-none",
     "L": "woodenfence-oak-empty-free",
-    "Z": "planks-oak-ns",
+    "Z": "plankslab-oak-down-free",
     "H": "bed-hay-head-south",
     "f": "bed-hay-feet-south"
   },

@@ -10,7 +10,85 @@ and this file wins on what is broken.
 
 ---
 
-## Status at 0.27.0 (newest; read this first)
+## Status at 0.27.1 (newest; read this first)
+
+A blueprint pass: defects found by looking at the buildings in the new 3D viewer, and the
+tier 2 set dressed. No code changes. **Not run in game.**
+
+- **Ridges a layer too low** in the three tier 1 fire buildings (Fire Yard, Fire Hall, Fire
+  Ring) and the Norman headman's hut. The game's ridge block is a low cap that sits on top of
+  the last pair of slopes (`shapes/block/roofing/ridge`); drawn on the same layer as them it
+  left a notch at the peak. Corey spotted it in the viewer.
+- **No house was a room.** The engine finds a room by flooding through faces that are not
+  solid (`RoomRegistry.FindRoomForPosition`), and any window hole or smoke hole lets the
+  flood out into the world. Of 36 housing blueprints three sealed. Windows are now shutters and smoke holes are roofed over, and every tier 1 and
+  tier 2 house now seals. The tier 0 shelters are ruins and stay open on purpose. This is
+  the groundwork E10's warmth needs; nothing reads rooms yet.
+- **Emberkin courtyards** had open doorways from the rooms onto the court, so the rooms
+  flooded out into it. Doors now. The courtyard house's fire moved indoors from the court.
+- **Norman hovel b**: the lean-to's gable ends were open.
+- **Tier 2 dressed:** a log wall plate as the top course, vertical-board gables, eaves that
+  overhang the long walls by a block (every gabled tier 2 building is two wider), board
+  shutters, log vigas through the Emberkin flat roofs. **Costs rose** by 25 to 65% on most
+  of them: see `docs/TIER_BUDGET.md`, which also records that `resources.json` prices a log
+  at four planks blocks where the game's saw recipe makes three.
+- **New tools** in `tools/BlueprintForge`: `rooms.js` (the room and roof check, run it after
+  any spec change), `edit-spec.js` (cell edits that keep a hand spec's layout), and
+  `viewer/` (the 3D viewer published as the "Village Blueprint Viewer" artifact).
+
+Then a hard review, one building at a time from textured renders (five reviewers: one per
+culture and one for the shared buildings and door semantics), and a second texturing pass
+with the blocks the game already has. What it found and fixed:
+
+- **Broken:** the Emberkin headman's stair had two treads stacked in one column, so no
+  path climbed it. Emberkin hovel a's stair stepped off into a four block drop (it now lands
+  on a block of earth level with the roof). Firepits stood in the only walkway of the
+  Emberkin headman's hut and two Emberkin houses; a firepit has no collision and a lit one
+  burns. The Norse headman's hut had its door in the south wall, so the village would have
+  turned its blank back to the square; it is drawn end for end now. The camp larder had
+  nothing over the crate it was meant to keep dry.
+- **Ugly:** cob stubs standing past the roof (Norman hovel b, the Emberkin cook yard), a
+  lintel two columns off its door (Norman hovel c), flat cob caps on two Woodfolk hip roofs
+  (closed to a sod tip now), ridges hung crosswise in a valley (Woodfolk hovel b, a board
+  gutter now), inside posts stopping in mid-air under every tier 2 Norse roof (they carry
+  the roof now), a plank stripe round every Emberkin flat roof where the deck ran out over
+  the walls, eaves resting on nothing (Norman fire yard).
+- **Texture and depth**, from how timber and earth buildings are actually built and the
+  usual block-building practice (break long runs, frame openings, a heavier foot, no
+  horizontal "sandwich" banding): Norman frames are filled with cob, not planks; gables are
+  framed with a log collar and king post; a shutter reads against its wall (boards on a log
+  sill in cob and earth, a log in a plank wall); Emberkin walls stand on a course of the
+  game's heavy-banded rammed earth with a thin-banded parapet; Norse wall plates are
+  debarked logs. Benches are slabs, not cubes. All of it is oak, granite, earth or straw.
+- **Costs rose again**, mostly logs: `docs/TIER_BUDGET.md` has the table and the two levers.
+- **Tools:** `edit-spec.js` shared one row array between a spec's repeated layers, so an edit
+  to one landed in all of them (it hit the camp larder, fixed by hand). `rooms.js` now knows
+  the roof tip block. `viewer/serve-local.js` shows the viewer with the game's textures read
+  from your own install; the published artifact stays in flat colours.
+
+**For Corey to decide:** nine tier 1 buildings have their door in the south wall:
+Emberkin hovels a, b and c and the Emberkin headman's hut, Woodfolk hovels a, b and c and
+the Woodfolk headman's hut, and (by design, a blank street wall) the Emberkin courtyard
+house. `FacingFrom` turns a building's north side to the square, so these all face it with
+their backs. The Norse headman's hut was turned round in this pass because its own upgrade
+has the door north; the rest want a yes before they are redrawn, because it is most of two
+cultures' tier 1.
+
+**Left as they are, knowingly:**
+- Norman hovel b: where the main eave now runs over the lean-to ends, a south (or north)
+  slope meets the lean-to's west slope with no corner piece between them, leaving a small
+  visible gap at each end. It seals. An inner corner piece would close it, if its facing is
+  worked out against the game's shape first.
+- No gable overhang on tier 2 (the roof stops flush with the gable wall). It needs a row
+  more at each end, which grows every footprint and plot again.
+- The Emberkin courtyard house and headman's court have no parapet on their roofed ranges,
+  and the Norman hall's walls are low for its roof. Style, not function.
+- `rooms.js` does not apply the engine's exit-at-14 rule; it reports the span. The Norse
+  headman's hut and longhall span 13.
+- A crude or ruined door is not airtight and would let a room flood out; `rooms.js` treats
+  every door as solid. None of our blueprints uses one.
+
+## Status at 0.27.0
 
 Tier 2, the timber tier: 18 new buildings, generated by `tools/BlueprintForge` and checked
 with zero errors and warnings. **Not run in game, and not yet seen built.**

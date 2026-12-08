@@ -185,7 +185,7 @@ locks before and after each command. Use it for every git call; plain `git` will
 
 ## State of play
 
-Version **0.27.0**: tier 2, the timber tier: two-bed houses, halls, a store shed and a village hearth, 18 schematics drawn by `tools/BlueprintForge/tier2/make-tier2-specs.js`. Before it, 0.26.0: villages climb the tiers on their own and drop back slowly; `/ff village gate` shows the gate (`src/Village/VillageRegistry.Tiers.cs`). Before it, 0.25.0: the build planner. A village builds for what it is short of (beds, then room to grow, a store, a fire, a station for a trade it has) and nothing without a reason; `/ff village plan` shows the reasons (`src/Village/VillageRegistry.Planner.cs`). Before it, 0.24.0: districts. Houses gather by the first house, fields and pastures by the first field, workshops by the first workshop, with a farmstead or two out among the fields (`src/Village/VillageRegistry.Districts.cs`). Before it, 0.23.0: villages grow on their own. Villagers eat, go hungry and leave; newcomers walk in or are born and grow up over a week; a labour allocator fills the trades a village is short of, one job change a day (`src/Village/VillageRegistry.Population.cs`). Before it, 0.22.0: the clay pit, a 3x3 soil pit and a village-only clay workings block, so no deposit is ever dug. Before it, 0.20.0: upgrades that fit the grid, grass cutting, earth pits and a superflat
+Version **0.27.1**: a blueprint pass. Ridges sat a layer too low on four buildings, and only three of 36 houses sealed as a room (windows and smoke holes let the engine's room flood out); fixed, tier 2 dressed with wall plates, eaves and framed gables, and every building given a one-at-a-time hard review from textured renders (`tools/BlueprintForge/viewer/serve-local.js`), which found broken stairs, fires in doorways and a backwards door. `tools/BlueprintForge/rooms.js` checks both. Before it, 0.27.0: tier 2, the timber tier: two-bed houses, halls, a store shed and a village hearth, 18 schematics drawn by `tools/BlueprintForge/tier2/make-tier2-specs.js`. Before it, 0.26.0: villages climb the tiers on their own and drop back slowly; `/ff village gate` shows the gate (`src/Village/VillageRegistry.Tiers.cs`). Before it, 0.25.0: the build planner. A village builds for what it is short of (beds, then room to grow, a store, a fire, a station for a trade it has) and nothing without a reason; `/ff village plan` shows the reasons (`src/Village/VillageRegistry.Planner.cs`). Before it, 0.24.0: districts. Houses gather by the first house, fields and pastures by the first field, workshops by the first workshop, with a farmstead or two out among the fields (`src/Village/VillageRegistry.Districts.cs`). Before it, 0.23.0: villages grow on their own. Villagers eat, go hungry and leave; newcomers walk in or are born and grow up over a week; a labour allocator fills the trades a village is short of, one job change a day (`src/Village/VillageRegistry.Population.cs`). Before it, 0.22.0: the clay pit, a 3x3 soil pit and a village-only clay workings block, so no deposit is ever dug. Before it, 0.20.0: upgrades that fit the grid, grass cutting, earth pits and a superflat
 starting stock. Before it, 0.19.0: land claims respected by every village activity, buildings that level up
 with the village, blueprints and stone prices sized to each tier (`docs/TIER_BUDGET.md`), and
 the crop-death cascade fixed. Before it, 0.18.0: everything left open at 0.17.0 fixed, plot caps (need plus one, on a grid),
@@ -318,6 +318,15 @@ Find it with the Artifact tool's `list` action; it is titled "Schematic Bench".
 **"Foundries & Frontiers Field Manual" is the older artifact and its Part 2 is wrong.** It
 still gives `/we ms` and `/we me`, and still says schematics are placed unrotated. Do not
 send Corey to it and do not copy from it. Either fix it or retire it.
+
+**A house must seal as a room, and `node tools/BlueprintForge/rooms.js tools/BlueprintForge/specs`
+checks it.** The engine finds a room by flooding from a position through every face that is not
+SideSolid (`RoomRegistry.FindRoomForPosition`); once the flood spans 14 blocks it counts an
+exit and the place is no room. One window hole, smoke hole or open doorway onto a court is
+enough. There is no glass before tier 3, so a window is a shutter. Roof slopes are solid only
+on their bottom and their high side, and a ridge only on its bottom, which is why a gable
+roof seals. **A ridge goes one layer above the last pair of slopes**: the game's ridge is a low
+cap that sits on them, and drawn beside them it leaves a notch at the peak.
 
 **Blueprint blocks are checked against the game's real shapes.** `tools/BlueprintForge`'s
 block catalogue is read from the assets, and its checker refuses a wall, floor or roof course

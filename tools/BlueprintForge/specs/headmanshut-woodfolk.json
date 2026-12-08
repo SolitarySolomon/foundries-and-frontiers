@@ -1,10 +1,13 @@
-// Bench 11b, tier 1. Build 13 x 13 x 8, inside about 9 x 9. Housing, 1 bed and a firepit.
+// Bench 11b, tier 1. Build 13 x 13 x 11, inside about 9 x 9. Housing, 1 bed and a firepit.
 // The biggest round house, raised a block on log stilts: a plank floor, cob walls
-// with the corners cut off to make an octagon, a hipped sod roof in four courses with
-// a cob cap and a smoke hole over the fire. Up two plank stairs to a landing at the south
+// with the corners cut off to make an octagon, a hipped sod roof in six courses closed
+// with a sod tip. Up two plank stairs to a landing at the south
 // door. The Bench "carved posts" are plain logs.
 // Hip roof corners: a "cornerouter" piece is tall in the quadrant opposite the corner it
 // caps, so the NW corner is "-east", NE "-south", SW "-north", SE "-west". North at the top.
+// 0.27.1: windows closed with board shutters and smoke holes roofed over, so the room seals:
+// any hole lets the engine's room check (RoomRegistry) flood out, and then it is no room.
+// 0.27.1 review: the hip closed with two more rings of sod and a tip, each ring on a bed of cob, in place of a flat cob cap that read as a table top.
 {
   "code": "headmanshut-woodfolk",
   "manifest": { "name": "Great Round House", "need": "Housing", "cultures": ["woodfolk"], "tier": 1, "quality": 2, "maxPerVillage": 1, "upgradesTo": ["hall-woodfolk"] },
@@ -25,7 +28,9 @@
     "a": "slantedroofingcornerouter-sod-east-free",
     "b": "slantedroofingcornerouter-sod-south-free",
     "c": "slantedroofingcornerouter-sod-north-free",
-    "d": "slantedroofingcornerouter-sod-west-free"
+    "d": "slantedroofingcornerouter-sod-west-free",
+    "j": "planks-oak-ud",
+    "t": "slantedroofingtip-sod-free"
   },
   "layers": [
     [ ".............",
@@ -73,7 +78,7 @@
       ".w.........w.",
       ".w.........w.",
       ".w.........w.",
-      ".............",
+      ".j.........j.",
       ".w.........w.",
       ".w.........w.",
       ".w.........w.",
@@ -125,10 +130,49 @@
       "...aSSSSSb...",
       "...EhhhhhW...",
       "...EhhhhhW...",
-      "...Ehh.hhW...",
+      "...EhhhhhW...",
       "...EhhhhhW...",
       "...EhhhhhW...",
       "...cNNNNNd...",
+      ".............",
+      ".............",
+      "............." ],
+    [ ".............",
+      ".............",
+      ".............",
+      ".............",
+      "....aSSSb....",
+      "....EhhhW....",
+      "....EhhhW....",
+      "....EhhhW....",
+      "....cNNNd....",
+      ".............",
+      ".............",
+      ".............",
+      "............." ],
+    [ ".............",
+      ".............",
+      ".............",
+      ".............",
+      ".............",
+      ".....aSb.....",
+      ".....EhW.....",
+      ".....cNd.....",
+      ".............",
+      ".............",
+      ".............",
+      ".............",
+      "............." ],
+    [ ".............",
+      ".............",
+      ".............",
+      ".............",
+      ".............",
+      ".............",
+      "......t......",
+      ".............",
+      ".............",
+      ".............",
       ".............",
       ".............",
       "............." ]

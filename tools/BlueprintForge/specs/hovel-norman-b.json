@@ -2,6 +2,9 @@
 // Two bays with a lean-to along the east side under its own lower roof, opening off the
 // main room through the east gable. Bay posts at x 0, 3 and 6. The lean-to roof is
 // "thatch-west", which climbs west toward the main house. North at the top.
+// 0.27.1: windows closed with board shutters and smoke holes roofed over, so the room seals:
+// any hole lets the engine's room check (RoomRegistry) flood out, and then it is no room.
+// 0.27.1 review: board shutters; the main eave runs on over the lean-to ends, so the cob there no longer stands up like chimneys; two crates in the lean-to.
 {
   "code": "hovel-norman-b",
   "manifest": { "name": "Two Bay House", "need": "Housing", "cultures": ["norman"], "tier": 1, "quality": 1, "maxPerVillage": 0, "upgradesTo": ["house-norman-a", "house-norman-b", "house-norman-c"] },
@@ -14,37 +17,39 @@
     "S": "slantedroofing-thatch-south-free",
     "N": "slantedroofing-thatch-north-free",
     "w": "slantedroofing-thatch-west-free",
-    "Q": "slantedroofingridge-thatch-we-free"
+    "Q": "slantedroofingridge-thatch-we-free",
+    "q": "planks-oak-ud",
+    "C": "crate"
   },
   "layers": [
     [ "TdddDdTdd",
-      "d.....d.d",
+      "d.....dCd",
       "dH....d.d",
       "df......d",
       "d.....d.d",
-      "d.....d.d",
+      "d.....dCd",
       "TdddddTdd" ],
-    [ "T.ddD.Tdd",
+    [ "TqddDqTdd",
       "d.....d.d",
       "d.....d.d",
       "d.......d",
       "d.....d.d",
       "d.....d.d",
       "TdddddTdd" ],
-    [ "SSSSSSS.w",
+    [ "SSSSSSSSw",
       "d.....d.w",
       "d.....d.w",
       "d.....d.w",
       "d.....d.w",
       "d.....d.w",
-      "NNNNNNN.w" ],
-    [ ".......w.",
+      "NNNNNNNNw" ],
+    [ ".........",
       "SSSSSSSw.",
       "d.....dw.",
       "d.....dw.",
       "d.....dw.",
       "NNNNNNNw.",
-      ".......w." ],
+      "........." ],
     [ ".........",
       ".........",
       "SSSSSSS..",

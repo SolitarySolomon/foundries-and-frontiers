@@ -1,8 +1,10 @@
-// Bench 11b, tier 1. Build 9 x 9 x 5. Amenity, a firepit.
+// Bench 11b, tier 1. Build 9 x 9 x 6. Amenity, a firepit.
 // Open sided: a sod roof on six posts, plank benches down two sides, the fire in the
-// middle under a gap in the ridge. The eaves come down to one block above the ground,
+// middle under the ridge. The eaves come down to one block above the ground,
 // so the roof reaches the edge of the footprint. "slantedroofing-sod-east" climbs toward
 // the east, so it is the WEST slope. North at the top.
+// 0.27.1: the ridge raised a layer. The game's ridge cap sits on top of the last pair of
+// slopes; drawn beside them it left a notch at the peak.
 {
   "code": "commonsfirepit-norse",
   "manifest": { "name": "Fire Hall", "need": "Amenity", "cultures": ["norse"], "tier": 1, "quality": 1, "maxPerVillage": 1, "upgradesTo": ["villagehearth"] },
@@ -33,7 +35,7 @@
       "E.......W",
       "EL.....LW",
       "E.......W" ],
-    { "repeat": 1, "rows": [
+    [ ".E.....W.",
       ".E.....W.",
       ".E.....W.",
       ".E.....W.",
@@ -41,8 +43,7 @@
       ".E.....W.",
       ".E.....W.",
       ".E.....W.",
-      ".E.....W.",
-      ".E.....W." ] },
+      ".E.....W." ],
     [ "..E...W..",
       "..E...W..",
       "..E...W..",
@@ -52,14 +53,23 @@
       "..E...W..",
       "..E...W..",
       "..E...W.." ],
-    [ "...ERW...",
-      "...ERW...",
-      "...ERW...",
-      "...ERW...",
+    [ "...E.W...",
       "...E.W...",
-      "...ERW...",
-      "...ERW...",
-      "...ERW...",
-      "...ERW..." ]
+      "...E.W...",
+      "...E.W...",
+      "...E.W...",
+      "...E.W...",
+      "...E.W...",
+      "...E.W...",
+      "...E.W..." ],
+    [ "....R....",
+      "....R....",
+      "....R....",
+      "....R....",
+      "....R....",
+      "....R....",
+      "....R....",
+      "....R....",
+      "....R...." ]
   ]
 }

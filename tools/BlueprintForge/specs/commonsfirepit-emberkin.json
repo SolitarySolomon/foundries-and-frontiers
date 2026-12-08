@@ -4,6 +4,8 @@
 // The fire is NOT sunken: the site origin is the lowest ground plus one, so nothing in a
 // schematic can sit below the grass. "slantedroofing-thatch-north" climbs toward the
 // north, so the lean-to sheds to the south. North at the top.
+// 0.27.1: the foot course is the game's heavy-banded rammed earth, a plinth under the plain walls.
+// 0.27.1 review: the back wall trimmed to the width of the lean-to so its ends no longer stand up past the roof.
 {
   "code": "commonsfirepit-emberkin",
   "manifest": { "name": "Cook Yard", "need": "Amenity", "cultures": ["emberkin"], "tier": 1, "quality": 1, "maxPerVillage": 1, "upgradesTo": ["villagehearth"] },
@@ -11,28 +13,29 @@
     "m": "rammed-light-plain",
     "L": "log-placed-oak-ud",
     "F": "firepit-extinct",
-    "n": "slantedroofing-thatch-north-free"
+    "n": "slantedroofing-thatch-north-free",
+    "a": "rammed-light-thickheavy"
   },
   "layers": [
+    [ "aaaaaaaaa",
+      "a.......a",
+      "a.L...L.a",
+      "a.......a",
+      "a.......a",
+      "a...F...a",
+      "a.......a",
+      "a.......a",
+      "aaaa.aaaa" ],
     [ "mmmmmmmmm",
       "m.......m",
       "m.L...L.m",
       "m.......m",
       "m.......m",
-      "m...F...m",
-      "m.......m",
-      "m.......m",
-      "mmmm.mmmm" ],
-    [ "mmmmmmmmm",
-      "m.......m",
-      "m.L...L.m",
-      "m.......m",
-      "m.......m",
       "m.......m",
       "m.......m",
       "m.......m",
       "mmmm.mmmm" ],
-    [ "mmmmmmmmm",
+    [ ".mmmmmmm.",
       ".........",
       ".nnnnnnn.",
       ".........",
@@ -41,7 +44,7 @@
       ".........",
       ".........",
       "........." ],
-    [ "mmmmmmmmm",
+    [ ".mmmmmmm.",
       ".nnnnnnn.",
       ".........",
       ".........",

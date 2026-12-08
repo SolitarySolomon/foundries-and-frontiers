@@ -1,9 +1,13 @@
 // Bench 11b, tier 1. Build 7 x 7 x 4, inside 3 x 3 against the Bench 5 x 5. Housing, 1 bed.
-// One rammed earth room with a flat roof, a single high window in the north wall, a reed
+// One rammed earth room with a flat roof, a single high board shutter in the north wall, a reed
 // (thatch) awning on two posts over the south door, and a two wide plank stair on a
-// stepped brick base up the east side to the roof. The room is narrower than the Bench
+// stepped earth base up the east side to the roof. The room is narrower than the Bench
 // so the stair fits inside the 7 x 7 footprint. "plankstairs-oak-up-north" is tall on
 // the north side, so it climbs going north. North at the top.
+// 0.27.1: windows closed with board shutters and smoke holes roofed over, so the room seals:
+// any hole lets the engine's room check (RoomRegistry) flood out, and then it is no room.
+// 0.27.1: the foot course is the game's heavy-banded rammed earth, a plinth under the plain walls.
+// 0.27.1 review: the shutter is boards, not a log; the stair now lands on a block of earth level with the roof instead of stepping into the air; the awning is one pitch from the wall to the posts.
 {
   "code": "hovel-emberkin-a",
   "manifest": { "name": "Flat Roof House", "need": "Housing", "cultures": ["emberkin"], "tier": 1, "quality": 1, "maxPerVillage": 0, "upgradesTo": ["house-emberkin-a", "house-emberkin-b", "house-emberkin-c"] },
@@ -14,36 +18,38 @@
     "D": { "door": "door-solid-oak", "facing": "south" },
     "H": "bed-wood-head-south",
     "f": "bed-wood-feet-south",
-    "n": "slantedroofing-thatch-north-free"
+    "n": "slantedroofing-thatch-north-free",
+    "q": "planks-oak-ud",
+    "a": "rammed-light-thickheavy"
   },
   "layers": [
-    [ "mmmmm..",
-      "mH..mmm",
-      "mf..mmm",
-      "m...mmm",
-      "mmDmmss",
+    [ "aaaaaaa",
+      "aH..aaa",
+      "af..aaa",
+      "a...aaa",
+      "aaDaass",
       ".......",
       "L...L.." ],
-    [ "mmmmm..",
+    [ "mmmmmmm",
       "m...mmm",
       "m...mmm",
       "m...mss",
       "mmDmm..",
       ".......",
       "L...L.." ],
-    [ "mm.mm..",
+    [ "mmqmmmm",
       "m...mmm",
       "m...mss",
       "m...m..",
       "mmmmm..",
-      "nnnnn..",
+      ".......",
       "nnnnn.." ],
-    [ "mmmmm..",
+    [ "mmmmmmm",
       "mmmmmss",
       "mmmmm..",
       "mmmmm..",
       "mmmmm..",
-      ".......",
+      "nnnnn..",
       "......." ]
   ]
 }

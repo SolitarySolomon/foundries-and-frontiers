@@ -1,46 +1,50 @@
 // Bench 11b, tier 1. Build 7 x 11 x 6, inside 5 x 9. Housing, 1 bed.
 // Turf hall: sod roof reaching low, cob walls, door in the north gable, two post rows,
-// a fire in the middle aisle with benches along both long walls, a smoke hole over it.
+// a fire in the middle aisle with benches along both long walls, the ridge closed over it.
 // Sod roofing: "slantedroofing-sod-east" climbs toward the east, so it is the WEST slope.
 // Simplified from the Bench: the walls do not bow out at the middle. North at the top.
+// 0.27.1: windows closed with board shutters and smoke holes roofed over, so the room seals:
+// any hole lets the engine's room check (RoomRegistry) flood out, and then it is no room.
+// 0.27.1 review: board shutters each side, log corner posts, and the benches are slabs.
 {
   "code": "hovel-norse-a",
   "manifest": { "name": "Turf Hall", "need": "Housing", "cultures": ["norse"], "tier": 1, "quality": 1, "maxPerVillage": 0, "upgradesTo": ["house-norse-a", "house-norse-b", "house-norse-c"] },
   "palette": {
     "c": "cob-none",
     "L": "log-placed-oak-ud",
-    "Z": "planks-oak-ns",
     "F": "firepit-extinct",
     "D": { "door": "door-solid-oak", "facing": "north" },
     "H": "bed-wood-head-south",
     "f": "bed-wood-feet-south",
     "E": "slantedroofing-sod-east-free",
     "W": "slantedroofing-sod-west-free",
-    "R": "slantedroofingridge-sod-ns-free"
+    "R": "slantedroofingridge-sod-ns-free",
+    "r": "plankslab-oak-down-free",
+    "U": "planks-oak-ud"
   },
   "layers": [
-    [ "cccDccc",
+    [ "LccDccL",
       "c.....c",
-      "cZ...Zc",
-      "cZL.LZc",
-      "cZ...Zc",
-      "cZ.F.Zc",
-      "cZ...Zc",
-      "c.L.LZc",
-      "cH...Zc",
+      "cr...rc",
+      "crL.Lrc",
+      "cr...rc",
+      "cr.F.rc",
+      "cr...rc",
+      "c.L.Lrc",
+      "cH...rc",
       "cf....c",
-      "ccccccc" ],
-    [ "cccDccc",
+      "LcccccL" ],
+    [ "LccDccL",
       "c.....c",
       "c.....c",
       "c.L.L.c",
       "c.....c",
-      "c.....c",
+      "U.....U",
       "c.....c",
       "c.L.L.c",
       "c.....c",
       "c.....c",
-      "ccccccc" ],
+      "LcccccL" ],
     [ "EcccccW",
       "E.....W",
       "E.....W",
@@ -79,7 +83,7 @@
       "...R...",
       "...R...",
       "...R...",
-      ".......",
+      "...R...",
       "...R...",
       "...R...",
       "...R...",

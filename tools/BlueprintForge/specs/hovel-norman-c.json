@@ -2,6 +2,9 @@
 // Stone footed: one course of granite cobble under cob, a thatch roof, the door off
 // centre with a plank hood over it. The hood takes the north row, so the house is six
 // deep. Thatch has no species, so the remap leaves it alone. North at the top.
+// 0.27.1: windows closed with board shutters and smoke holes roofed over, so the room seals:
+// any hole lets the engine's room check (RoomRegistry) flood out, and then it is no room.
+// 0.27.1 review: the log lintel moved over the door; the corner posts run from the stone footing to the eave; the hood is a low slab that sits on the lintel; a board shutter in the east wall.
 {
   "code": "hovel-norman-c",
   "manifest": { "name": "Stone Footed House", "need": "Housing", "cultures": ["norman"], "tier": 1, "quality": 2, "maxPerVillage": 0, "upgradesTo": ["house-norman-a", "house-norman-b", "house-norman-c"] },
@@ -9,12 +12,14 @@
     "#": "cobblestone-granite",
     "T": "log-placed-oak-ud",
     "d": "cob-none",
-    "h": "plankslab-oak-up-free",
+    "h": "plankslab-oak-down-free",
     "D": { "door": "door-solid-oak", "facing": "north" },
     "H": "bed-wood-head-south",
     "f": "bed-wood-feet-south",
     "S": "slantedroofing-thatch-south-free",
-    "N": "slantedroofing-thatch-north-free"
+    "N": "slantedroofing-thatch-north-free",
+    "q": "log-placed-oak-we",
+    "U": "planks-oak-ud"
   },
   "layers": [
     [ ".......",
@@ -25,14 +30,14 @@
       "#.....#",
       "#######" ],
     [ ".......",
-      "ddDdddd",
+      "TdDdddT",
+      "d.....d",
+      "d.....U",
       "d.....d",
       "d.....d",
-      "d.....d",
-      "d.....d",
-      "ddddddd" ],
+      "TdddddT" ],
     [ ".hhh...",
-      "Tddd.dT",
+      "TdqdddT",
       "d.....d",
       "d.....d",
       "d.....d",

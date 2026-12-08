@@ -1,9 +1,11 @@
-// Bench 11b, tier 1. Build 9 x 11 x 6 against the Bench 11 x 11: the canopy runs the
+// Bench 11b, tier 1. Build 9 x 11 x 7 against the Bench 11 x 11: the canopy runs the
 // long way, and the east and west eaves already reach a block from the ground.
 // Amenity, a firepit. A ring of plank seats round the fire under a sod canopy on four
-// posts, a gap in the ridge over the fire. No stone anywhere. The Bench "living posts" are
+// posts, the ridge closed over the fire. No stone anywhere. The Bench "living posts" are
 // placed logs: a grown log would read as a tree to anything that fells trees.
 // North at the top.
+// 0.27.1: the ridge raised a layer. The game's ridge cap sits on top of the last pair of
+// slopes; drawn beside them it left a notch at the peak.
 {
   "code": "commonsfirepit-woodfolk",
   "manifest": { "name": "Fire Ring", "need": "Amenity", "cultures": ["woodfolk"], "tier": 1, "quality": 1, "maxPerVillage": 1, "upgradesTo": ["villagehearth"] },
@@ -72,16 +74,27 @@
       "..E...W..",
       "..E...W..",
       "..E...W.." ],
-    [ "...ERW...",
-      "...ERW...",
-      "...ERW...",
-      "...ERW...",
-      "...ERW...",
+    [ "...E.W...",
       "...E.W...",
-      "...ERW...",
-      "...ERW...",
-      "...ERW...",
-      "...ERW...",
-      "...ERW..." ]
+      "...E.W...",
+      "...E.W...",
+      "...E.W...",
+      "...E.W...",
+      "...E.W...",
+      "...E.W...",
+      "...E.W...",
+      "...E.W...",
+      "...E.W..." ],
+    [ "....R....",
+      "....R....",
+      "....R....",
+      "....R....",
+      "....R....",
+      "....R....",
+      "....R....",
+      "....R....",
+      "....R....",
+      "....R....",
+      "....R...." ]
   ]
 }

@@ -1,8 +1,11 @@
 // Bench 11b, tier 1. Build 7 x 7 x 6, inside 5 x 5. Housing, 1 bed.
 // One bay cot: thatch, cob panels in a timber frame, door centred in the north wall and
-// a shutter opening either side of it. "slantedroofing-thatch-south" climbs toward the
+// a board shutter either side of it. "slantedroofing-thatch-south" climbs toward the
 // south, so it is the NORTH slope. Height 6 against the Bench 5: a 7 deep gable needs
 // three courses of roof over the walls plus the ridge. North at the top.
+// 0.27.1: windows closed with board shutters and smoke holes roofed over, so the room seals:
+// any hole lets the engine's room check (RoomRegistry) flood out, and then it is no room.
+// 0.27.1 review: board shutters, not logs, and one more in the east wall.
 {
   "code": "hovel-norman-a",
   "manifest": { "name": "Cot", "need": "Housing", "cultures": ["norman"], "tier": 1, "quality": 1, "maxPerVillage": 0, "upgradesTo": ["house-norman-a", "house-norman-b", "house-norman-c"] },
@@ -14,7 +17,8 @@
     "f": "bed-wood-feet-south",
     "S": "slantedroofing-thatch-south-free",
     "N": "slantedroofing-thatch-north-free",
-    "Q": "slantedroofingridge-thatch-we-free"
+    "Q": "slantedroofingridge-thatch-we-free",
+    "q": "planks-oak-ud"
   },
   "layers": [
     [ "TdTDTdT",
@@ -24,10 +28,10 @@
       "dH....d",
       "df....d",
       "TddTddT" ],
-    [ "T.TDT.T",
+    [ "TqTDTqT",
       "d.....d",
       "d.....d",
-      "d.....d",
+      "d.....q",
       "d.....d",
       "d.....d",
       "TddTddT" ],
