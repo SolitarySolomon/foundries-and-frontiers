@@ -979,7 +979,14 @@ namespace FoundriesFrontiers
         /// the tier that was asked for is how a Woodfolk village capped at three announced
         /// that it had moved to five.
         /// </summary>
-        public bool SetTier(Village village, int tier, out int landedOn)
+        public bool SetTier(Village village, int tier, out int landedOn) => SetTier(village, tier, out landedOn, keepLand: false);
+
+        /// <param name="keepLand">
+        /// Keep the claim at the largest size the village has reached, for a village that
+        /// dropped a tier by failing its gate: its buildings still stand out to the old edge.
+        /// Off for the command, which is how a tester shrinks a claim back on purpose.
+        /// </param>
+        public bool SetTier(Village village, int tier, out int landedOn, bool keepLand)
         {
             landedOn = village?.Tier ?? 0;
             if (village == null) return false;
@@ -1006,8 +1013,16 @@ namespace FoundriesFrontiers
             }
 
             string wasStage = StageForTier(village.Tier);
+            // The old tier counts toward the peak: a village from before peaks were kept
+            // reads -1, and dropping it a tier would otherwise shrink its claim after all.
+            village.PeakTier = keepLand ? Math.Max(Math.Max(village.PeakTier, village.Tier), tier) : tier;
+            // Set by hand, it stays put until it grows out of it: a tester's tier 3 village
+            // used to slide a tier every fortnight because tier 3 has nothing to build.
+            village.TierFromCommand = !keepLand;
             village.Tier = tier;
             village.DaysAtCurrentTier = 0;
+            village.DaysMeetingNextGate = 0;
+            village.DaysFailingGate = 0;
             landedOn = tier;
 
             // The marker only needs replacing when the stage actually changes, but the
@@ -1262,7 +1277,20 @@ namespace FoundriesFrontiers
             // day that counts as measured: work and deposits happen whenever it is loaded,
             // so eating only past the half-day mark gave a village visited for 40% of each
             // day a store that only grew. A caught-up day after the first reads zero.
-            if (!forced) Feed(v, v.Ledger.ObservedFractionToday);
+            float eaten = 0f;
+            float needed = forced ? 0f : Feed(v, v.Ledger.ObservedFractionToday, out eaten);
+
+            // What it grew against what it needed, for the tier gate, on a day somebody saw,
+            // that took time and that had somebody to feed. Grown is what came in less
+            // everything that went out other than eating: counted gross, a player taking
+            // bread off the shelf and putting it back twenty times grew twenty loaves.
+            // Read before the roll clears the day.
+            if (observed && !forced && needed > 0)
+            {
+                var food = EnumVillageResource.Food;
+                float otherOut = Math.Max(0f, v.Ledger.SpentToday(food) - eaten);
+                v.RecordFood(Math.Max(0f, v.Ledger.DepositedToday(food) - otherOut), needed);
+            }
 
             v.Ledger.RollDay(observed);
 
@@ -1289,6 +1317,9 @@ namespace FoundriesFrontiers
             PruneFacilities(v);
             AssignBeds(v);
             TendPopulation(v, observed);
+            // Not on a forced day: it takes no time and nobody eats in it, and counting it let
+            // /ff village day promote a village three days at a time on a surplus nobody grew.
+            ConsiderTier(v, observed && !forced);
             AgePlots(v);
             StockToolRack(v);
             ConsiderBuilding(v);

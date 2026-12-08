@@ -32,6 +32,79 @@ namespace FoundriesFrontiers
         [JsonProperty] public LandClaimConfig LandClaims = new LandClaimConfig();
         [JsonProperty] public PopulationConfig Population = new PopulationConfig();
         [JsonProperty] public DistrictConfig Districts = new DistrictConfig();
+        [JsonProperty] public TierConfig Tiers = new TierConfig();
+
+        /// <summary>
+        /// Tier gates (BUILD_ORDER E1): what a village shows before it moves up a tier on its
+        /// own, and how long it has to fail that before it drops back. Corey's rules,
+        /// December 2026: growth and upkeep, held three loaded days, 70% of the buildings at
+        /// the current tier before the next, and a slow drop. The populations are judgement.
+        /// </summary>
+        public class TierConfig
+        {
+            /// <summary>Off leaves tiers to the command alone, as before 0.26.0.</summary>
+            [JsonProperty] public bool AutoAdvance = true;
+
+            /// <summary>Loaded days in a row a village must meet the next gate before it moves up.</summary>
+            [JsonProperty] public int DaysToAdvance = 3;
+
+            /// <summary>
+            /// Whether a village drops a tier at all, and after how many loaded days in a row
+            /// failing the gate of the tier it is at.
+            /// </summary>
+            [JsonProperty] public bool AllowDrop = true;
+            [JsonProperty] public int DaysToDrop = 14;
+
+            /// <summary>
+            /// Share of a village's finished buildings that must be of its current tier or
+            /// better before it moves to the next: 70% tier 1 before tier 2. Not 100%: one
+            /// stubborn old hut in a stone town is character.
+            /// </summary>
+            [JsonProperty] public float BuildingStandard = 0.7f;
+
+            /// <summary>
+            /// Food grown less food needed, per measured day over the last week, at or above
+            /// which the village counts as feeding itself to move up, and how many measured days
+            /// it takes to say so. Grown is food deposited less food taken out for anything
+            /// but eating, so a player's gift counts and shuffling the shelves does not. Staying at a tier only asks that nobody is hungry.
+            /// </summary>
+            [JsonProperty] public float MinFoodFlow = 0f;
+            [JsonProperty] public int MinFoodDaysMeasured = 3;
+
+            /// <summary>
+            /// One gate per tier, for moving into it. A tier with no gate cannot be reached
+            /// by growing; the command still sets it.
+            /// </summary>
+            [JsonProperty(ObjectCreationHandling = ObjectCreationHandling.Replace)]
+            public List<TierGate> Gates = new List<TierGate>
+            {
+                // Tier 0 has two shelters of one bed each, so two people is all it can house.
+                new TierGate { Tier = 1, MinPopulation = 2, RequiredNeeds = new[] { "Storage", "Amenity" } },
+                new TierGate { Tier = 2, MinPopulation = 8, RequiredNeeds = new[] { "Storage", "Amenity" }, RequiredBuildings = new[] { "headmanshut" } },
+                new TierGate { Tier = 3, MinPopulation = 14, RequiredNeeds = new[] { "Storage", "Amenity" }, RequiredBuildings = new[] { "headmanshut" } },
+                new TierGate { Tier = 4, MinPopulation = 20, RequiredNeeds = new[] { "Storage", "Amenity" }, RequiredBuildings = new[] { "headmanshut" } },
+                new TierGate { Tier = 5, MinPopulation = 28, RequiredNeeds = new[] { "Storage", "Amenity" }, RequiredBuildings = new[] { "headmanshut" } }
+            };
+        }
+
+        public class TierGate
+        {
+            /// <summary>The tier this gate lets a village into.</summary>
+            [JsonProperty] public int Tier;
+
+            /// <summary>Villagers on the roll, children included.</summary>
+            [JsonProperty] public int MinPopulation;
+
+            /// <summary>Building needs (Storage, Amenity, ...) that must each have a finished building.</summary>
+            [JsonProperty] public string[] RequiredNeeds = System.Array.Empty<string>();
+
+            /// <summary>
+            /// Building code prefixes that must each have a finished building: "headmanshut"
+            /// is met by any culture's headman's hut. Waived for a culture whose catalogue has
+            /// no building starting with it, so a missing schematic cannot lock a village out.
+            /// </summary>
+            [JsonProperty] public string[] RequiredBuildings = System.Array.Empty<string>();
+        }
 
         /// <summary>
         /// Districts (BUILD_ORDER D4): houses near houses, fields near fields, workshops
@@ -898,6 +971,16 @@ namespace FoundriesFrontiers
             if (LandClaims == null) { LandClaims = new LandClaimConfig(); fixedUp.Add(nameof(LandClaims)); }
             if (Population == null) { Population = new PopulationConfig(); fixedUp.Add(nameof(Population)); }
             if (Districts == null) { Districts = new DistrictConfig(); fixedUp.Add(nameof(Districts)); }
+            if (Tiers == null) { Tiers = new TierConfig(); fixedUp.Add(nameof(Tiers)); }
+            Tiers.Gates ??= new List<TierGate>();
+            Tiers.Gates.RemoveAll(g => g == null);
+            foreach (TierGate g in Tiers.Gates)
+            {
+                g.RequiredNeeds ??= System.Array.Empty<string>();
+                g.RequiredBuildings ??= System.Array.Empty<string>();
+            }
+            if (!float.IsFinite(Tiers.BuildingStandard)) Tiers.BuildingStandard = 0.7f;
+            if (!float.IsFinite(Tiers.MinFoodFlow)) Tiers.MinFoodFlow = 0f;
 
             // NaN passes Math.Max and Math.Clamp untouched, and a NaN score never loses a
             // comparison, so the last candidate searched would win every siting.

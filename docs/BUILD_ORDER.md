@@ -716,7 +716,12 @@ Nothing in Phase D can place a building until this exists.
 
 ## Phase E: The ladder  *(M3)*
 
-- [ ] **E1 · Tiers and gates:** definitions, conditions, sustained-hold check, all config.
+- [x] **E1 · Tiers and gates:** definitions, conditions, sustained-hold check, all config.
+      *0.26.0:* `VillageRegistry.Tiers.cs`. Population, beds, required needs and buildings,
+      food grown against needed, and the 70% building standard (Corey: "70% tier 1 before
+      tier 2"), held three loaded days; failing the own tier's gate fourteen days drops one.
+      Stock gates and coverage (heat, walls, every trade staffed) are not in yet: heat waits
+      on E10, walls on E2.
       Every gate reads three kinds of condition, and all three matter:
       **stock** (clay ≥ 200), **flow** (food surplus ≥ 20/day for 10 days, which is why
       B2's measured rate had to be honest), and **coverage** (every bed heated, claim

@@ -137,6 +137,41 @@ namespace FoundriesFrontiers
         /// </summary>
         [JsonProperty] public int DaysAtCurrentTier;
 
+        /// <summary>Loaded days in a row this village has met the gate into the next tier (E1).</summary>
+        [JsonProperty] public int DaysMeetingNextGate;
+
+        /// <summary>Loaded days in a row this village has failed the gate of the tier it is at (E1).</summary>
+        [JsonProperty] public int DaysFailingGate;
+
+        /// <summary>
+        /// The highest tier this village has grown to, -1 before tiers were tracked. The claim
+        /// keeps that tier's size when the village drops back: its buildings and fields stand
+        /// out to the old edge, and shrinking the claim under them would leave them outside
+        /// the village that built them.
+        /// </summary>
+        [JsonProperty] public int PeakTier = -1;
+
+        /// <summary>
+        /// The tier was set by command, not grown into. Such a village never drops on its own;
+        /// it moves up normally, and from then on it is an ordinary village.
+        /// </summary>
+        [JsonProperty] public bool TierFromCommand;
+
+        /// <summary>
+        /// Food grown and food needed, one pair a measured day, the last week. What the tier
+        /// gate reads to tell a village that feeds itself from one that only has nothing left
+        /// to lose: the ledger's net flow is never negative for an empty store, because a
+        /// village cannot eat food it does not have.
+        /// </summary>
+        [JsonProperty] public List<float[]> FoodRecord = new List<float[]>();
+
+        public void RecordFood(float grown, float needed)
+        {
+            FoodRecord ??= new List<float[]>();
+            FoodRecord.Add(new[] { System.Math.Max(0f, grown), System.Math.Max(0f, needed) });
+            while (FoodRecord.Count > VillageLedger.HistoryDays) FoodRecord.RemoveAt(0);
+        }
+
         /// <summary>
         /// The last whole day this village has been brought up to date for. The day clock
         /// advances it one day at a time, which is also how fast-forward will catch up a
@@ -284,7 +319,7 @@ namespace FoundriesFrontiers
             {
                 int[] byTier = FFConfig.Current.Village.ClaimRadiusByTier;
                 if (byTier == null || byTier.Length == 0) return 32;
-                int t = GameMath.Clamp(Tier, 0, byTier.Length - 1);
+                int t = GameMath.Clamp(System.Math.Max(Tier, PeakTier), 0, byTier.Length - 1);
                 return byTier[t];
             }
         }

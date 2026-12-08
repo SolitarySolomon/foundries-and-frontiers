@@ -10,7 +10,44 @@ and this file wins on what is broken.
 
 ---
 
-## Status at 0.25.0 (newest; read this first)
+## Status at 0.26.0 (newest; read this first)
+
+Villages move up the tiers on their own (BUILD_ORDER E1), and drop back slowly. Code:
+`src/Village/VillageRegistry.Tiers.cs`, config `Tiers` in `foundriesfrontiers.json`.
+Corey's rules: growth and upkeep, held three loaded days, 70% of the buildings at the current
+tier before the next, a slow drop. **Not run in game.**
+
+- **The gate into a tier** (`Tiers.Gates`, one per tier): population (2 for tier 1, since
+  tier 0 has two one-bed shelters; 8, 14, 20, 28 above, judgement), everyone in a bed, a
+  finished storage and amenity building, a headman's hut from tier 2 (waived for a culture
+  with none in the catalogue), not hungry, food grown at least equal to food needed over at
+  least 3 measured days of the last week, and 70% of finished buildings at the tier being left
+  or better. Met three loaded days running, the village moves up and players near it are told.
+- **Food is grown against needed**, recorded each measured day (`Village.FoodRecord`), not
+  read off the store's net movement: an empty store never moves down, so a starving village
+  read as breaking even. "Grown" is food deposited less food taken out for anything but
+  eating (a player shuffling bread on and off the shelf grows nothing; herder feed counts
+  against it), so a player's gift counts unless taken back. A day with nobody to feed is not recorded.
+- **Dropping.** Failing the gate of the tier it is at fourteen loaded days running drops it a
+  tier. Staying only asks that nobody is hungry, so winter drawdown never drops a village. A
+  building being replaced still counts until its replacement is up, and villagers waiting on
+  beds that are going up do not count as homeless. The claim keeps the largest size reached
+  (`Village.PeakTier`), because the buildings stand out to the old edge.
+- **A tier set by `/ff village tier` never drops on its own** (`TierFromCommand`); it still
+  moves up. Villages from before 0.26.0 with a tier above 0 are treated the same way, since
+  only the command could have set it. The command also resets the claim to the tier it sets.
+- **Forced days (`/ff village day`) do not count** toward either counter: nobody eats in them.
+- **Tier 2 is as far as anything climbs today**: 70% of buildings at tier 2 is needed for tier
+  3, and the catalogue has none. Shipping tier 2 schematics unlocks tier 3 with no code change.
+- `/ff village gate [id]` shows each condition, OK or NO, and the day counters.
+
+**First things to check in game:** a village with two villagers in shelters, a larder and a
+campfire, and a field that has been harvested: `/ff village gate` should show every line OK
+but food until three measured days of harvest are in, then tier 1 three loaded days later.
+
+---
+
+## Status at 0.25.0
 
 The build planner (BUILD_ORDER D5). A village now builds for what it is short of, not down
 a fixed need list. Code: `src/Village/VillageRegistry.Planner.cs`, called from

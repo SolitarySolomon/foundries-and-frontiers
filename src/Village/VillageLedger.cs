@@ -119,7 +119,10 @@ namespace FoundriesFrontiers
         /// how a newly added resource came to read as a fully trusted zero for a week
         /// after an update.
         /// </summary>
-        public float ConfidenceIn(EnumVillageResource r)
+        public float ConfidenceIn(EnumVillageResource r) => Math.Min(1f, DaysMeasured(r) / (float)HistoryDays);
+
+        /// <summary>Measured days in the history that cover this pool.</summary>
+        public int DaysMeasured(EnumVillageResource r)
         {
             int i = (int)r;
             int covering = 0;
@@ -127,7 +130,7 @@ namespace FoundriesFrontiers
             {
                 if (day != null && i < day.Length) covering++;
             }
-            return Math.Min(1f, covering / (float)HistoryDays);
+            return covering;
         }
 
         /// <summary>

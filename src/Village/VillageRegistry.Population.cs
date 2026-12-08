@@ -73,18 +73,22 @@ namespace FoundriesFrontiers
         /// work, stops newcomers and in the end sends people away.
         /// </summary>
         /// <param name="share">How much of the day the village was loaded, 0 to 1. Nothing is eaten at 0.</param>
-        private void Feed(Village v, float share)
+        /// <returns>The food the village needed today, whether or not it got it.</returns>
+        /// <param name="eaten">What it actually ate.</param>
+        private float Feed(Village v, float share, out float eaten)
         {
+            eaten = 0f;
             share = GameMath.Clamp(share, 0f, 1f);
-            if (share <= 0) return;
+            if (share <= 0) return 0f;
 
             float need = DailyFood(v) * share;
-            if (need <= 0) { v.HungryDays = 0; return; }
+            if (need <= 0) { v.HungryDays = 0; return 0f; }
 
             int today = Today;
             if (v.EatingSinceDay == int.MinValue || v.EatingSinceDay > today) v.EatingSinceDay = today;
 
             float got = v.Ledger.WithdrawUpTo(EnumVillageResource.Food, need);
+            eaten = got;
             RefreshStorehouse(v);
 
             bool grace = today - v.EatingSinceDay < Math.Max(0f, PopCfg.HungerGraceDays);
@@ -109,6 +113,7 @@ namespace FoundriesFrontiers
                 }
                 v.HungryDays = 0;
             }
+            return need;
         }
 
         // --- leaving ----------------------------------------------------------------------

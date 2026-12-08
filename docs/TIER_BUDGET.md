@@ -19,8 +19,8 @@ Read from the code, not measured in game. Which job brings in which pool:
 | Food, cloth | Forager | Farmer, herder, angler, cook |
 
 A village is founded with an empty ledger apart from its seed kit. Tiers change only through
-`VillageRegistry.SetTier` (the `/ff village tier` command); nothing promotes a village on its
-own yet.
+`VillageRegistry.SetTier`: the `/ff village tier` command, and from 0.26.0 the tier gates
+(`VillageRegistry.Tiers.cs`).
 
 Two gaps follow from that table, and both are economy problems rather than blueprint ones:
 

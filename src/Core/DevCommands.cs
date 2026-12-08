@@ -265,6 +265,12 @@ namespace FoundriesFrontiers
                         .WithArgs(sapi.ChatCommands.Parsers.OptionalInt("id", 0))
                         .HandleWith(args => OnVillagePlan(sapi, args))
                     .EndSubCommand()
+                    .BeginSubCommand("gate")
+                        .WithDescription("What the village needs for the next tier, how long it has held it, and whether it is slipping. /ff village gate [id]")
+                        .RequiresPlayer()
+                        .WithArgs(sapi.ChatCommands.Parsers.OptionalInt("id", 0))
+                        .HandleWith(args => OnVillageGate(sapi, args))
+                    .EndSubCommand()
                     .BeginSubCommand("freejobs")
                         .WithDescription("Let the village move its loaded villagers between jobs, including ones placed by /ff spawn. /ff village freejobs [id]")
                         .RequiresPlayer()
@@ -1731,6 +1737,13 @@ namespace FoundriesFrontiers
             Village v = LedgerTarget(sapi, args, (int)args[0], out string error);
             if (v == null) return TextCommandResult.Error(error);
             return TextCommandResult.Success("--- " + v.Name + " ---\n" + Registry(sapi).DescribePlan(v));
+        }
+
+        private static TextCommandResult OnVillageGate(ICoreServerAPI sapi, TextCommandCallingArgs args)
+        {
+            Village v = LedgerTarget(sapi, args, (int)args[0], out string error);
+            if (v == null) return TextCommandResult.Error(error);
+            return TextCommandResult.Success("--- " + v.Name + " ---" + System.Environment.NewLine + Registry(sapi).DescribeTier(v));
         }
 
         private static TextCommandResult OnVillageFreeJobs(ICoreServerAPI sapi, TextCommandCallingArgs args)
