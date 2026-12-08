@@ -900,6 +900,21 @@ Nothing in Phase D can place a building until this exists.
       fire tender, or no torches in store, goes dark, and that darkness is the first visible
       sign of a failing village this item asks for. **The trade must exist in
       `villager.json`'s variant group** (bug class 7), or the task refuses forever.
+      **A torch in hand (Corey, December 2026).** The fire tender walks the round carrying a
+      lit torch, so the streets light up as they pass. Decompiled: an entity's light is
+      `Entity.LightHsv`, which `EntityPlayer` works out from the item in either hand and
+      `EntityAgent` does not, so `FFVillager` overrides it the same way. **It is a picture,
+      not light.** Entity light is gathered by `SystemRenderPlayerEffects` on the client
+      for drawing only; it never enters the chunk's block light, so a carried torch does
+      not stop a spawn or a rift. The fixed lights do that. Whether a torch carried in an
+      inventory slot burns out the way a placed one does has not been checked.
+      **The night watch (Corey, December 2026).** At tiers 0 and 1 the fire tender is also
+      the watch: the person who walks the round at dusk is already out, awake and carrying
+      a light, which is what a watchman is (they were often the lamplighter too). After the
+      round they keep watch by the commons fire, and on a hostile in sight they raise the
+      alarm, which pulls the bold villagers to the fight through the existing reaction
+      task. No extra trade, so no hands taken from a village of four that needs every one.
+      This is where the garrison grows from (E12).
 - [ ] **E10 · Heat and light coverage:** detect whether a bed has a heat source in range and
       how much of a claim is lit. Both are tier gates and both need real queries.
       **Villagers feel the cold the way a player does (Corey, December 2026).** Rather than
@@ -923,6 +938,26 @@ Nothing in Phase D can place a building until this exists.
       completing the defensive work visibly changes what nights are like.
 - [ ] **E12 · Guards:** posts, day and night watch, gear made by the smith from real metal.
       Temporal storms are the recurring test the base game already schedules for us.
+      **The garrison (Corey, December 2026).** It grows out of E9's night watch and splits
+      into three units, in the order `EnumTrade` already gives them and the materials allow.
+      All three are in `villager.json`'s variant group; none has any work yet.
+      - *Spearmen, tier 2.* A spear is wood and stone. They hold a gate, a street or a line
+        with reach. The watch becomes this when the village can spare a full-time hand.
+      - *Archers, tier 3.* Bow, string and a supply of arrows the village has to make. They
+        shoot from walls and towers. **The riskiest to build**: the game has ranged attack
+        AI (the bowtorn uses it), but a villager shooting into a fight full of villagers is
+        a friendly fire problem nobody has looked at yet.
+      - *Swordsmen, tier 4.* Real metal from the smith. They patrol and chase.
+      **Rules:**
+      - Garrison size comes from the village, not a fixed number: about one per eight to
+        ten people, raised after an attack or with a rift nearby. It is a labour allocator
+        decision (D6), so soldiers compete for people with every other trade.
+      - Soldiers eat and make nothing, and the ledger shows it. That is the brake on a
+        village arming itself.
+      - Gear is real items in the store, made and worn down, per the tool gate rule.
+      - **E13 comes first.** Until a killed villager leaves the roster nothing a guard
+        prevents is real, and guards are decoration.
+      - Light does nothing in a temporal storm (E9), so the storm is the garrison's test.
 - [ ] **E13 · Death and attrition:** a killed villager is removed from the roster, their bed
       and workstation freed, their trade knowledge potentially lost. Feeds decline.
 - [ ] **E14 · Wounds and the healer:** persistent wounds cut work rate; an infirmary turns a
