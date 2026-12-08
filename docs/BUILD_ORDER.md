@@ -772,6 +772,40 @@ Nothing in Phase D can place a building until this exists.
       old hovel in the corner of a stone town is character.
 - [ ] **E2 · Per-tier dwellings and walls:** one dwelling and one perimeter per tier, 0–4,
       two cultures. Tier-1 wall is stakes with gaps; tier-4 is mortared stone.
+      The perimeter is now its own item, E2a.
+- [ ] **E2a · Defences (Corey, December 2026):** walls, gates, a gatehouse, guard towers
+      and watch posts, per tier and per culture. Nothing here is started.
+      **The wall is a line, not a building.** It follows the edge of the village's own
+      claim, so like streets (D3) it is traced by a route finder and stamped from small
+      pieces: a straight run, an outside corner, an inside corner, a step for a slope, and
+      a gap where a street crosses. Each piece is a BlueprintForge spec. Only the gatehouse
+      and towers are whole buildings sited on the line.
+      **Where it may go.** Inside the village's claim and nowhere else: the ground belongs
+      to the player. It never closes a road or path a player uses without a gate in it, and
+      it never runs through a claim of anyone else's.
+      **By tier, before culture:**
+      - Tier 1: a stake line with gaps and a gap for a gate. Marks the edge, stops nothing.
+      - Tier 2: a palisade of logs with a timber gate, and a watch platform by it for the
+        spearmen.
+      - Tier 3: a palisade on an earth bank, a gatehouse with a door that shuts at night,
+        and towers at the corners for the archers.
+      - Tier 4: mortared stone curtain wall, stone gatehouse and towers.
+      **By culture:** Norse an earth rampart and palisade; Norman palisade to motte and
+      then stone; Emberkin rammed earth walls with a gate court; Woodfolk a thorn hedge and
+      timber, never quarried stone, in line with their refusal of quarries.
+      **Growth.** A village that outgrows its wall builds the new line outside before it
+      takes down the old, a piece at a time, never leaving a gap overnight. The old line is
+      demolished through the build pipeline with the material returned, not deleted.
+      **What it is for.** Enclosed, lit ground is E11's spawn suppression, and the gate and
+      towers are where E12's garrison stands. Gates are doors the villagers already open;
+      the gatehouse door is shut at dusk by the watch.
+      **Planner and gates.** `Defence` is already a manifest need. The D5 planner wants the
+      wall after an attack, at the tier that brings the next wall, or with a rift nearby;
+      walls of the tier are a tier gate condition (E1 already names walls, waiting on this).
+      **Costs** are a large share of a tier's income; price them with the pricer and add
+      them to `docs/TIER_BUDGET.md` before deciding how much wall a tier can afford.
+      **Order:** after D3 (streets set where the gates go) and D4 (the claim's shape is the
+      town's), before E12 (soldiers need posts).
       *0.27.0, tier 2 dwellings:* three two-bed timber houses and a hall per culture, plus a
       shared store shed and village hearth, with upgrade links from every tier 1 building.
       Walls are not started.
