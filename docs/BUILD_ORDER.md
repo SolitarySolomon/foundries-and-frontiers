@@ -674,6 +674,42 @@ Nothing in Phase D can place a building until this exists.
 - [ ] **D3 · Grid and streets:** 7-block cells, 2-block streets, 8-cell modules, street
       laying, waypoints dropped as it paves (so pathfinding improves as a village develops).
       Culture changes the rule: Norman lays streets first, Norse clusters round the longhouse.
+- [ ] **D3a · Party walls and formations (Corey, December 2026):** houses that join up,
+      and a set of ways a culture puts houses together, chosen as an option at siting.
+      **Where it stands:** the Party Wall House (`hovel-emberkin-c`) was drawn with a blank
+      west wall so the next house could be built against it, but nothing in `src` knows a
+      side is blank. Every building gets its own plot with a gap, so today it is just a
+      house with no window on one side.
+      **Blank sides.** A blueprint declares them in its manifest (`blankSides: ["west"]`,
+      in the blueprint's own north-up frame) and the BlueprintForge checker refuses one
+      with a door, shutter or hole on a side it calls blank. Siting turns the list with the
+      building, the same way it turns the door.
+      **Formations** are data, not code: one file per formation, read from a folder the way
+      cultures are, so a mod can add one. Each is a small layout of slots (cell offset,
+      facing, which sides touch) and the cultures that use it. A first set:
+      - *Detached:* one house, one plot. Today's behaviour and the fallback for all.
+      - *Pair:* two houses back to back on their blank walls. Norman along a street.
+      - *Terrace:* three to five in a row on a street, Emberkin. The middle units need a
+        blueprint blank on both sides, which none is yet.
+      - *Court cluster:* three or four houses round a shared yard with one way in, Emberkin.
+      - *Farmstead:* a house end on to a byre or barn, sharing the gable. Norse and Norman,
+        and the farmstead D4 already puts out among the fields.
+      - *Ring:* houses round a fire or a great tree, doors facing in. Woodfolk.
+      **How a formation is built.** It is sited as one multi-cell site and all of it is
+      claimed then, so the ground stays free for the units still to come; units are built
+      one at a time as beds are needed. The whole formation needs its land checked
+      against claims and level enough at siting, not unit by unit.
+      **Two walls touching, not one wall shared, at first.** Each house keeps its own blank
+      wall and the next is built against it with no gap. A truly shared wall (the second
+      house drawn without it) saves blocks, but the first house's room only seals once the
+      second is up, and if it never comes the first is open to the weather. Revisit once
+      two-wall terraces work in game.
+      **Upgrades.** A unit upgrades in place only if the new blueprint keeps the same blank
+      sides and fits the same cell; otherwise it stays as it is. Tear-down-and-rebuild of
+      one unit in a row is the case to test.
+      **Rotation and footprints.** Formations sit on the D3 grid, so units must be sized to
+      it (tier 1 is 7 x 7, a cell). Tier 2 houses grew past a cell in 0.27.x, so a tier 2
+      terrace needs its own narrow-fronted blueprints rather than the current ones.
 - [ ] **D4 · Site selection:** **RISK.** Interior cells for buildings, peripheral for plots,
       and off-grid for what must follow terrain, like a quarry against rock or a well at the water table.
       **Districts (Corey, December 2026).** The first farm a village sites makes its
