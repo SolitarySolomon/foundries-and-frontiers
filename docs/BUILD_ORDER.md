@@ -826,28 +826,60 @@ Nothing in Phase D can place a building until this exists.
       and needs refuelling. A failing village goes dark before anything else breaks.
       **Street and building lights (Corey, December 2026).** Towns light their streets and
       buildings so monsters do not spawn among the houses, and the fire tender goes round
-      relighting them. What the game says, read from the 1.22.7 assets:
-      - Drifters spawn only where **block light is 7 or less**
-        (`entities/lore/drifter.json`: `maxLightLevel: 7`, `lightLevelType: "OnlyBlockLight"`,
-        so daylight does not count and an unlit street at noon is still spawnable ground).
+      relighting them. What the game does, read from the 1.22.7 assets and decompiled (the
+      full working is in `docs/vs-engine/03-entities-ai-pathfinding.md`, *Spawning, light
+      and rifts*):
+      - Drifters, shivers and bowtorn spawn only where **block light is 7 or less** at the
+        cell they would stand in (`drifter.json`: `maxLightLevel: 7`, `OnlyBlockLight`;
+        checked in `SystemTemporalStability.CanSpawnNearby`). Sunlight does not count.
+      - **But under open sky they spawn only near a rift.** Where the cell's sunlight is 16
+        or more (open to the sky), the same method lets them spawn by day only within 6
+        blocks of a rift, at 7% odds, and by night only within 20. So on an open street the
+        real job of light is keeping **rifts** away, and the 7 rule matters where there is a
+        roof overhead: inside, porches, under eaves, a covered market.
+      - **A rift cannot open where block light is 3 or more** at its cell or the two above
+        (`ModSystemRifts.canSpawnRiftAt`). Rifts open 16 to 196 blocks from a player.
+      - **Light spreads one level per block stepped**, through air, faces only, so its reach
+        is a diamond, not a circle; a block in the way takes its own `lightAbsorption` off
+        as well. Where two lights overlap the cell takes the brighter, they do not add
+        (`ChunkIlluminator.CollectLightValuesForLightSource`, `RecalcBlockLightAtPos`).
+        A torch at 14 therefore gives 8 or more within 6 steps and 3 or more within 11.
+      - **What that means for spacing, worked out from the rule above, not measured:**
+        keeping rifts out needs light 3 at the cell above the ground, 11 steps from the torch.
+        A torch on a post at head height is one step above that cell, which leaves 10 across
+        the ground, so on a two wide street a post about every 16 to 18 blocks. Keeping
+        covered ground at 8 needs every spot within 6 steps, 5 across the ground from a torch
+        on a wall, so under a long roof a light about every 6 to 8. Check both in game with the F3 light readout before fixing a number.
+      - **Temporal storms override all of it.** During a storm the light seen by the spawn
+        check is scaled down towards zero (`stormGlitchStrength`), so no lighting stops
+        storm spawns. That is a defence problem, not a lighting one.
+      - Wolves, bears and hyenas are also in the hostile group; their light rules have not
+        been read. Check before claiming lights keep them off.
       - A lit torch gives light 14 (cloth 15) (`blocktypes/wood/torch.json`, `lightHsv`).
       - **Torches burn out**: crude after 24 in-game hours, basic 48, cloth 72, into a
         `burnedout` block that drops nothing. That is the fire tender's job: an unattended
         village goes dark within two or three days.
-      - The torch holder (`blocktypes/metal/torchholder.json`, brass) holds a torch at light
-        14. Whether a torch in a holder still burns out has **not** been checked; decompile
-        `BlockEntityTorchHolder` before building a tier's lighting on it.
-      - How far light 14 reaches before falling to 7 depends on how the engine spreads light
-        (one level a block is the usual rule). Decompile the light propagation before fixing
-        a torch spacing; do not guess one.
+      - **A torch in a torch holder never burns out.** `BlockEntityTorchHolder` is an empty
+        class, the filled holder is a plain block at light 14, and nothing changes it back;
+        only a player taking the torch out empties it (`BlockTorchHolder`). One basic torch
+        in a holder is light for good, so a street of holders takes that street off the fire
+        tender's round. That makes holders the point where lighting stops being a chore.
+      - **Holders come with metal (Corey, December 2026), which is tier 3** (`ingot-copper`
+        and `ingot-tinbronze` unlock at 3 in `resources.json`). The game's recipe is two
+        brass plates for two holders (`recipes/grid/torchholder.json`), and **brass is not a
+        form in `resources.json` at any tier**. Either add brass at tier 3 or later, or price
+        the holder some other way; check with the pricer before drawing one.
+      - **The rift ward** (`BlockEntityRiftWard`) turns away 97.5% of rifts that try to open
+        within 50 blocks of it while fuelled. A village-scale answer for a later tier; its
+        recipe and fuel have not been read.
       **In blueprints:** torches on the outside walls by the door, and inside where a room
       would otherwise be dark, drawn as `torch-*-lit-*` in the spec. Check before drawing them
       that a schematic places a lit torch with its burn timer running (it has a block entity
       for the transient change) and that the checker accepts a wall-attached block, which
       needs the wall it hangs on (`BlockTorch` breaks when its support goes).
       **On streets:** streets are a route finder, not schematics (D3), so street lights are a
-      fitting the street layer drops at a spacing: a post with a torch on top, later a
-      holder or lantern. The spacing comes from the measured light falloff above.
+      fitting the street layer drops at a spacing: a post with a torch on top, and from
+      tier 3 a holder. The spacing comes from the rule above, checked in game.
       **The fire tender's round:** a list of the village's lights (every one it placed,
       recorded when placed, never found by scanning for torch blocks, or it would claim a
       player's). Each evening it walks the round, and at a burned out or missing one takes a

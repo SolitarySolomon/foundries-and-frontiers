@@ -828,3 +828,46 @@ Section D items D8 to D15 are the eight bullets under "D8 to D15. Lower", number
    queued.
 10. A task's own `Priority > priorityForCancel` makes it restart itself every tick that its
     `ShouldExecute` returns true.
+
+## 8. Spawning, light and rifts
+
+Read from the 1.22.7 assemblies (December 2026), for E9's street lights.
+
+**Where the light check lives.** Not in `ServerSystemEntitySpawner`. `CanSpawnAt_offthread`
+finds a cell the creature fits in and asks `player.Entity.CanSpawnNearby`, which
+`SystemTemporalStability` (VSSurvivalMod) sets for every player. That method reads the light
+at the spawn position (the cell the creature stands in, `(x + 0.5, y + collision top, z + 0.5)`)
+with the type's `lightLevelType` and refuses outside `minLightLevel..maxLightLevel`.
+`GetLightLevel` with `OnlyBlockLight` returns the block light alone (bits 5 to 9 of the packed
+light), so daylight never counts for it.
+
+**Drifters, shivers and bowtorn** carry `spawnCloserDuringLowStability`, and for them:
+- The light is multiplied by a factor that is 1 for a stable player in calm weather and falls
+  towards 0 with low temporal stability and with `stormGlitchStrength`. In a temporal storm,
+  lighting stops nothing.
+- If the cell's **sunlight is 16 or more** (open to the sky), they spawn by day only within 6
+  blocks of a rift at 7% odds, and by night only within 20 blocks of one.
+- Otherwise (under cover, underground) the normal light rule and player distance apply, and
+  below half stability they spawn within 10 blocks of the player.
+
+**Rifts** (`ModSystemRifts`) open 16 to 196 blocks from a player and not where block light is
+3 or more at the rift's cell or either of the two above it (`canSpawnRiftAt`). A fuelled
+`BlockEntityRiftWard` cancels 97.5% of rifts opening within its `protectionDistance` (50 by
+default) horizontally.
+
+**How block light spreads** (`ChunkIlluminator`, VintagestoryLib). Breadth first from each
+source through the six faces; each step costs 1 plus the entered block's `lightAbsorption`
+(air 0). A cell's level is the brightest single source reaching it (`RecalcBlockLightAtPos`
+takes the max; colours are blended, levels are not added). So reach is a Manhattan diamond:
+a torch at 14 gives 8 or more within 6 steps and 3 or more within 11.
+
+**Torches** (`blocktypes/wood/torch.json`): light 14 (cloth 15); lit torches turn into a
+`burnedout` block that drops nothing after 24 (crude), 48 (basic) or 72 (cloth) in-game hours,
+through `transientProps`. **Torch holders** (`BlockTorchHolder`, `BlockEntityTorchHolder`): the
+block entity is an empty class and the filled holder is a plain block at light 14, so a torch
+in a holder never burns out. Two brass plates make two holders.
+
+**What it means for F&F.** Under open sky, light's job is keeping rifts out (3 or more
+everywhere); under a roof, keeping block light above 7. Holders end the relighting chore.
+Spacings in `docs/BUILD_ORDER.md` E9 are worked from these rules and still need checking in
+game.
