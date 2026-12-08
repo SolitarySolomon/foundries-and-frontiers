@@ -249,7 +249,7 @@ namespace FoundriesFrontiers
 
         protected override bool ShouldRun()
         {
-            if (Villager == null || !ServesTrade(Villager.Trade)) return false;
+            if (NotAWorker || !ServesTrade(Villager.Trade)) return false;
             if (Villager.VillageId == 0) return false;
 
             // Somebody with fuller hands than this is already moving them.
@@ -1379,7 +1379,7 @@ namespace FoundriesFrontiers
                 var cfg = FFConfig.Current.Work;
                 float factor = 1f - cfg.ToolTierSpeedBonus * Villager.ToolTier;
                 factor = Math.Max(cfg.MinWorkTimeFraction, factor);
-                return cfg.SecondsPerBlock * factor;
+                return cfg.SecondsPerBlock * factor / WorkPace(Home);
             }
         }
 

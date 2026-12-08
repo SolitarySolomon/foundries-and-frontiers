@@ -50,7 +50,7 @@ namespace FoundriesFrontiers
 
         protected override bool ShouldRun()
         {
-            if (Villager == null || Villager.VillageId == 0) return false;
+            if (NotAWorker || Villager.VillageId == 0) return false;
             if (Villager.ToolStack != null) return false;
             if (Now < standDownUntil) return false;
 

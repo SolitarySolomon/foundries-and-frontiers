@@ -42,6 +42,22 @@ namespace FoundriesFrontiers
 
         protected FFVillager Villager => entity as FFVillager;
 
+        /// <summary>
+        /// Nobody to give a job to: a child, or somebody on their way out. Every job and
+        /// the tool fetch ask this first.
+        /// </summary>
+        protected bool NotAWorker => Villager == null || Villager.IsChild || Villager.IsLeaving;
+
+        /// <summary>
+        /// How fast this village works today: slower while it is hungry, as a share of
+        /// normal. Divides the time a piece of work takes.
+        /// </summary>
+        protected static float WorkPace(Village village)
+        {
+            if (village == null || !village.IsHungry) return 1f;
+            return GameMath.Clamp(FFConfig.Current.Population.HungryWorkRate, 0.1f, 1f);
+        }
+
         private VillageRegistry registryCache;
 
         /// <summary>

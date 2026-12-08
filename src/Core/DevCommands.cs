@@ -253,6 +253,25 @@ namespace FoundriesFrontiers
                         .WithArgs(sapi.ChatCommands.Parsers.OptionalInt("id", 0))
                         .HandleWith(args => OnVillageBeds(sapi, args))
                     .EndSubCommand()
+                    .BeginSubCommand("people")
+                        .WithDescription("Food, newcomers, jobs wanted and needs, ranked. /ff village people [id]")
+                        .RequiresPlayer()
+                        .WithArgs(sapi.ChatCommands.Parsers.OptionalInt("id", 0))
+                        .HandleWith(args => OnVillagePeople(sapi, args))
+                    .EndSubCommand()
+                    .BeginSubCommand("freejobs")
+                        .WithDescription("Let the village move its loaded villagers between jobs, including ones placed by /ff spawn. /ff village freejobs [id]")
+                        .RequiresPlayer()
+                        .WithArgs(sapi.ChatCommands.Parsers.OptionalInt("id", 0))
+                        .HandleWith(args => OnVillageFreeJobs(sapi, args))
+                    .EndSubCommand()
+                    .BeginSubCommand("newcomer")
+                        .WithDescription("Bring somebody in now, ignoring food and beds. /ff village newcomer [birth|walkin|any] [id]")
+                        .RequiresPlayer()
+                        .WithArgs(sapi.ChatCommands.Parsers.OptionalWord("kind"),
+                                  sapi.ChatCommands.Parsers.OptionalInt("id", 0))
+                        .HandleWith(args => OnVillageNewcomer(sapi, args))
+                    .EndSubCommand()
                     .BeginSubCommand("storehouse")
                         .WithDescription("Put the storehouse crate back if it was broken. /ff village storehouse [id]")
                         .RequiresPlayer()
@@ -395,7 +414,12 @@ namespace FoundriesFrontiers
             entity.PositionBeforeFalling.Set(entity.Pos.XYZ);
 
             // Culture must be set before SpawnEntity, because Initialize picks the name from it.
-            if (entity is FFVillager v) v.CultureCode = culture;
+            if (entity is FFVillager v)
+            {
+                v.CultureCode = culture;
+                // Spawned as a trade on purpose, so the labour allocator leaves them in it.
+                v.TradeFixed = true;
+            }
 
             sapi.World.SpawnEntity(entity);
             DevStats.Bump(DevStats.VillagersSpawned);
@@ -1687,6 +1711,47 @@ namespace FoundriesFrontiers
                 }
             }
             return TextCommandResult.Success(sb.ToString().TrimEnd());
+        }
+
+        private static TextCommandResult OnVillagePeople(ICoreServerAPI sapi, TextCommandCallingArgs args)
+        {
+            Village v = LedgerTarget(sapi, args, (int)args[0], out string error);
+            if (v == null) return TextCommandResult.Error(error);
+            return TextCommandResult.Success("--- " + v.Name + " ---\n" + Registry(sapi).DescribePopulation(v));
+        }
+
+        private static TextCommandResult OnVillageFreeJobs(ICoreServerAPI sapi, TextCommandCallingArgs args)
+        {
+            Village v = LedgerTarget(sapi, args, (int)args[0], out string error);
+            if (v == null) return TextCommandResult.Error(error);
+
+            int freed = 0;
+            foreach (FFVillager m in Registry(sapi).LoadedMembers(v.Id))
+            {
+                if (!m.TradeFixed) continue;
+                m.TradeFixed = false;
+                freed++;
+            }
+            return TextCommandResult.Success(freed + " villager(s) of " + v.Name
+                + " may now be moved between jobs. Only loaded villagers were changed.");
+        }
+
+        private static TextCommandResult OnVillageNewcomer(ICoreServerAPI sapi, TextCommandCallingArgs args)
+        {
+            string kind = (args[0] as string ?? "any").ToLowerInvariant();
+            bool? birth = kind switch { "birth" => true, "walkin" => false, "any" => null, _ => (bool?)null };
+            if (kind != "birth" && kind != "walkin" && kind != "any")
+                return TextCommandResult.Error("Kind is birth, walkin or any.");
+
+            Village v = LedgerTarget(sapi, args, (int)args[1], out string error);
+            if (v == null) return TextCommandResult.Error(error);
+
+            FFVillager fresh = Registry(sapi).AddNewcomer(v, birth, out string why);
+            if (fresh == null) return TextCommandResult.Error("Nobody came: " + why + ".");
+            return TextCommandResult.Success(
+                (fresh.GivenName == "" ? "#" + fresh.EntityId : fresh.GivenName)
+                + (fresh.IsChild ? " was born" : " walked in as a " + fresh.Trade.ToString().ToLowerInvariant())
+                + " at " + fresh.Pos.AsBlockPos + ".");
         }
 
         private static TextCommandResult OnVillageStorehouse(ICoreServerAPI sapi, TextCommandCallingArgs args)

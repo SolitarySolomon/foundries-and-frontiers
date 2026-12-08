@@ -361,6 +361,14 @@
 						priorityForCancel: 1.95
 					},
 					{
+						// Leaving a village that could not feed them. Above sleep and
+						// every job: they are off the roster already and nothing else
+						// has a claim on them. Below being attacked.
+						code: "ffdepart",
+						priority: 1.9,
+						priorityForCancel: 1.9
+					},
+					{
 						// Bedtime outranks the tether: a villager caught outside at dusk
 						// should be heading for their own bed, not for the village centre.
 						code: "ffsleep",

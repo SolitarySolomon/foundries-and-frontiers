@@ -53,7 +53,7 @@ namespace FoundriesFrontiers
 
         protected override bool ShouldRun()
         {
-            if (Villager == null || Villager.Trade != EnumTrade.Builder) return false;
+            if (NotAWorker || Villager.Trade != EnumTrade.Builder) return false;
             if (Villager.VillageId == 0) return false;
             if (CurrentPhase() != EnumDayPhase.Work) return false;
 
@@ -164,7 +164,7 @@ namespace FoundriesFrontiers
             }
 
             if (Now < nextBatchAt) return true;
-            nextBatchAt = Now + cfg.SecondsPerBatch;
+            nextBatchAt = Now + cfg.SecondsPerBatch / WorkPace(Home);
 
             entity.AnimManager?.StartAnimation("hurt");
 

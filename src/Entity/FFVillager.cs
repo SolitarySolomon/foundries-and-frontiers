@@ -27,6 +27,160 @@ namespace FoundriesFrontiers
         private const string AttrAppearanceSet = "ffAppearanceSet";
         private const string AttrCulture = "ffCulture";
         private const string AttrPersonality = "ffPersonality";
+        private const string AttrChild = "ffChild";
+        private const string AttrBornDay = "ffBornDay";
+        private const string AttrLeaving = "ffLeaving";
+        private const string AttrTradeFixed = "ffTradeFixed";
+        private const string AttrArrived = "ffArrived";
+
+        /// <summary>
+        /// Walked in from outside. Arrives with nothing in hand and takes a tool off the
+        /// rack, which the village made from its own stores.
+        /// </summary>
+        public bool ArrivedFromOutside
+        {
+            get => WatchedAttributes.GetBool(AttrArrived, false);
+            set => WatchedAttributes.SetBool(AttrArrived, value);
+        }
+
+        /// <summary>
+        /// Placed with a trade by a command, so the village never moves them to another
+        /// job. A tester who spawns a potter wants a potter next morning.
+        ///
+        /// **Missing means fixed.** Everybody saved before the labour allocator existed
+        /// was placed by hand, and reading them as movable reassigned a whole test village
+        /// one person a day after the update. The village's own newcomers and children are
+        /// written false when they are made. /ff village freejobs clears it.
+        ///
+        /// Fixed means keeps their job. It does not mean stays through a famine: a fixed
+        /// villager can still leave a starving village, after everybody who is not.
+        /// </summary>
+        public bool TradeFixed
+        {
+            get => WatchedAttributes.GetBool(AttrTradeFixed, true);
+            set => WatchedAttributes.SetBool(AttrTradeFixed, value);
+        }
+
+        // --- growing up and leaving ------------------------------------------------------
+
+        /// <summary>
+        /// Born into the village and not grown yet. A child works no job, carries no tool,
+        /// eats less and is drawn smaller. The village's day check grows them up.
+        /// </summary>
+        public bool IsChild
+        {
+            get => WatchedAttributes.GetBool(AttrChild, false);
+            set => WatchedAttributes.SetBool(AttrChild, value);
+        }
+
+        /// <summary>The calendar day this villager was born, or -1 for one who walked in.</summary>
+        public double BornDay
+        {
+            get => WatchedAttributes.GetDouble(AttrBornDay, -1);
+            set => WatchedAttributes.SetDouble(AttrBornDay, value);
+        }
+
+        /// <summary>
+        /// On the way out of a village that could not feed them. Already off its roster;
+        /// the depart task walks them off the claim and then takes them out of the world.
+        /// </summary>
+        public bool IsLeaving
+        {
+            get => WatchedAttributes.GetBool(AttrLeaving, false);
+            set => WatchedAttributes.SetBool(AttrLeaving, value);
+        }
+
+        /// <summary>Days since birth, or -1 for somebody who was never born here.</summary>
+        public double AgeDays
+        {
+            get
+            {
+                double born = BornDay;
+                if (born < 0 || World?.Calendar == null) return -1;
+                return Math.Max(0, World.Calendar.TotalDays - born);
+            }
+        }
+
+        /// <summary>Whether a child has been a child long enough to grow up.</summary>
+        public bool ReadyToGrowUp
+        {
+            get
+            {
+                if (!IsChild) return false;
+                double age = AgeDays;
+                return age < 0 || age >= GrowDays;
+            }
+        }
+
+        private static float GrowDays => Math.Max(0.01f, FFConfig.Current.Population.ChildGrowDays);
+
+        /// <summary>How big this villager is drawn, from a newborn's size up to an adult's 1.</summary>
+        public float GrowthScale
+        {
+            get
+            {
+                if (!IsChild) return 1f;
+                float start = GameMath.Clamp(FFConfig.Current.Population.ChildStartScale, 0.3f, 1f);
+                double age = AgeDays;
+                if (age < 0) return 1f;
+                float t = (float)GameMath.Clamp(age / GrowDays, 0, 1);
+                return start + (1f - start) * t;
+            }
+        }
+
+        // The type's own sizes, read once from this entity's clone of its properties
+        // (both sides clone them per entity: decompiled ServerMain.SpawnEntity_internal and
+        // the client's entity spawn), so shrinking one villager never shrinks the rest.
+        private float baseClientSize = -1;
+        private Vec2f baseCollision;
+        private Vec2f baseSelection;
+        private double baseEyeHeight = -1;
+        private double baseLocalEyeY = -1;
+        private float appliedScale = 1f;
+        private float scaleAccum = 2f;
+
+        private void CaptureBaseSize()
+        {
+            if (Properties == null) return;
+            if (Properties.Client != null) baseClientSize = Properties.Client.Size;
+            baseCollision = Properties.CollisionBoxSize?.Clone();
+            // villager.json gives no selection box, and the engine then uses the
+            // collision box for it, so that is the size to scale from.
+            baseSelection = (Properties.SelectionBoxSize ?? Properties.CollisionBoxSize)?.Clone();
+            baseEyeHeight = Properties.EyeHeight;
+            baseLocalEyeY = LocalEyePos?.Y ?? -1;
+        }
+
+        /// <summary>
+        /// Draws and boxes this villager at its growth scale. Checked every couple of
+        /// seconds rather than every frame: a child grows over days.
+        /// </summary>
+        private void ApplyGrowthScale(float dt)
+        {
+            scaleAccum += dt;
+            if (scaleAccum < 2f) return;
+            scaleAccum = 0;
+
+            float scale = GrowthScale;
+
+            // Grown up: straight back to full size. The tolerance below could otherwise
+            // leave a grown child a hair short for good.
+            if (!IsChild && appliedScale != 1f) scale = 1f;
+            else if (Math.Abs(scale - appliedScale) < 0.01f) return;
+            appliedScale = scale;
+
+            if (World.Side == EnumAppSide.Client && Properties?.Client != null && baseClientSize > 0)
+            {
+                Properties.Client.Size = baseClientSize * scale;
+            }
+            if (baseCollision != null) SetCollisionBox(baseCollision.X, baseCollision.Y * scale);
+            if (baseSelection != null) SetSelectionBox(baseSelection.X, baseSelection.Y * scale);
+            if (baseEyeHeight > 0 && Properties != null) Properties.EyeHeight = baseEyeHeight * scale;
+
+            // The engine copies EyeHeight into LocalEyePos once, in Initialize
+            // (decompiled), so setting the property alone moved nothing.
+            if (baseLocalEyeY > 0 && LocalEyePos != null) LocalEyePos.Y = baseLocalEyeY * scale;
+        }
 
         /// <summary>
         /// Which generation of the personality roll a villager carries.
@@ -567,7 +721,9 @@ namespace FoundriesFrontiers
             Culture culture = GetCulture();
             string cultureName = culture?.DisplayName ?? CultureCode;
 
-            tag.SetName(name + "\n" + cultureName + " " + Trade.ToString().ToLowerInvariant());
+            string role = IsChild ? "child" : Trade.ToString().ToLowerInvariant();
+            if (IsLeaving) role += ", leaving";
+            tag.SetName(name + "\n" + cultureName + " " + role);
         }
 
         /// <summary>
@@ -674,6 +830,7 @@ namespace FoundriesFrontiers
         public override void Initialize(EntityProperties properties, ICoreAPI api, long InChunkIndex3d)
         {
             base.Initialize(properties, api, InChunkIndex3d);
+            CaptureBaseSize();
 
             // Must exist on both sides: the server writes them, the client renders them.
             LeftHandItemSlot = new DummySlot();
@@ -849,6 +1006,10 @@ namespace FoundriesFrontiers
             if (!FFConfig.Current.Villager.GiveTradeToolsOnSpawn) return;
             if (ToolStack != null) return;
 
+            // A child has no trade to work yet, and one born here was not handed a tool
+            // by anybody: when they grow up they take one off the rack like anyone else.
+            if (IsChild || BornDay >= 0 || ArrivedFromOutside) return;
+
             Item tool = Api.ModLoader.GetModSystem<WorldCatalogue>()?.ToolFor(Trade);
             if (tool == null) return;
 
@@ -1011,6 +1172,8 @@ namespace FoundriesFrontiers
                 }
             }
 
+            ApplyGrowthScale(dt);
+
             if (World.Side == EnumAppSide.Client)
             {
                 RefreshVoice();
@@ -1097,7 +1260,10 @@ namespace FoundriesFrontiers
         public override string GetInfoText()
         {
             string text = base.GetInfoText();
-            text += "\nTrade: " + Trade;
+            text += IsChild
+                ? "\nChild, " + Math.Max(0, AgeDays).ToString("0.#") + " days old"
+                : "\nTrade: " + Trade;
+            if (IsLeaving) text += "\nLeaving: the village could not feed them";
             if (IsCarrying) text += "\nCarrying: " + CarriedCount + "x " + CarriedStack.GetName();
             if (ToolStack != null) text += "\nTool: " + ToolStack.GetName() + " (tier " + ToolTier + ")";
             text += "\nCulture: " + (GetCulture()?.DisplayName ?? CultureCode);

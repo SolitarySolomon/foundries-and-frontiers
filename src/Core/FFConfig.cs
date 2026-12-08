@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using Newtonsoft.Json;
 using Vintagestory.API.Common;
 
@@ -29,6 +30,107 @@ namespace FoundriesFrontiers
         [JsonProperty] public WorkConfig Work = new WorkConfig();
         [JsonProperty] public BuildConfig Build = new BuildConfig();
         [JsonProperty] public LandClaimConfig LandClaims = new LandClaimConfig();
+        [JsonProperty] public PopulationConfig Population = new PopulationConfig();
+
+        /// <summary>
+        /// Eating, hunger, newcomers, children and who does which job (BUILD_ORDER D1, D6, D7).
+        /// </summary>
+        public class PopulationConfig
+        {
+            /// <summary>
+            /// Food each adult eats per day the village is loaded, in food-pool units.
+            ///
+            /// Worked out from the game's own numbers (decompiled EntityBehaviorHunger and
+            /// the 1.22.7 food assets), not measured in play:
+            /// - A person loses 0.96 saturation per 30 game seconds while active and a
+            ///   quarter of that idle, so a game day is 2,765 active or 691 idle.
+            /// - Sixteen hours awake and eight asleep: 2,765 x 16/24 + 691 x 8/24 = 2,074.
+            /// - One food unit is weighted as one grain (resources.json), and grain in a
+            ///   cooked meal is 240 satiety (raw it is 60). 2,074 / 240 = 8.6.
+            /// Corey's call (December 2026): the game's rate, valued as cooked food.
+            /// </summary>
+            [JsonProperty] public float FoodPerAdultPerDay = 8.6f;
+
+            /// <summary>
+            /// Days after a village first sits down to eat before going short counts as
+            /// hunger. A village starts with no food and nothing planted, and a first carrot
+            /// crop takes about 9.3 days at the default month (see Plots.PeopleFedPerField),
+            /// so without this every village went hungry on day one and lost its people from
+            /// day three. Counted from the first meal rather than the founding, so a save from
+            /// before villagers ate gets the same grace. A judgement, not measured.
+            /// </summary>
+            [JsonProperty] public float HungerGraceDays = 10f;
+
+            /// <summary>What a child eats, as a share of an adult. A judgement, not measured.</summary>
+            [JsonProperty] public float ChildFoodShare = 0.5f;
+
+            /// <summary>How fast a village works while it is hungry, as a share of normal.</summary>
+            [JsonProperty] public float HungryWorkRate = 0.67f;
+
+            /// <summary>Hungry days in a row before people start to leave, one a day.</summary>
+            [JsonProperty] public int HungryDaysBeforeLeaving = 3;
+
+            /// <summary>
+            /// A newcomer arrives only while the stores hold this many days of food for
+            /// everyone, the newcomer included.
+            /// </summary>
+            [JsonProperty] public float NewcomerFoodDays = 5f;
+
+            /// <summary>At most one newcomer each this many days.</summary>
+            [JsonProperty] public int DaysBetweenNewcomers = 1;
+
+            /// <summary>The chance a newcomer is a birth rather than a walk-in, when a birth is possible.</summary>
+            [JsonProperty] public float BirthShare = 0.5f;
+
+            /// <summary>Adults the village needs before anybody is born into it.</summary>
+            [JsonProperty] public int AdultsForBirth = 2;
+
+            /// <summary>How long a child takes to grow up, in game days.</summary>
+            [JsonProperty] public float ChildGrowDays = 7f;
+
+            /// <summary>How big a newborn is drawn, as a share of an adult.</summary>
+            [JsonProperty] public float ChildStartScale = 0.55f;
+
+            /// <summary>At most one villager changes job each this many days.</summary>
+            [JsonProperty] public int DaysBetweenJobChanges = 1;
+
+            /// <summary>
+            /// How long a departing villager walks before giving up and simply going, in
+            /// real seconds.
+            /// </summary>
+            [JsonProperty] public float DepartGiveUpSec = 240f;
+
+            /// <summary>
+            /// The jobs a village wants and in what proportion. Each trade gets the larger
+            /// of its minimum and its share of the adults, rounded, once the village has
+            /// reached the tier named. Listed in priority order: a small village fills the
+            /// first ones first. A trade the culture refuses (its plot kind is in
+            /// refusesPlots) is never wanted. Judgement calls, not measured.
+            /// </summary>
+            // Replace, not the default reuse: Newtonsoft appends a file's list onto the
+            // one this initialiser already filled, so every load would double the table.
+            [JsonProperty(ObjectCreationHandling = ObjectCreationHandling.Replace)]
+            public List<TradeShare> Labour = new List<TradeShare>
+            {
+                new TradeShare { Trade = "Builder",    MinTier = 0, Min = 1, Share = 0.15f },
+                new TradeShare { Trade = "Farmer",     MinTier = 0, Min = 1, Share = 0.30f },
+                new TradeShare { Trade = "Lumberjack", MinTier = 0, Min = 1, Share = 0.15f },
+                new TradeShare { Trade = "Forager",    MinTier = 0, Min = 0, Share = 0.10f },
+                new TradeShare { Trade = "Herder",     MinTier = 1, Min = 0, Share = 0.10f },
+                new TradeShare { Trade = "Quarrier",   MinTier = 1, Min = 0, Share = 0.10f },
+                new TradeShare { Trade = "Potter",     MinTier = 1, Min = 0, Share = 0.05f },
+                new TradeShare { Trade = "Miner",      MinTier = 2, Min = 0, Share = 0.05f },
+            };
+        }
+
+        public class TradeShare
+        {
+            /// <summary>An EnumTrade name, matched without regard to case.</summary>
+            [JsonProperty] public string Trade = "Forager";
+            [JsonProperty] public int MinTier;
+            [JsonProperty] public int Min;
+            [JsonProperty] public float Share;
+        }
 
         public class MovementConfig
         {
@@ -756,6 +858,11 @@ namespace FoundriesFrontiers
             if (Work == null) { Work = new WorkConfig(); fixedUp.Add(nameof(Work)); }
             if (Build == null) { Build = new BuildConfig(); fixedUp.Add(nameof(Build)); }
             if (LandClaims == null) { LandClaims = new LandClaimConfig(); fixedUp.Add(nameof(LandClaims)); }
+            if (Population == null) { Population = new PopulationConfig(); fixedUp.Add(nameof(Population)); }
+
+            // An explicit null keeps no initialiser (Newtonsoft), and every reader walks it.
+            Population.Labour ??= new System.Collections.Generic.List<TradeShare>();
+            Population.Labour.RemoveAll(t => t == null);
 
             // Zero or less abandons a site on the first blocked tick, so a dropped torch
             // cancels every build. NaN fails every comparison, so a site would never give up

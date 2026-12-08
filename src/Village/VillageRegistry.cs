@@ -722,6 +722,10 @@ namespace FoundriesFrontiers
                 Leave(villager);
             }
 
+            // Taken back in, so no longer on the way out. Left set, a leaver adopted or
+            // joined by command was a member who never worked and then expired.
+            if (villager.IsLeaving) villager.IsLeaving = false;
+
             villager.VillageId = village.Id;
             if (!village.MemberIds.Contains(villager.EntityId)) village.MemberIds.Add(villager.EntityId);
             village.MemberMissedDays.Remove(villager.EntityId);
@@ -1236,15 +1240,30 @@ namespace FoundriesFrontiers
         /// Whether to count the day against members nobody saw. Only for a real watched
         /// day: a forced day takes no time, so nobody had a chance to be seen in it.
         /// </param>
-        private void SimulateDay(Village v, bool observed, bool reconcileRoster)
+        /// <param name="forced">A day forced by command, which takes no time: nobody eats in it.</param>
+        private void SimulateDay(Village v, bool observed, bool reconcileRoster, bool forced = false)
         {
             long t0 = DevStats.DaySimulate.Begin();
-            try { SimulateDayUntimed(v, observed, reconcileRoster); }
+            try { SimulateDayUntimed(v, observed, reconcileRoster, forced); }
             finally { DevStats.DaySimulate.End(t0); }
         }
 
-        private void SimulateDayUntimed(Village v, bool observed, bool reconcileRoster)
+        private void SimulateDayUntimed(Village v, bool observed, bool reconcileRoster, bool forced)
         {
+            // The day's meals first, into the day being closed, so eating lands in the same
+            // ledger row, kept or dropped by the same observed flag, as what was produced.
+            // Eating after the roll put it in the next day's row, which is thrown away if
+            // nobody watches that day, so the measured food flow read higher than the truth.
+            //
+            // Not on a forced day (/ff village day): it takes no time, so nothing was
+            // produced in it, and eating a day's food for each one only measured famine.
+            //
+            // In proportion to how much of the day the village was loaded, not only on a
+            // day that counts as measured: work and deposits happen whenever it is loaded,
+            // so eating only past the half-day mark gave a village visited for 40% of each
+            // day a store that only grew. A caught-up day after the first reads zero.
+            if (!forced) Feed(v, v.Ledger.ObservedFractionToday);
+
             v.Ledger.RollDay(observed);
 
             // Same rule for time at tier. A tier gate asks for a condition to have held
@@ -1269,6 +1288,7 @@ namespace FoundriesFrontiers
             RecheckHeldFacilities(v);
             PruneFacilities(v);
             AssignBeds(v);
+            TendPopulation(v, observed);
             AgePlots(v);
             StockToolRack(v);
             ConsiderBuilding(v);
@@ -1552,7 +1572,7 @@ namespace FoundriesFrontiers
         {
             if (v == null || !byId.ContainsKey(v.Id)) return;
             ResetRepairBackoff(v);
-            SimulateDay(v, true, false);
+            SimulateDay(v, true, false, forced: true);
         }
 
         /// <summary>
@@ -1803,6 +1823,10 @@ namespace FoundriesFrontiers
             {
                 if (v.Trade == EnumTrade.Smith) smiths++;
                 if (v.ToolStack != null) continue;
+
+                // A child is filed as a forager and never fetches; a leaver is going.
+                // Counting them made a knife for every child to sit on the rack.
+                if (v.IsChild || v.IsLeaving) continue;
 
                 EnumTool? kind = catalogue?.ToolFor(v.Trade, village.Tier)?.Tool;
                 if (kind != null) wanted.Add((v.Trade, kind.Value));

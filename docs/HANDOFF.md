@@ -10,7 +10,60 @@ and this file wins on what is broken.
 
 ---
 
-## Status at 0.22.0 (newest; read this first)
+## Status at 0.23.0 (newest; read this first)
+
+Villages grow on their own (BUILD_ORDER D1, D6, D7). Corey's calls, December 2026: the
+game's hunger rate valued as cooked food; hunger stalls a village and then sends people
+away; newcomers walk in from the edge or are born as children who grow up over a week; job
+changes slowly. Code: `src/Village/VillageRegistry.Population.cs`, the depart task
+`ffdepart`, and the child and leaving state on `FFVillager`. **Not run in game.**
+
+- **Eating.** At each day's end, before the ledger rolls, each adult eats
+  `Population.FoodPerAdultPerDay` (8.6, worked from decompiled `EntityBehaviorHunger` and
+  grain's 240 satiety in a meal; derivation in `FFConfig`) and a child half, scaled by how
+  much of the day the village was loaded (it produces whenever loaded, so it eats then
+  too). Not on a forced `/ff village day`, which takes no time and produces nothing.
+- **Grace.** For `HungerGraceDays` (10) after a village first eats, going short is not
+  hunger. Without it every village went hungry on day one: the starting stock has no food.
+- **Hunger.** A short day after the grace adds to `Village.HungryDays`. While hungry the
+  village works at `HungryWorkRate` (0.67) and nobody new comes. From the third hungry day
+  one villager a day leaves, never a child, never the last builder; farmers last, and
+  anybody placed by command after everybody else. A leaver is off the roster at once and walks past the claim
+  edge (`AiTaskVillagerDepart`), then expires: no body, no drops, not a death.
+- **Newcomers.** One a day at most, when the village is not hungry, has a spare bed and
+  holds `NewcomerFoodDays` (5) of food for everyone with the newcomer included. Half the
+  time a birth, when two grown-ups are loaded: a child beside one of them. Otherwise a
+  walk-in just inside the claim edge, as far from players as the edge allows, with no tool:
+  they take one off the rack.
+- **Children** are drawn smaller (`ChildStartScale` 0.55, growing to 1), with collision,
+  selection box and eye height scaled. They work no job, fetch no tool and eat half. After
+  `ChildGrowDays` (7) they grow up and take the trade the village is most short of.
+- **Jobs.** `Population.Labour` lists trades with a minimum tier, a minimum and a share of
+  the grown-ups, in priority order. One job change a day at most, from the most over-filled
+  trade to the most short. In a famine one non-food worker moves to farming, up to half
+  the grown-ups. A changed villager drops their plot; their tool goes back on the rack
+  only if unworn, and a worn one is thrown away (the rack keeps no wear, so racking it
+  would hand it out new). **Villagers saved before 0.23.0, and anybody from `/ff spawn`,
+  keep their jobs** (`TradeFixed`, missing means fixed), so a hand-built test village is
+  not reshuffled. `/ff village freejobs [id]` lets the allocator move them.
+- New commands: `/ff village people [id]` (food, grace, newcomers, jobs wanted and had,
+  needs ranked) and `/ff village newcomer [birth|walkin|any] [id]` (ignores food and beds).
+
+**Known limits.** No aptitude: everybody does every job equally well. Only loaded villagers
+count toward jobs and children. A leaver's carried goods and tool leave with them. A
+client whose config differs from the server's draws a child at its own size. The labour
+shares and the grace are judgement calls. Whether a tier 0 village can feed itself at 8.6
+a head has not been measured, and is the first thing to watch.
+
+**First things to check in game:** in a village with beds and some food (`/ff village give
+food 200`), `/ff village people`, then `/ff village newcomer birth` and `walkin`. Watch the
+child's size and that it does no work; `/ff skip 7` and watch it grow up and take a job.
+Then empty the food and watch the grace run out, the slowdown, and somebody walking off
+the claim on the third hungry day.
+
+---
+
+## Status at 0.22.0
 
 0.21.0, 0.21.1 and 0.22.0 together: the clay pit, in its third design. **Not run in game.**
 

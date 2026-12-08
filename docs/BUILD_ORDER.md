@@ -665,6 +665,10 @@ Nothing in Phase D can place a building until this exists.
 
 - [ ] **D1 · Needs model:** scored, ranked need list. Starvation 1000, exposure 800,
       homelessness 400, profession gap 200, upgrade 60, expansion 20.
+      *0.23.0: the readout exists* (`/ff village people`): starvation, homelessness,
+      profession gap and room to grow, scored on that scale. Exposure is not scored until
+      E10 measures heat, and upgrade is not scored until D5 has a planner to read it. It
+      informs the labour allocator; the build choice still runs on `ChooseFor`.
 - [ ] **D2 · Daily tick:** one server pass per in-game day per loaded village, hung off the
       calendar's day boundary. *Test:* `/ff skip 5`, log narrates five days of decisions.
 - [ ] **D3 · Grid and streets:** 7-block cells, 2-block streets, 8-cell modules, street
@@ -672,6 +676,11 @@ Nothing in Phase D can place a building until this exists.
       Culture changes the rule: Norman lays streets first, Norse clusters round the longhouse.
 - [ ] **D4 · Site selection:** **RISK.** Interior cells for buildings, peripheral for plots,
       and off-grid for what must follow terrain, like a quarry against rock or a well at the water table.
+      **Districts (Corey, December 2026).** The first farm a village sites makes its
+      neighbourhood the farming district, and most later fields go there; the same for
+      housing and for crafting (workshops, kilns, the forge). Not absolute: a house or two
+      in the farming and crafting districts is right, and reads as a farmstead or a
+      smith living over the shop. Extraction plots still follow the ground they need.
 - [ ] **D5 · Build planner:** need → culture catalogue → affordable → sited → enqueued.
       **Replaces `BuildingCatalogue.ChooseFor`, it does not extend it.** That method ranks
       a fixed need order with no idea what the village is short of, which is the whole job
@@ -680,7 +689,16 @@ Nothing in Phase D can place a building until this exists.
       hovel instead. That is a floor under the behaviour, not a planner.
 - [ ] **D6 · Labour allocator:** target headcount per trade, the authored aptitude matrix,
       crisis tasking. *Test:* starve a village, watch the smith farm badly.
-- [ ] **D7 · Population:** immigration on surplus plus a free bed, and the founding kit
+      *0.23.0, partly:* a config table of trades by tier, minimum and share
+      (`Population.Labour`) sets the targets; newcomers and grown children take the trade
+      furthest short; at most one job change a day; in a famine one non-food worker a day
+      moves to farming, up to half the grown-ups. No aptitude matrix: everybody is equally
+      good at everything, so the smith farms exactly as well as a farmer.
+- [x] **D7 · Population:** *0.23.0.* Villagers eat (game rate, cooked value), go hungry,
+      work slower and in the end walk away; newcomers walk in or are born when there is a
+      spare bed and food in store; children grow up over a week. The founding kit's
+      saplings and breeding pairs are still not given. Original line:
+      immigration on surplus plus a free bed, and the founding kit
       (seed, saplings, breeding pairs).
 - [ ] **D8 · Cell churn:** a tier-1 field beside the houses relocates outward when that
       ground becomes valuable. What makes a village densify rather than merely spread.

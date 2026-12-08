@@ -193,6 +193,28 @@ namespace FoundriesFrontiers
         /// </summary>
         [JsonProperty] public Dictionary<string, int> ToolRack = new Dictionary<string, int>();
 
+        /// <summary>
+        /// Days in a row the village could not feed everybody. Zero when fed. A hungry
+        /// village works slower and takes no newcomers, and past
+        /// PopulationConfig.HungryDaysBeforeLeaving people start to leave.
+        /// </summary>
+        [JsonProperty] public int HungryDays;
+
+        /// <summary>The first day the village ate, or int.MinValue before it ever has. The hunger grace runs from here.</summary>
+        [JsonProperty] public int EatingSinceDay = int.MinValue;
+
+        /// <summary>The day the last newcomer arrived or was born, or int.MinValue.</summary>
+        [JsonProperty] public int LastNewcomerDay = int.MinValue;
+
+        /// <summary>The day somebody last changed job, or int.MinValue.</summary>
+        [JsonProperty] public int LastJobChangeDay = int.MinValue;
+
+        /// <summary>The day somebody last left for want of food, or int.MinValue.</summary>
+        [JsonProperty] public int LastDepartureDay = int.MinValue;
+
+        /// <summary>Whether the village is short of food right now.</summary>
+        [JsonIgnore] public bool IsHungry => HungryDays > 0;
+
         /// <summary>How many tools are on the rack, of any kind.</summary>
         [JsonIgnore]
         public int ToolsInStock

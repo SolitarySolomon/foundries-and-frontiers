@@ -77,6 +77,7 @@ namespace FoundriesFrontiers
             Vintagestory.GameContent.AiTaskRegistry.Register<AiTaskVillagerQuarrier>("ffquarry");
             Vintagestory.GameContent.AiTaskRegistry.Register<AiTaskVillagerMiner>("ffminer");
             Vintagestory.GameContent.AiTaskRegistry.Register<AiTaskVillagerClayPit>("ffclaypit");
+            Vintagestory.GameContent.AiTaskRegistry.Register<AiTaskVillagerDepart>("ffdepart");
             Vintagestory.GameContent.AiTaskRegistry.Register<AiTaskVillagerBuilder>("ffbuilder");
             Vintagestory.GameContent.AiTaskRegistry.Register<AiTaskVillagerFetchTool>("fffetchtool");
         }
