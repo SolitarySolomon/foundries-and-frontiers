@@ -733,6 +733,14 @@ Nothing in Phase D can place a building until this exists.
       two cultures. Tier-1 wall is stakes with gaps; tier-4 is mortared stone.
 - [ ] **E3 · Infrastructure buildings:** woodshed, well, compost yard, smokehouse, granary,
       cellar, lamp posts, market, workshops. Roughly two thirds of the ~40-building catalogue.
+      **Workshops arrive with the work that needs them (Corey, December 2026), not ahead of
+      it.** Today no job reads a workstation: `HasStationFor` is asked only by the D5
+      planner. A workshop schematic shipped now would be built, admired and never used. So
+      each workshop lands in the same version as the job that works at its station (the
+      potter's kiln when firing is a job, the smith's forge with E6), with its manifest
+      entry setting `houses` to that trade. That is all the planner needs: it then wants
+      the workshop as soon as a villager of the trade has no station, and the crafting
+      district (D4) appears around the first one.
 - [ ] **E4 · Woodlot:** planted plot, forester replaces lumberjack at tier 2, sapling and
       seed recoup tuned so renewables trend stable rather than draining.
       *The woodlot lays its own ground.* The blueprint includes a soil base under the
@@ -768,6 +776,23 @@ Nothing in Phase D can place a building until this exists.
       and needs refuelling. A failing village goes dark before anything else breaks.
 - [ ] **E10 · Heat and light coverage:** detect whether a bed has a heat source in range and
       how much of a claim is lit. Both are tier gates and both need real queries.
+      **Villagers feel the cold the way a player does (Corey, December 2026).** Rather than
+      a coverage percentage alone, each villager carries the same body temperature the
+      player has, driven by the same inputs: the season and the climate at their position,
+      whether they stand in an enclosed room, and heat sources in range. The figures come
+      from the engine's own body temperature behaviour and heat source interface, decompiled
+      first and written up in `docs/vs-engine/` (there is no file on it yet), never typed.
+      A cold villager works slower (the same `WorkPace` hook hunger uses), sleeps badly in
+      an unheated bed and, in a hard winter, leaves; a village that cannot keep its people
+      warm loses them the way a hungry one does.
+      **The schematics carry their own heat.** From tier 1, every dwelling has a hearth or
+      firepit within heating range of every bed, the commons firepit warms the square, and
+      a shelter at tier 0 sleeps by the campfire. `tools/BlueprintForge`'s checker refuses a
+      dwelling spec with a bed out of range of its heat source, the same way it refuses a
+      wall of non-solid blocks, so no schematic ships that cannot keep its sleepers warm.
+      A fire only heats while it burns, which is E9's fire tender keeping it fed from the
+      village's firewood. Once this measures something, D1 scores exposure and the D5
+      planner wants a heated bed the way it wants a bed: cold sleepers become demand.
 - [ ] **E11 · Claim spawn suppression:** lit, enclosed ground suppresses hostile spawns, so
       completing the defensive work visibly changes what nights are like.
 - [ ] **E12 · Guards:** posts, day and night watch, gear made by the smith from real metal.
@@ -814,6 +839,20 @@ Nothing in Phase D can place a building until this exists.
 - [ ] **G3 · Graves:** a named marker per death. Reads a village's history at a glance.
 - [ ] **G4 · Reputation:** per-player standing; gifts valued against the ledger's deficit;
       theft from the storehouse tracked against you.
+      **Breaking the village costs standing (Corey, December 2026).** A player who breaks a
+      block that belongs to a village without permission loses standing with it. "Belongs"
+      means a block on a build site's footprint that the village placed, a plot's own blocks
+      (farmland, fences, the clay workings), the storehouse and the cairn; the open ground
+      inside the claim is not the village's, because the ground belongs to the player.
+      "Permission" means a citizen (G9) or anyone the headman has allowed; nobody else has
+      it until G9 exists. The cost scales with what was broken, a fence rail least, then
+      a bed or a workstation, the storehouse most, and is read from the ledger value the
+      block was priced at rather than from a hand-typed table. The server break hook in
+      `VillageRegistry.Facilities.cs` (`OnBreakBlock`) already sees every break with
+      the player who made it, so detection costs nothing new; the work is knowing which
+      blocks are the village's. Repairing what you broke, or paying for it, gives some back.
+      G5 is how the player finds out: a guard who starts shadowing you after you knocked a
+      wall down is the feedback, not a number.
 - [ ] **G5 · Standing changes behaviour:** guards stop shadowing you, doors stop being barred,
       the headman greets you by name. The number is invisible; this is how you feel it.
 - [ ] **G6 · Notice board:** block, notices generated from need scores, three urgency
