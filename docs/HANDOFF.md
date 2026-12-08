@@ -10,7 +10,39 @@ and this file wins on what is broken.
 
 ---
 
-## Status at 0.23.0 (newest; read this first)
+## Status at 0.24.0 (newest; read this first)
+
+Districts (Corey, December 2026): one farm makes its neighbourhood the farming district and
+most later farms go there; the same for houses and workshops, with a house or two in the
+farming and crafting districts. Code: `src/Village/VillageRegistry.Districts.cs`, wired
+into `FindBuildSite` and the plot `FindSite`. **Not run in game.**
+
+- **Anchors, not zones.** A district sits where its oldest building (by the district the
+  site recorded, `VillageBuildSite.District`) or, failing that, its oldest live plot
+  stands. Fields and pastures are farming, housing-need buildings housing, workshop-need
+  buildings crafting. Stores, amenities, woodlots, quarries, clay pits, mine heads and
+  terraces ignore districts. A plot on the square is never an anchor; an upgrade keeps its
+  district and does not move the anchor.
+- **Scoring only.** A site is pulled toward its own anchor and pushed out of the others'
+  reach, which is `Districts.RadiusBlocks` (20) capped at a third of the claim radius (8 at
+  tier 0). The first of a district is nudged away from the districts already there.
+  Once the houses have an anchor, the pull of the square on a house is cut to a third.
+  Every siting rule still applies, so a district never makes a site acceptable that was not.
+- **Farmsteads.** Once the houses have a district, a new house has
+  `HouseElsewhereChance` (15%) of being sited for the farming or crafting district
+  instead, up to `MaxHousesElsewhere` (2) in each.
+- **No workshops exist in `config/buildings.json` yet**, so there is no crafting district
+  until some are added.
+
+**First things to check in game:** a village that has a field and builds two or three
+houses: the houses should gather together and stay off the field's side of the square.
+Turning `Districts.Enabled` off should give back the old near-the-square siting. Do not
+hand-place the first field with `/ff village plot` right beside the square and expect it to
+anchor farming: one inside the square's clearance is ignored as an anchor.
+
+---
+
+## Status at 0.23.0
 
 Villages grow on their own (BUILD_ORDER D1, D6, D7). Corey's calls, December 2026: the
 game's hunger rate valued as cooked food; hunger stalls a village and then sends people

@@ -981,10 +981,13 @@ namespace FoundriesFrontiers
             float bestScore = float.MinValue;
             int budget = Math.Max(1, cfg.SiteAttempts) * 2;
 
+            // Fields and pastures in the farming district and out of the others. Read once.
+            DistrictMap districts = DistrictOf(kind) == EnumDistrict.None ? null : Districts(village);
+
             foreach (var (x, z, bonus) in OrderedCandidates(village, kind, half, reach))
             {
                 if (budget-- <= 0) break;
-                TrySite(village, kind, half, reach, x, z, bonus, ref best, ref bestScore, ref builtOn);
+                TrySite(village, kind, half, reach, x, z, bonus + DistrictBonus(districts, kind, x, z), ref best, ref bestScore, ref builtOn);
             }
             if (best != null) return best;
 
@@ -992,7 +995,7 @@ namespace FoundriesFrontiers
             {
                 int x = village.CentreX + sapi.World.Rand.Next(-reach, reach + 1);
                 int z = village.CentreZ + sapi.World.Rand.Next(-reach, reach + 1);
-                TrySite(village, kind, half, reach, x, z, 0f, ref best, ref bestScore, ref builtOn);
+                TrySite(village, kind, half, reach, x, z, DistrictBonus(districts, kind, x, z), ref best, ref bestScore, ref builtOn);
             }
 
             return best;
@@ -1053,6 +1056,13 @@ namespace FoundriesFrontiers
         }
 
         private static long Dist2(long dx, long dz) => dx * dx + dz * dz;
+
+        /// <summary>What a plot's district makes of a candidate centred at (x, z). Zero for kinds with none.</summary>
+        private static float DistrictBonus(DistrictMap districts, EnumPlotKind kind, int x, int z)
+        {
+            if (districts == null) return 0f;
+            return DistrictScore(districts, DistrictOf(kind), x, z, FFConfig.Current.Districts.PlotPull);
+        }
 
         /// <summary>
         /// One candidate through every siting rule, kept if it beats the best so far.

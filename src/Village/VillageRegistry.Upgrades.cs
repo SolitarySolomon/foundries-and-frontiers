@@ -197,6 +197,8 @@ namespace FoundriesFrontiers
                 LayoutCount = layout.Count,
                 StartedTotalDays = sapi.World.Calendar.TotalDays,
                 ReplacesSiteId = old.Id,
+                // Same ground, same quarter.
+                District = old.District,
                 Holdup = "waiting on materials"
             };
 

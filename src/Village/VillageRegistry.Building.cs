@@ -113,7 +113,7 @@ namespace FoundriesFrontiers
             error = null;
             if (village == null || plan == null) { error = "Nothing to build."; return null; }
 
-            BlockPos where = FindBuildSite(village, plan, out int rotation);
+            BlockPos where = FindBuildSite(village, plan, out int rotation, out EnumDistrict sitedFor);
             if (where == null)
             {
                 error = "Found nowhere in the claim flat and clear enough for a "
@@ -149,6 +149,7 @@ namespace FoundriesFrontiers
                 Total = Math.Max(1, layout.Count),
                 LayoutCount = layout.Count,
                 StartedTotalDays = sapi.World.Calendar.TotalDays,
+                District = (int)sitedFor,
                 Holdup = "waiting on materials"
             };
 
@@ -2045,10 +2046,11 @@ namespace FoundriesFrontiers
         /// a field can be a bit lumpy and a house cannot. It also stays off the plots, so
         /// a village does not put a cottage in the middle of its own wheat.
         /// </summary>
-        private BlockPos FindBuildSite(Village village, BuildingPlan plan, out int rotation)
+        private BlockPos FindBuildSite(Village village, BuildingPlan plan, out int rotation, out EnumDistrict sitedFor)
         {
             var cfg = FFConfig.Current.Build;
             rotation = 0;
+            sitedFor = DistrictOf(plan);
 
             int span = Math.Max(
                 Math.Max(plan.SizeXFor(sapi.World, 0), plan.SizeZFor(sapi.World, 0)),
@@ -2060,6 +2062,19 @@ namespace FoundriesFrontiers
 
             BlockPos best = null;
             float bestScore = float.MinValue;
+
+            // Which quarter it goes in, rolled once for the whole search, and where the
+            // quarters are, read once rather than per candidate.
+            DistrictMap districts = Districts(village);
+            EnumDistrict district = DistrictFor(village, plan, districts);
+            sitedFor = district;
+            float pull = FFConfig.Current.Districts.BuildingPull;
+            if (!(pull > 0)) pull = 0f;
+
+            // Only with districts on and pulling: cutting the square's pull with nothing
+            // in its place scattered houses across the claim.
+            bool districtHasHome = FFConfig.Current.Districts.Enabled && pull > 0
+                                && district != EnumDistrict.None && districts.Has(district);
 
             for (int attempt = 0; attempt < cfg.SiteAttempts; attempt++)
             {
@@ -2164,6 +2179,12 @@ namespace FoundriesFrontiers
                 // place rather than scattered huts.
                 double dx = x - village.CentreX, dz = z - village.CentreZ;
                 float score = -(float)Math.Sqrt(dx * dx + dz * dz) - (maxY - minY) * 2f;
+
+                // And in its district. Once a district has an anchor, the pull of the
+                // square is cut to a third, so a house sits among the houses rather than
+                // halfway between them and the square.
+                if (districtHasHome) score += (float)Math.Sqrt(dx * dx + dz * dz) * 0.67f;
+                score += DistrictScore(districts, district, x + w / 2, z + d / 2, pull);
 
                 // Only a candidate that would win is worth reading block by block. The
                 // walk is the expensive part of this, and doing it after the cheap tests

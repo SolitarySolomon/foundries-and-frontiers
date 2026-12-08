@@ -681,6 +681,11 @@ Nothing in Phase D can place a building until this exists.
       housing and for crafting (workshops, kilns, the forge). Not absolute: a house or two
       in the farming and crafting districts is right, and reads as a farmstead or a
       smith living over the shop. Extraction plots still follow the ground they need.
+      *0.24.0: districts exist* (`src/Village/VillageRegistry.Districts.cs`). Each
+      district is anchored on its oldest building or plot, every build site records the
+      district it was sited for, and siting scores pull toward the own district and away
+      from the others; 15% of houses go to the farming or crafting district, two at most
+      in each. The grid, streets and interior-versus-periphery cells are still not built.
 - [ ] **D5 · Build planner:** need → culture catalogue → affordable → sited → enqueued.
       **Replaces `BuildingCatalogue.ChooseFor`, it does not extend it.** That method ranks
       a fixed need order with no idea what the village is short of, which is the whole job

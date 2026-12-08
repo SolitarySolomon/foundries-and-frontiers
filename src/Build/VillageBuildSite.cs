@@ -178,6 +178,13 @@ namespace FoundriesFrontiers
         [JsonProperty] public int ReplacedBySiteId;
 
         /// <summary>
+        /// The district this was sited for, as an EnumDistrict, or -1 for a site from
+        /// before districts (read from its plan instead). A farmstead is a house sited for
+        /// the farming district, which is what keeps it from anchoring the houses.
+        /// </summary>
+        [JsonProperty] public int District = -1;
+
+        /// <summary>
         /// On a replaced building: whether every block of it that was still its own has
         /// been taken down. Set after the pass that found none left and could see them all,
         /// never before, so a reload mid-way carries on where it stopped.

@@ -31,6 +31,44 @@ namespace FoundriesFrontiers
         [JsonProperty] public BuildConfig Build = new BuildConfig();
         [JsonProperty] public LandClaimConfig LandClaims = new LandClaimConfig();
         [JsonProperty] public PopulationConfig Population = new PopulationConfig();
+        [JsonProperty] public DistrictConfig Districts = new DistrictConfig();
+
+        /// <summary>
+        /// Districts (BUILD_ORDER D4): houses near houses, fields near fields, workshops
+        /// near workshops, with a house or two out among the fields and the workshops.
+        /// Every number here is a judgement, not measured.
+        /// </summary>
+        public class DistrictConfig
+        {
+            [JsonProperty] public bool Enabled = true;
+
+            /// <summary>
+            /// How far a district reaches from its anchor, the first building or plot of it.
+            /// Inside another district's reach a site scores worse. Capped at a third of the
+            /// claim radius (8 at tier 0): at the full 20 in a claim of 24, the first field's
+            /// reach covered nearly every spot a house could take, and the first house was
+            /// pushed to the claim edge and anchored the houses there for good.
+            /// </summary>
+            [JsonProperty] public int RadiusBlocks = 20;
+
+            /// <summary>The chance a new house goes to the farming or crafting district instead.</summary>
+            [JsonProperty] public float HouseElsewhereChance = 0.15f;
+
+            /// <summary>Houses a farming or crafting district takes before it is left alone.</summary>
+            [JsonProperty] public int MaxHousesElsewhere = 2;
+
+            /// <summary>
+            /// Score per block of a district's pull on a building site, where a block of
+            /// distance from the square already costs one point.
+            /// </summary>
+            [JsonProperty] public float BuildingPull = 1f;
+
+            /// <summary>
+            /// The same for a field or pasture, where a block of distance from the square
+            /// costs 0.02, ground suitability is worth up to 3 and continuing a row 1.5.
+            /// </summary>
+            [JsonProperty] public float PlotPull = 0.03f;
+        }
 
         /// <summary>
         /// Eating, hunger, newcomers, children and who does which job (BUILD_ORDER D1, D6, D7).
@@ -859,6 +897,13 @@ namespace FoundriesFrontiers
             if (Build == null) { Build = new BuildConfig(); fixedUp.Add(nameof(Build)); }
             if (LandClaims == null) { LandClaims = new LandClaimConfig(); fixedUp.Add(nameof(LandClaims)); }
             if (Population == null) { Population = new PopulationConfig(); fixedUp.Add(nameof(Population)); }
+            if (Districts == null) { Districts = new DistrictConfig(); fixedUp.Add(nameof(Districts)); }
+
+            // NaN passes Math.Max and Math.Clamp untouched, and a NaN score never loses a
+            // comparison, so the last candidate searched would win every siting.
+            if (!float.IsFinite(Districts.BuildingPull)) Districts.BuildingPull = 1f;
+            if (!float.IsFinite(Districts.PlotPull)) Districts.PlotPull = 0.03f;
+            if (!float.IsFinite(Districts.HouseElsewhereChance)) Districts.HouseElsewhereChance = 0.15f;
 
             // An explicit null keeps no initialiser (Newtonsoft), and every reader walks it.
             Population.Labour ??= new System.Collections.Generic.List<TradeShare>();
