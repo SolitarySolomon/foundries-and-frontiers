@@ -10,39 +10,46 @@ and this file wins on what is broken.
 
 ---
 
-## Status at 0.21.0 (newest; read this first)
+## Status at 0.21.1 (newest; read this first)
 
-One change on 0.20.0, with two review rounds. **Not run in game.**
+0.21.0 and 0.21.1 together. **Not run in game.**
 
 - **The clay pit: a village earns clay.** Until now no job did, so no clay building could
   be paid for without a player. The Potter trade works a `ClayPit` plot
-  (`src/Entity/AITask/AiTaskVillagerClayPit.cs`, task `ffclaypit`), built on the same
-  workings base as the quarry and the mine. It cuts one 2-deep stepped pit with a shovel,
-  never cuts rock, then works the face. Once the pit is open the potter surveys the undug
-  walls: a shift gives clay at the share of raw clay found there and the natural soil around
-  it the rest of the time, both sampled from the blocks' own drops. The clay deposits around
-  the pit are never touched.
+  (`src/Entity/AITask/AiTaskVillagerClayPit.cs`, task `ffclaypit`) on the workings base the
+  quarry and the mine use.
+- **It never digs the deposit (Corey's decision, 0.21.1).** 0.21.0 cut a 2-deep pit into
+  the clay, which took real clay out of a deposit a player wants. Now it works like the
+  mine: the potter stands on the plot's centre and works it abstractly, and the only
+  blocks ever broken are what stands on that one spot (grass, snow, a loose stone).
+  `AiTaskVillagerWorkings.DigsPit` is the switch; the quarry and mine still dig.
+- **The yield comes from a survey.** The potter reads the whole plot, from the surface down
+  `Work.ClayPitSurveyDepthBlocks` (4; worldgen lays a clay disc 3.3 thick on average, varying
+  by 1), and counts raw clay against the natural soil around it. A shift gives one raw clay
+  block's drop (avg 4.5 clay) scaled by that share, so a pit that is half clay gives about
+  2.25 a shift. Clay only: with no hole there is no spoil. The survey is read again once a
+  game day, so a deposit a player digs out stops paying and the pit is given up.
 - **Siting needs real clay.** A clay pit is sited only where at least a quarter of the
   sampled surface columns are `rawclay-*` (it used to accept sand and peat). Most claims have
   no clay: worldgen lays it rarely and only where it rains. When a claim has none, or a
-  survey finds under `Work.ClayPitMinShare` (25%) clay in the walls, the village leaves clay
-  alone for a game day (`NoClayGround`) and the potter forages loose stone instead of
-  standing idle. Woodfolk potters always forage, since that culture refuses clay pits.
-- **Potters carry a shovel** (`config/tools.json`). A potter without one forages toward one,
-  like a quarrier without a pickaxe.
-- Config: `Work.ClayPitDepthBlocks` (2), `Work.ClayPitPerTurn` (1, about 4.5 clay a shift,
-  since a raw clay block drops avg 4.5), `Work.ClayPitMinShare` (0.25). These are judgement
-  calls, not measured: nothing in play has checked how fast clay comes in against
-  `docs/TIER_BUDGET.md`.
+  survey finds under `Work.ClayPitMinShare` (25%), the village leaves clay alone for a game
+  day (`NoClayGround`) and the potter forages loose stone instead of standing idle. Woodfolk
+  potters always forage, since that culture refuses clay pits.
+- **Potters carry a shovel** (`config/tools.json`), worn every shift. A potter without one
+  forages toward one, like a quarrier without a pickaxe.
+- Config: `Work.ClayPitSurveyDepthBlocks` (4), `Work.ClayPitPerTurn` (1),
+  `Work.ClayPitMinShare` (0.25). The last two are judgement calls, not measured: nothing in
+  play has checked how fast clay comes in against `docs/TIER_BUDGET.md`.
 
 **Known limits:** a fire clay patch is usually too small to pass the quarter-of-samples
-test. A failed pit leaves its 3x3 hole, as a struck-out quarry does. No tier 2 building
-costs clay yet, so nothing spends what comes in.
+test. A clay pit has no visible mark on the ground, just a potter working a shovel on a
+clay patch. No tier 2 building costs clay yet, so nothing spends what comes in.
 
 **First things to check in game:** in a claim with a red or blue clay disc,
-`/ff spawn potter`, then watch for "sized up clay pit #N: X% of it is clay" and clay
-arriving in the crate. `/ff village plot site claypit` forces a site. In a claim with no
-clay, the potter should forage and the log should not fill with siting attempts.
+`/ff spawn potter`, then watch for "sized up clay pit #N: X% of it is clay", clay arriving
+in the crate, and **no clay blocks missing from the deposit**. `/ff village plot site
+claypit` forces a site. In a claim with no clay, the potter should forage and the log should
+not fill with siting attempts.
 
 ---
 

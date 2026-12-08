@@ -43,6 +43,17 @@ namespace FoundriesFrontiers
         protected abstract int WantedDepth { get; }
 
         /// <summary>
+        /// Whether the workings are a pit at all. False for ground that is worked where it
+        /// lies: the face is the plot's own centre, the worker stands on it, and nothing
+        /// below the surface is ever broken. Only what stands on the face spot (grass,
+        /// snow, a loose stone) is cleared so there is room to stand.
+        ///
+        /// That is the clay pit. A pit cut into a clay deposit takes the deposit, and the
+        /// deposit is the player's.
+        /// </summary>
+        protected virtual bool DigsPit => true;
+
+        /// <summary>
         /// How deep it is actually cut.
         ///
         /// The pit terraces up one block per ring, so a pit D deep needs D rings of room
@@ -54,6 +65,8 @@ namespace FoundriesFrontiers
         {
             get
             {
+                if (!DigsPit) return 0;
+
                 int wanted = Math.Max(1, WantedDepth);
                 VillagePlot plot = Plot;
                 if (plot == null) return wanted;
@@ -73,6 +86,13 @@ namespace FoundriesFrontiers
         /// of the wall forever. Whatever the yield is sampled from has to be named here.
         /// </summary>
         protected abstract ItemStack YieldAtFace(Village village, VillagePlot plot, out Block source);
+
+        /// <summary>
+        /// Called once the stack YieldAtFace offered has actually gone into the worker's
+        /// hands. A turn refused for the tool or deferred for full hands never gets here, so
+        /// anything a job counts per turn is settled here and not in YieldAtFace.
+        /// </summary>
+        protected virtual void FaceTurnPaid() { }
 
         /// <summary>How far above the plot's ground level overburden is still cleared.</summary>
         protected virtual int Overburden => 6;
@@ -149,8 +169,84 @@ namespace FoundriesFrontiers
         /// Where the worker stands: the bottom of the pit, which is also the face.
         /// </summary>
         protected BlockPos FacePos(VillagePlot plot)
-            => plot == null ? null
-             : new BlockPos(plot.CentreX, plot.Y - Depth + 1, plot.CentreZ, 0);
+        {
+            if (plot == null) return null;
+            if (DigsPit) return new BlockPos(plot.CentreX, plot.Y - Depth + 1, plot.CentreZ, 0);
+            return SurfaceFace(plot);
+        }
+
+        // --- the face of workings with no pit ----------------------------------------
+
+        private BlockPos surfaceFace;
+        private int surfaceFacePlot = int.MinValue;
+        private double surfaceFaceAt = double.NegativeInfinity;
+
+        /// <summary>How long a chosen surface face is trusted before the ground is read again.</summary>
+        private const double SurfaceFaceTtlSec = 10;
+
+        /// <summary>
+        /// Where a worker with no pit stands: on the real ground, at the plot centre or the
+        /// nearest spot round it with room to stand once grass and snow are cleared.
+        ///
+        /// Found rather than fixed. A face pinned to the plot's recorded height floated in
+        /// the air over a centre that had been dug out (a clay pit from 0.21.0, which did
+        /// cut a pit), and one block set down on the centre spot struck a good plot out for
+        /// good, with all its clay still under it. Read from the ground, through Ground,
+        /// with the eight columns round the centre to fall back on.
+        ///
+        /// Cached a few seconds, because every swing, pause and busy check asks for it and
+        /// a trip compares the face it set out for with the face it arrives at.
+        /// </summary>
+        private BlockPos SurfaceFace(VillagePlot plot)
+        {
+            if (surfaceFace != null && surfaceFacePlot == plot.Id && Now - surfaceFaceAt < SurfaceFaceTtlSec)
+            {
+                return surfaceFace;
+            }
+
+            IBlockAccessor ba = entity.World.BlockAccessor;
+            var probe = new BlockPos(0);
+            BlockPos chosen = null;
+
+            for (int i = 0; i < SurfaceOrder.Length && chosen == null; i++)
+            {
+                int x = plot.CentreX + SurfaceOrder[i][0];
+                int z = plot.CentreZ + SurfaceOrder[i][1];
+                if (!plot.Contains(x, z)) continue;
+
+                int g = Ground.InColumn(ba, probe, x, z, plot.Y, 4);
+                if (g < 0) continue;
+
+                var foot = new BlockPos(x, g + 1, z, 0);
+                var head = new BlockPos(x, g + 2, z, 0);
+                if (RoomOrClearable(ba, foot) && RoomOrClearable(ba, head)) chosen = foot;
+            }
+
+            // Nowhere to stand. The centre, where FaceIsOpen will say so and the plot
+            // strikes as any blocked face does.
+            chosen ??= new BlockPos(plot.CentreX, plot.Y + 1, plot.CentreZ, 0);
+
+            surfaceFace = chosen;
+            surfaceFacePlot = plot.Id;
+            surfaceFaceAt = Now;
+            return chosen;
+        }
+
+        /// <summary>The centre first, then the four sides, then the corners.</summary>
+        private static readonly int[][] SurfaceOrder =
+        {
+            new[] { 0, 0 },
+            new[] { 1, 0 }, new[] { -1, 0 }, new[] { 0, 1 }, new[] { 0, -1 },
+            new[] { 1, 1 }, new[] { -1, 1 }, new[] { 1, -1 }, new[] { -1, -1 },
+        };
+
+        private bool RoomOrClearable(IBlockAccessor ba, BlockPos pos)
+        {
+            Block b = ba.GetBlock(pos);
+            if (b == null || b.Id == 0) return true;
+            if (b.IsLiquid()) return false;
+            return IsCuttable(b, pos);
+        }
 
         // --- deciding what to do next --------------------------------------------------
 
@@ -300,6 +396,26 @@ namespace FoundriesFrontiers
             cutBlockedByTool = false;
             cutHitASkip = false;
 
+            // **No pit: only the room to stand.** The two blocks at the face, head first so
+            // nothing is left hanging. Nothing higher matters to a person standing there,
+            // and scanning the six blocks of overburden above it sent the worker after
+            // canopy it could not reach and stopped at any log in the column.
+            if (!DigsPit)
+            {
+                BlockPos foot = FacePos(plot);
+                if (foot == null) return null;
+                BlockPos[] room = { foot.UpCopy(), foot };
+                foreach (BlockPos at in room)
+                {
+                    Block block = ba.GetBlock(at);
+                    if (block == null || block.Id == 0 || block.IsLiquid()) continue;
+                    if (!IsCuttable(block, at)) return null;     // FaceIsOpen will say so
+                    if (IsSkipped(at)) { cutHitASkip = true; return null; }
+                    return at;
+                }
+                return null;
+            }
+
             BlockPos best = null;
             double bestDist = double.MaxValue;
 
@@ -431,6 +547,7 @@ namespace FoundriesFrontiers
 
                 WearTool();
                 skippedLooks = 0;
+                FaceTurnPaid();
                 return true;
             }
 
@@ -466,6 +583,11 @@ namespace FoundriesFrontiers
         /// </summary>
         protected override bool StillBusyAt(BlockPos pos)
         {
+            // Only a face that is being worked. A cut can land on the face position too (the
+            // quarry's last centre block, or grass on a surface face), and holding on to it
+            // there swung at the air it left, failed, and skipped the face for 45 seconds.
+            if (!faceReady) return false;
+
             BlockPos face = FacePos(Plot);
             if (face == null || !pos.Equals(face)) return false;
 

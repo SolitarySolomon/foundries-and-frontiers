@@ -589,25 +589,25 @@ namespace FoundriesFrontiers
             [JsonProperty] public int QuarryStonePerTurn = 2;
 
             /// <summary>
-            /// How deep the middle of a clay pit is cut, in blocks. Same stepped shape as
-            /// a quarry, shallower, because worldgen lays clay as a surface band a few
-            /// blocks thick and a pit that cuts through it into rock is a potter standing
-            /// on stone with a shovel. Cut once; after that the potter works the face.
+            /// How deep under a clay pit the survey reads for clay, in blocks. Nothing is
+            /// dug: the potter works the plot from the surface and this is only how far
+            /// down it counts. Worldgen lays a clay disc 3.3 thick on average, varying by 1
+            /// (1.22.7 worldgen/deposits/soil/clay.json), so 4 reads the whole of it.
             /// </summary>
-            [JsonProperty] public int ClayPitDepthBlocks = 2;
+            [JsonProperty] public int ClayPitSurveyDepthBlocks = 4;
 
             /// <summary>
-            /// How much one turn at a clay pit face gives, as a multiplier on the ground's
-            /// own drop. A raw clay block drops about 4.5 clay (1.22.7 blocktypes/soil/
-            /// clay.json), so 1 is one block's worth a shift: already more than a quarry
-            /// shift is worth to the ledger, which is why this is not 2 like the quarry.
+            /// How much one turn at a clay pit gives, as a multiplier. A shift is one raw
+            /// clay block's drop (avg 4.5 clay, 1.22.7 blocktypes/soil/clay.json) scaled by
+            /// the surveyed clay share, so at 1 a pit that is half clay gives about 2.25 a
+            /// shift. Not 2 like the quarry: clay is worth more to the ledger than stone.
             /// </summary>
             [JsonProperty] public int ClayPitPerTurn = 1;
 
             /// <summary>
             /// The least share of clay in a clay pit's walls worth working. Below it the
             /// pit is given up and the village looks for clay elsewhere. A judgement, not
-            /// a measurement: under a quarter, the potter is mostly digging earth.
+            /// a measurement: under a quarter, a shift gives about one clay.
             /// </summary>
             [JsonProperty] public float ClayPitMinShare = 0.25f;
 
