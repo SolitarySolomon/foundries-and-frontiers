@@ -1,0 +1,35 @@
+{
+	code: "clayworkings",
+	// The block a potter works at a clay pit. The village places it in the middle of the
+	// small soil pit it cuts on a clay deposit, and every shift of clay comes off it, at
+	// the share of clay surveyed under the plot. The natural clay around it is never dug.
+	//
+	// A half slab in the clay's own colour, so it reads as a cut, worked face rather than
+	// as one more block of the deposit.
+	//
+	// It drops nothing. Clay a player could take by breaking it would be a clay tap: the
+	// potter puts a broken one back.
+	variantgroups: [
+		{ code: "type", states: ["red", "blue", "fire"] }
+	],
+	shape: { base: "game:block/basic/slab/slab-down" },
+	textures: {
+		all: { base: "game:block/soil/{type}clay" }
+	},
+	blockmaterial: "Soil",
+	creativeinventory: { "general": ["*"] },
+	resistance: 2,
+	sidesolid: { all: false, down: true },
+	sideopaque: { all: false, down: true },
+	emitsideao: { all: false },
+	replaceable: 500,
+	collisionbox: { x1: 0, y1: 0, z1: 0, x2: 1, y2: 0.5, z2: 1 },
+	selectionbox: { x1: 0, y1: 0, z1: 0, x2: 1, y2: 0.5, z2: 1 },
+	drops: [],
+	sounds: {
+		place: "game:block/dirt",
+		break: "game:block/dirt",
+		hit: "game:block/dirt",
+		walk: "game:walk/grass"
+	}
+}

@@ -181,6 +181,12 @@ namespace FoundriesFrontiers
         private int surfaceFacePlot = int.MinValue;
         private double surfaceFaceAt = double.NegativeInfinity;
 
+        /// <summary>
+        /// Drops the cached surface face, for a job that has just changed the ground it
+        /// stood on. A face read before the cut floats in the air after it.
+        /// </summary>
+        protected void ForgetSurfaceFace() => surfaceFace = null;
+
         /// <summary>How long a chosen surface face is trusted before the ground is read again.</summary>
         private const double SurfaceFaceTtlSec = 10;
 
@@ -208,7 +214,7 @@ namespace FoundriesFrontiers
             var probe = new BlockPos(0);
             BlockPos chosen = null;
 
-            for (int i = 0; i < SurfaceOrder.Length && chosen == null; i++)
+            for (int i = FaceAtCentre ? 0 : 1; i < SurfaceOrder.Length && chosen == null; i++)
             {
                 int x = plot.CentreX + SurfaceOrder[i][0];
                 int z = plot.CentreZ + SurfaceOrder[i][1];
@@ -222,15 +228,23 @@ namespace FoundriesFrontiers
                 if (RoomOrClearable(ba, foot) && RoomOrClearable(ba, head)) chosen = foot;
             }
 
-            // Nowhere to stand. The centre, where FaceIsOpen will say so and the plot
-            // strikes as any blocked face does.
-            chosen ??= new BlockPos(plot.CentreX, plot.Y + 1, plot.CentreZ, 0);
+            // Nowhere to stand. The first spot it may stand on, where FaceIsOpen will say
+            // so and the plot strikes as any blocked face does.
+            chosen ??= FaceAtCentre
+                ? new BlockPos(plot.CentreX, plot.Y + 1, plot.CentreZ, 0)
+                : new BlockPos(plot.CentreX + 1, plot.Y + 1, plot.CentreZ, 0);
 
             surfaceFace = chosen;
             surfaceFacePlot = plot.Id;
             surfaceFaceAt = Now;
             return chosen;
         }
+
+        /// <summary>
+        /// Whether a surface face may be the plot centre itself. False when the centre holds
+        /// what is being worked, a clay pit's workings block, and the worker stands beside it.
+        /// </summary>
+        protected virtual bool FaceAtCentre => true;
 
         /// <summary>The centre first, then the four sides, then the corners.</summary>
         private static readonly int[][] SurfaceOrder =

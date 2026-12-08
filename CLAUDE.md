@@ -185,7 +185,7 @@ locks before and after each command. Use it for every git call; plain `git` will
 
 ## State of play
 
-Version **0.21.1**: the clay pit, so a village earns clay, worked from the surface like the mine so no deposit is ever dug. Before it, 0.20.0: upgrades that fit the grid, grass cutting, earth pits and a superflat
+Version **0.22.0**: the clay pit, so a village earns clay. The potter cuts a 3x3 soil pit and works a village-only clay workings block at its centre; the deposit is never dug, and a shift now and then gives earth. Before it, 0.20.0: upgrades that fit the grid, grass cutting, earth pits and a superflat
 starting stock. Before it, 0.19.0: land claims respected by every village activity, buildings that level up
 with the village, blueprints and stone prices sized to each tier (`docs/TIER_BUDGET.md`), and
 the crop-death cascade fixed. Before it, 0.18.0: everything left open at 0.17.0 fixed, plot caps (need plus one, on a grid),

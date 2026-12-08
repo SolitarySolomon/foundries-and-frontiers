@@ -27,7 +27,8 @@
     "stonebrick", "cobblestone", "polishedrock", "drystone",
     "cob", "mudbrick", "rammed", "packeddirt", "drypackeddirt",
     "peatbrick", "strawbedding", "hay", "pumpkin",
-    "peatpile", "charcoalpile", "coalpile"
+    "peatpile", "charcoalpile", "coalpile",
+    "clayworkings"
   ],
 
   "// livestockPrefixes": "Entity code path prefixes of the farm animals a herder keeps, breeds and culls. Wild animals do not belong here: a herder culls what it counts.",

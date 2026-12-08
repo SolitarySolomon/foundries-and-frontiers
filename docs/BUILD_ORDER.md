@@ -720,9 +720,10 @@ Nothing in Phase D can place a building until this exists.
       `GenDeposits.Deposits` in `Vintagestory.ServerMods` exposes the deposit variants the
       prospecting pick uses, so mine-head yields really can be seeded from local geology.
       8–12% floor so nowhere is bricked; scales with tier.
-      *0.21.1: the clay pit exists.* The potter works a plot laid on a surface clay
-      deposit from the surface, at the clay share surveyed under it, and never digs the
-      deposit. Quarry and mine
+      *0.22.0: the clay pit exists.* The potter cuts a small soil pit on a plot laid on a
+      surface clay deposit and works a clay workings block at its centre, at the clay
+      share surveyed under it, with a little earth now and then. The deposit itself is
+      never dug. Quarry and mine
       head were already in place from B13. Still open here: tier scaling, and the "nowhere
       is bricked" floor, which clay deliberately does not have: a claim with no clay has
       none, and that is a reason to trade.

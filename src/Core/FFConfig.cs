@@ -612,6 +612,13 @@ namespace FoundriesFrontiers
             [JsonProperty] public float ClayPitMinShare = 0.25f;
 
             /// <summary>
+            /// The chance a shift at the clay workings turns up a little soil instead of
+            /// clay: one block of whatever soil the clay sits in, for the earth pool. Small
+            /// on purpose, since the clay pit is for clay. A judgement, not a measurement.
+            /// </summary>
+            [JsonProperty] public float ClayPitEarthChance = 0.1f;
+
+            /// <summary>
             /// How deep a mine mouth is cut. Same stepped shape as a quarry, smaller.
             ///
             /// Everything below it is surveyed rather than dug, so this number is about

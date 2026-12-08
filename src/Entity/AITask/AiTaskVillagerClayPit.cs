@@ -7,30 +7,32 @@ using Vintagestory.API.MathTools;
 namespace FoundriesFrontiers
 {
     /// <summary>
-    /// Works a clay pit: a plot laid on a clay deposit, worked where it lies, for as long
-    /// as the village wants clay.
+    /// Works a clay pit: a plot laid on a clay deposit, with a small soil pit cut in its
+    /// middle and the village's own clay workings block at the centre of it.
     ///
     /// Until this existed no job earned clay at all. Every clay building, and every tier
     /// that asks for one, could only be paid for by a player emptying their own pockets
     /// into the crate.
     ///
-    /// **Nothing in the deposit is ever broken.** The first version cut a pit into the
-    /// clay, which took real clay blocks out of the deposit, and a clay deposit is the
-    /// player's as much as an ore seam is. So it works like the mine: the potter surveys
-    /// the clay under the plot and works it abstractly from the surface. The clay the
-    /// village gets is the village's; the deposit stays in the ground for anybody with a
-    /// shovel. All that is cleared is whatever stands on the spot the potter works from:
-    /// tall grass, snow, a loose stone.
+    /// **The deposit is never dug.** The first version cut a pit into the clay and took
+    /// real clay blocks out of a deposit the player wants as much as an ore seam. Now:
+    /// - The potter cuts a 3x3 pit one block deep, through grass and soil only. Natural
+    ///   clay and rock are left standing. The soil dug out is real earth for the village.
+    /// - At the centre goes a clay workings block (blocktypes/clayworkings.json), in the
+    ///   hole if the centre was soil, on top if it was clay. Nothing natural is replaced.
+    /// - The potter stands beside it and works it. Every shift of clay comes off that
+    ///   block, at the share of clay surveyed under the plot, so the clay is the village's
+    ///   and the deposit stays in the ground for anybody with a shovel. Now and then a
+    ///   shift turns up a little soil instead.
+    /// - The block drops nothing, so a player cannot farm it, and a broken one is put back.
     ///
-    /// **What it gives comes from what is under it.** The survey reads the whole plot,
-    /// from the surface down through the depth worldgen lays clay to, and writes down how
-    /// much of the diggable ground is raw clay. A shift gives clay at that share and the
-    /// soil the clay sits in the rest of the time, which goes to the earth pool. Both are
-    /// sampled from the blocks' own drops, so blue clay gives blue clay. The survey is
-    /// read again once a game day, so a deposit a player has dug out stops paying.
+    /// **What it gives comes from what is under it.** The survey reads the whole plot, from
+    /// the surface down through the depth worldgen lays clay to, and writes down how much of
+    /// the diggable ground is raw clay. A shift gives one raw clay block's drop scaled by
+    /// that share. The survey is read again once a game day, so a deposit a player has dug
+    /// out stops paying.
     ///
-    /// **A shovel is required and worn.** A face that breaks nothing must cost a tool, or
-    /// the village gets its clay for free.
+    /// **A shovel is required and worn**, on the pit and on every shift.
     ///
     /// This is the potter's job until the potter has a wheel and a kiln to stand at
     /// (BUILD_ORDER E7). Digging your own clay is where a potter starts.
@@ -41,35 +43,242 @@ namespace FoundriesFrontiers
 
         protected override EnumPlotKind PlotKind => EnumPlotKind.ClayPit;
 
-        /// <summary>No pit, so no depth. The potter works from the surface.</summary>
+        /// <summary>
+        /// Not the workings base's stepped pit. The clay pit cuts its own 3x3 (see
+        /// NextPitCut) and the potter stands beside the workings block on the surface.
+        /// </summary>
         protected override bool DigsPit => false;
 
         protected override int WantedDepth => 0;
+
+        /// <summary>The centre holds the workings block, so the potter stands beside it.</summary>
+        protected override bool FaceAtCentre => false;
 
         public AiTaskVillagerClayPit(EntityAgent entity, JsonObject taskConfig, JsonObject aiConfig)
             : base(entity, taskConfig, aiConfig) { }
 
         /// <summary>
-        /// What may be cleared off the spot the potter works from. The base already limits
-        /// the scan to that one column above the ground; this refuses the deposit and
-        /// bedrock outright as well, so no change to the scan can ever take them.
+        /// What the potter may cut: grass, soil and the like, never the deposit, never rock,
+        /// never the village's own workings block.
         /// </summary>
         protected override bool IsGroundToCut(Block block)
         {
             if (!base.IsGroundToCut(block)) return false;
-            if (block.Code?.Path?.StartsWith("rawclay-") == true) return false;
+            string path = block.Code?.Path ?? "";
+            if (path.StartsWith("rawclay-")) return false;
+            if (IsWorkings(block)) return false;
             return !CompatLists.IsFaceRock(block);
         }
 
+        private static bool IsWorkings(Block block)
+            => block?.Code != null
+            && block.Code.Domain == FoundriesFrontiersMod.ModId
+            && block.Code.Path.StartsWith("clayworkings-");
+
+        // --- deciding what to do next ---------------------------------------------------
+
         /// <summary>
-        /// A turn at the face: the clay's share of a block's worth of clay.
+        /// The pit first, then the survey, then the face beside the workings block.
         ///
-        /// Clay only. With no pit there is no spoil, and a plot that paid earth out of
-        /// ground nobody dug would be soil for nothing. The share does the work instead: a
-        /// shift is one block's drop scaled by how much of the ground is clay, with the
-        /// fraction carried to the next shift, so over many shifts the village gets exactly
-        /// the rate the survey found, and no shift gives nothing (which would get the face
-        /// skipped as unworkable).
+        /// A face whose survey has not run yet gives nothing, and a turn that gives nothing
+        /// gets the face skipped and, after enough of those, the plot struck out for good: a
+        /// clay pit never regrows. So an unsurveyed face is an unfinished look, waited on
+        /// until the survey reads the ground (which has its own end, MaxFailedSurveys).
+        /// </summary>
+        /// <summary>The last look handed out a pit cut, so the face cache predates it.</summary>
+        private bool pitCutting;
+
+        protected override BlockPos FindWork(Village village, VillagePlot plot)
+        {
+            if (plot == null || plot.Y <= 1) return null;
+            if (!HoldsTradeTool()) { scanTruncated = true; return null; }
+
+            BlockPos cut = NextPitCut(plot);
+            if (cut != null)
+            {
+                // The pit changes the ground beside the workings, where the potter stands.
+                // Forgotten now and again once the last cut has landed: the walk to and
+                // the swing at a cut both ask where the face is, and a face remembered from
+                // before the last cut stands over a hole that is not there any more.
+                ForgetSurfaceFace();
+                pitCutting = true;
+                return cut;
+            }
+            if (pitCutting) { pitCutting = false; ForgetSurfaceFace(); }
+
+            Prepare(village, plot);
+            if (!plot.IsWorkable) return null;
+            if (plot.ClayShare < 0) { scanTruncated = true; return null; }
+
+            return base.FindWork(village, plot);
+        }
+
+        /// <summary>
+        /// The next block of the 3x3 soil pit, top down, nearest first. Each column of the
+        /// pit is cut down to the plot's ground level and no further, and a column stops at
+        /// the first thing that is not this job's to cut: clay, rock, a player's block, the
+        /// workings block.
+        /// </summary>
+        private BlockPos NextPitCut(VillagePlot plot)
+        {
+            IBlockAccessor ba = entity.World.BlockAccessor;
+            BlockPos best = null;
+            double bestDist = double.MaxValue;
+
+            for (int dx = -1; dx <= 1; dx++)
+            {
+                for (int dz = -1; dz <= 1; dz++)
+                {
+                    int x = plot.CentreX + dx, z = plot.CentreZ + dz;
+                    if (!plot.Contains(x, z)) continue;
+
+                    for (int y = plot.Y + 2; y >= plot.Y; y--)
+                    {
+                        var at = new BlockPos(x, y, z, 0);
+                        Block block = ba.GetBlock(at);
+                        if (block == null || block.Id == 0) continue;
+                        if (block.IsLiquid()) break;
+                        if (PlayerPlacements.Server?.IsPlayerPlaced(at) == true) break;
+                        if (!IsCuttable(block, at)) break;
+                        if (IsSkipped(at)) break;
+
+                        double d = entity.Pos.SquareDistanceTo(at.ToVec3d().Add(0.5, 0, 0.5));
+                        if (d < bestDist) { bestDist = d; best = at; }
+                        break;
+                    }
+                }
+            }
+            return best;
+        }
+
+        // --- the workings block -----------------------------------------------------------
+
+        /// <summary>
+        /// Where the workings block is, or should go: the centre column, one above the
+        /// ground there. In the pit if the centre was soil and has been cut, on top of the
+        /// clay if the centre is clay. Null if the column has no ground in reach.
+        /// </summary>
+        private BlockPos WorkingsSpot(VillagePlot plot, out bool present)
+        {
+            present = false;
+            IBlockAccessor ba = entity.World.BlockAccessor;
+
+            // One already standing anywhere in the centre column is the one, wherever the
+            // ground has moved to since. Only asking at the ground put a second one down
+            // when a player dug the clay out from under the first, or stood a block on it.
+            var probe = new BlockPos(plot.CentreX, 0, plot.CentreZ, 0);
+            for (int y = plot.Y - 2; y <= plot.Y + 3; y++)
+            {
+                probe.Y = y;
+                if (IsWorkings(ba.GetBlock(probe))) { present = true; return probe.Copy(); }
+            }
+
+            int g = Ground.InColumn(ba, new BlockPos(0), plot.CentreX, plot.CentreZ, plot.Y, 4);
+            if (g < 0) return null;
+
+            // The workings block is a half slab. Ground may land on it (standable) or under
+            // it (not natural terrain), so both are asked.
+            var top = new BlockPos(plot.CentreX, g, plot.CentreZ, 0);
+            if (IsWorkings(ba.GetBlock(top))) { present = true; return top; }
+
+            BlockPos above = top.UpCopy();
+            if (IsWorkings(ba.GetBlock(above))) present = true;
+            return above;
+        }
+
+        /// <summary>
+        /// Makes sure the workings block is standing, putting it there if it is not. Done at
+        /// the face, with the potter beside it, not from across the claim.
+        ///
+        /// Placed only into air, or over grass and snow the potter may clear: never over a
+        /// natural block, a player's block or anything with a block entity. A spot something
+        /// else has taken stays taken, and the shift gives nothing until it is free.
+        /// </summary>
+        private bool EnsureWorkings(VillagePlot plot)
+        {
+            BlockPos spot = WorkingsSpot(plot, out bool present);
+            if (spot == null) return false;
+            if (present) return true;
+
+            IBlockAccessor ba = entity.World.BlockAccessor;
+            Block there = ba.GetBlock(spot);
+            bool free = there == null || there.Id == 0
+                     || (!there.IsLiquid()
+                         && there.BlockMaterial != EnumBlockMaterial.Soil
+                         && PlayerPlacements.Server?.IsPlayerPlaced(spot) != true
+                         && IsCuttable(there, spot));
+            if (!free)
+            {
+                NoteWorkingsBlocked(plot, spot, there);
+                return false;
+            }
+
+            Block workings = entity.World.GetBlock(new AssetLocation(
+                FoundriesFrontiersMod.ModId, "clayworkings-" + ClayTypeOf(plot)));
+            if (workings == null || workings.Id == 0)
+            {
+                NoteWorkingsBlocked(plot, spot, null);
+                return false;
+            }
+
+            // Grass, snow or a loose stone on the spot is broken properly, with its drops
+            // left on the ground, rather than overwritten into nothing.
+            if (there != null && there.Id != 0) ba.BreakBlock(spot, null);
+
+            ba.SetBlock(workings.BlockId, spot);
+            ba.TriggerNeighbourBlockUpdate(spot);
+            return true;
+        }
+
+        /// <summary>
+        /// Takes the workings away from a pit given up on its survey. Not done when a plot
+        /// is struck out for want of a face: an exhausted plot keeps its ground for ever, so
+        /// the block on it stands in nobody's way.
+        /// </summary>
+        private void RemoveWorkings(VillagePlot plot)
+        {
+            BlockPos spot = WorkingsSpot(plot, out bool present);
+            if (spot == null || !present) return;
+            IBlockAccessor ba = entity.World.BlockAccessor;
+            ba.SetBlock(0, spot);
+            ba.TriggerNeighbourBlockUpdate(spot);
+        }
+
+        /// <summary>red, blue or fire, from the clay the survey found. Red when unknown.</summary>
+        private static string ClayTypeOf(VillagePlot plot)
+        {
+            // ClayBlock is e.g. "game:rawclay-blue-none"; the type is the second code part.
+            string code = plot?.ClayBlock;
+            if (code == null) return "red";
+            int colon = code.IndexOf(':');
+            string path = colon >= 0 ? code.Substring(colon + 1) : code;
+            string[] parts = path.Split('-');
+            string type = parts.Length > 1 ? parts[1] : "red";
+            return type == "blue" || type == "fire" ? type : "red";
+        }
+
+        private double nextWorkingsNoteAt;
+
+        private void NoteWorkingsBlocked(VillagePlot plot, BlockPos spot, Block there)
+        {
+            if (Now < nextWorkingsNoteAt) return;
+            nextWorkingsNoteAt = Now + 120;
+            entity.Api.Logger.Notification(
+                "[F&F] {0} cannot set up the clay workings of clay pit #{1} at {2}: {3}.",
+                Label(), plot.Id, spot,
+                there == null ? "the workings block did not resolve" : there.Code + " is in the way");
+        }
+
+        // --- a shift ----------------------------------------------------------------------
+
+        /// <summary>
+        /// A turn at the workings: the clay's share of a block's worth of clay, or now and
+        /// then a little soil instead.
+        ///
+        /// The share does the work: a shift is one raw clay block's drop scaled by how much
+        /// of the ground is clay, with the fraction carried to the next shift, so over many
+        /// shifts the village gets exactly the rate the survey found, and no clay shift gives
+        /// nothing (which would get the face skipped as unworkable).
         /// </summary>
         protected override ItemStack YieldAtFace(Village village, VillagePlot plot, out Block source)
         {
@@ -77,17 +286,25 @@ namespace FoundriesFrontiers
             BlockPos face = FacePos(plot);
             if (face == null || plot == null) return null;
 
-            // Not surveyed yet, or the survey found no clay and gave the plot up. Either
-            // way there is nothing to give, and Prepare has already said why.
+            // Not surveyed yet, or the survey found no clay and gave the plot up.
             if (plot.ClayShare <= 0 || plot.ClayBlock == null) return null;
+
+            // Nothing to work without the workings.
+            if (!EnsureWorkings(plot)) return null;
+
+            owedIfPaid = owedForPlot == plot.Id ? owed : 0;
+
+            // A little earth now and then, the soil the clay sits in.
+            float earthChance = GameMath.Clamp(FFConfig.Current.Work.ClayPitEarthChance, 0f, 1f);
+            if (plot.OverburdenBlock != null && entity.World.Rand.NextDouble() < earthChance)
+            {
+                ItemStack soil = Sample(plot.OverburdenBlock, face, out source);
+                if (soil != null) return soil;
+            }
 
             ItemStack got = Sample(plot.ClayBlock, face, out source);
             if (got == null) return null;
 
-            // What is owed is carried from shift to shift, debt included, so a shift that has
-            // to give one clay to give anything at all is paid back by the next. Rounding
-            // each shift on its own overpaid at a low share: at 0.1 every shift gave 1 where
-            // the survey promised 0.45.
             // Settled in FaceTurnPaid, only once the clay is in hand.
             if (owedForPlot != plot.Id) { owedForPlot = plot.Id; owed = 0; }
             double total = owed + got.StackSize * (double)plot.ClayShare;
@@ -104,8 +321,6 @@ namespace FoundriesFrontiers
         private int owedForPlot = int.MinValue;
 
         protected override void FaceTurnPaid() => owed = owedIfPaid;
-
-
 
         private ItemStack Sample(string code, BlockPos face, out Block source)
         {
@@ -132,30 +347,32 @@ namespace FoundriesFrontiers
         /// <summary>About ten minutes of retries at two minutes each. Enough for chunks to load.</summary>
         private const int MaxFailedSurveys = 5;
 
-        /// <summary>
-        /// Gives the pit up for good, and tells the village to leave clay alone for a while.
-        /// A pit fails its survey on the rim of a deposit or over thin clay, and siting puts
-        /// the next one beside the last, so without the pause a village dug a row of
-        /// failed pits one after another.
-        /// </summary>
-        private void GiveUp(Village village, VillagePlot plot)
-        {
-            plot.ClayShare = 0;
-            Registry?.NotePlotEmpty(village, plot);
-            Registry?.NoteNoClay(village);
-        }
-
         /// <summary>When the survey under this task's current plot was last read, in game days.</summary>
         private int surveyedPlot = int.MinValue;
         private double surveyedDay = double.NegativeInfinity;
 
         /// <summary>
+        /// Gives the pit up for good, and tells the village to leave clay alone for a while.
+        /// A pit fails its survey on the rim of a deposit or over thin clay, and siting puts
+        /// the next one beside the last, so without the pause a village sited a row of
+        /// failed pits one after another.
+        /// </summary>
+        private void GiveUp(Village village, VillagePlot plot)
+        {
+            plot.ClayShare = 0;
+            RemoveWorkings(plot);
+            Registry?.NotePlotEmpty(village, plot);
+            Registry?.NoteNoClay(village);
+        }
+
+        /// <summary>
         /// Reads the ground under the whole plot, from the surface down through the depth
-        /// worldgen lays clay to, and writes down how much of it is raw clay.
+        /// worldgen lays clay to, and writes down how much of it is raw clay and which soil
+        /// it sits in.
         ///
         /// Read once when the plot is new and again each game day after, since nothing the
-        /// village does changes the ground but a player digging the deposit does. A few
-        /// hundred block reads, once a day.
+        /// village does changes the deposit but a player digging it does. A few hundred
+        /// block reads, once a day.
         /// </summary>
         protected override void Prepare(Village village, VillagePlot plot)
         {
@@ -171,6 +388,8 @@ namespace FoundriesFrontiers
             int clay = 0, soil = 0, other = 0;
             var clays = new Dictionary<string, int>();
             var clayPick = new Dictionary<string, string>();
+            var soils = new Dictionary<string, int>();
+            var soilPick = new Dictionary<string, string>();
 
             int depth = System.Math.Max(1, FFConfig.Current.Work.ClayPitSurveyDepthBlocks);
             int bottom = plot.Y - depth;
@@ -193,12 +412,13 @@ namespace FoundriesFrontiers
                         }
 
                         // Natural ground only, the same allowlist the quarry samples its
-                        // overburden from, because the face is sampled for ever and never
-                        // broken. Cob, packed dirt and anything built is not counted at
-                        // all: it is not the deposit.
+                        // overburden from, because the soil is sampled for ever and never
+                        // broken. Cob, packed dirt, the workings block and anything built is
+                        // not counted at all: it is not the deposit.
                         if (CompatLists.IsOverburden(block))
                         {
                             soil++;
+                            Tally(soils, soilPick, block.Code);
                         }
                         else if (block.BlockMaterial == EnumBlockMaterial.Stone
                               || block.BlockMaterial == EnumBlockMaterial.Ore)
@@ -249,9 +469,8 @@ namespace FoundriesFrontiers
             {
                 // Sited on clay at the surface (siting insists on it) and found little or
                 // none under it: a deposit one block thin, the rim of one, or clay a player
-                // has dug out since the last look. Working it would be a shift a lump. Given up,
-                // so the village looks for clay somewhere else.
-                plot.ClayShare = 0;
+                // has dug out since the last look. Given up, so the village looks for clay
+                // somewhere else.
                 entity.Api.Logger.Notification(
                     "[F&F] {0} found {1:0}% clay under clay pit #{2}, under the {3:0}% worth working. Giving it up.",
                     Label(), share * 100f, plot.Id, floor * 100f);
@@ -262,20 +481,23 @@ namespace FoundriesFrontiers
             surveyedPlot = plot.Id;
             surveyedDay = entity.World.Calendar.TotalDays;
             bool first = plot.ClayShare < 0;
-            plot.ClayShare = share;
-            plot.ClayBlock = FirstThatSamples(clays, clayPick, FacePos(plot));
+            BlockPos at = new BlockPos(plot.CentreX, plot.Y, plot.CentreZ, 0);
 
-            if (plot.ClayBlock == null)
+            string clayBlock = FirstThatSamples(clays, clayPick, at);
+            if (clayBlock == null)
             {
                 // Raw clay that gives nothing the clay pool takes: a resource table edited
                 // to drop clay, or another mod's clay. Not a pit worth working.
-                plot.ClayShare = 0;
                 entity.Api.Logger.Warning(
                     "[F&F] The clay in clay pit #{0} gives nothing the village stores (resources.json?). Giving it up.",
                     plot.Id);
                 GiveUp(village, plot);
                 return;
             }
+
+            plot.ClayShare = share;
+            plot.ClayBlock = clayBlock;
+            plot.OverburdenBlock = FirstThatSamples(soils, soilPick, at);
 
             if (!first) return;   // the daily re-read is quiet unless it changes the answer
 
@@ -298,8 +520,7 @@ namespace FoundriesFrontiers
 
         /// <summary>
         /// The most common group whose block actually gives something the village keeps.
-        /// Bony soil is natural ground but the earth pool refuses it, and recording it
-        /// left every non-clay shift with nothing to give.
+        /// Bony soil is natural ground but the earth pool refuses it.
         /// </summary>
         private string FirstThatSamples(Dictionary<string, int> counts, Dictionary<string, string> pick, BlockPos at)
         {
@@ -315,35 +536,8 @@ namespace FoundriesFrontiers
             return null;
         }
 
-        /// <summary>
-        /// The base's answer, less two trips that could only fail.
-        ///
-        /// A face whose survey has not run yet gives nothing, and a turn that gives
-        /// nothing gets the face skipped and, after enough of those, the plot struck out
-        /// for good: a clay pit never regrows. So an unsurveyed face is an unfinished look,
-        /// waited on until the survey reads the ground.
-        ///
-        /// And a pit the survey has just given up is not walked to. Prepare runs inside
-        /// the base's FindWork and hands the face back regardless.
-        /// </summary>
-        protected override BlockPos FindWork(Village village, VillagePlot plot)
-        {
-            BlockPos found = base.FindWork(village, plot);
-            if (found == null || plot == null) return found;
-
-            if (!plot.IsWorkable) return null;
-
-            BlockPos face = FacePos(plot);
-            if (face != null && found.Equals(face) && plot.ClayShare < 0)
-            {
-                scanTruncated = true;
-                return null;
-            }
-            return found;
-        }
-
         protected override string BlockedFaceHint
-            => "Something stands on the clay that a potter will not clear: a log, a wall, or ground dug away under the spot.";
+            => "There is nowhere beside the clay workings to stand: something built or growing all round it.";
 
         /// <summary>A clay pit with no face worth working was sited on the wrong ground.</summary>
         protected override void OnNothingToDo(Village village, VillagePlot plot)
@@ -353,7 +547,7 @@ namespace FoundriesFrontiers
             if (plot != null && plot.State == EnumPlotState.Active)
             {
                 entity.Api.Logger.VerboseDebug(
-                    "[F&F] Clay pit #{0} has no face worth working. Something built or growing on the spot?",
+                    "[F&F] Clay pit #{0} has no face worth working. Something built or growing round it?",
                     plot.Id);
             }
         }
