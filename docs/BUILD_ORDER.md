@@ -872,8 +872,18 @@ Nothing in Phase D can place a building until this exists.
       - **The rift ward** (`BlockEntityRiftWard`) turns away 97.5% of rifts that try to open
         within 50 blocks of it while fuelled. A village-scale answer for a later tier; its
         recipe and fuel have not been read.
-      **In blueprints:** torches on the outside walls by the door, and inside where a room
-      would otherwise be dark, drawn as `torch-*-lit-*` in the spec. Check before drawing them
+      **In blueprints:** torches on the outside walls of every home by the door, and on
+      the corners of the larger ones, so the houses themselves light the town (Corey,
+      December 2026); inside where a room would otherwise be dark. Drawn as
+      `torch-*-lit-*` in the spec, and from tier 3 as filled holders. They are on the
+      fire tender's round like any other light. An outside torch is on open ground, so its
+      first job is the rift rule (3 or more), and it lights the doorway and eaves, which are
+      covered ground, to 8 or more.
+      **Fittings, not structure.** A torch that burns out in two days in a village with no
+      fire tender yet leaves a row of dead torches that reads as a ruin. So the outside
+      torches are marked in the spec as fittings the village places only once it has a fire
+      tender and a torch in store, not built with the walls. A burned out torch by a door
+      later is then honest: it is what a village in trouble looks like. Check before drawing them
       that a schematic places a lit torch with its burn timer running (it has a block entity
       for the transient change) and that the checker accepts a wall-attached block, which
       needs the wall it hangs on (`BlockTorch` breaks when its support goes).
