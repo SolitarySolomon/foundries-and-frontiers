@@ -36,7 +36,8 @@
     "w": "slantedroofing-thatch-east-free",
     "e": "slantedroofing-thatch-west-free",
     "R": "slantedroofingridge-thatch-ns-free",
-    "g": "packeddirt"
+    "g": "packeddirt",
+    "l": "drypackeddirt"
   },
   "layers": [
     [ ".............",
@@ -62,12 +63,12 @@
       ".L.........L.",
       ".c.........c.",
       ".U.........U.",
-      ".c.........c.",
-      ".LXXXX.XXXXL.",
-      ".c.........c.",
-      ".U.........U.",
       ".c.........g.",
-      ".LcccLBLcccL.",
+      ".LXXXX.XXXXL.",
+      ".g.........l.",
+      ".U.........U.",
+      ".g.........c.",
+      ".LgggLBLcccL.",
       "............." ],
     [ "w...........e",
       "wLhhhhhhhhhLe",

@@ -10,7 +10,8 @@
   "palette": {
     "c": "cob-none",
     "C": "crate",
-    "g": "packeddirt"
+    "g": "drypackeddirt",
+    "l": "packeddirt"
   },
   "layers": [
     [ "c.c",
@@ -18,6 +19,6 @@
       "ccc" ],
     [ "g.c",
       "gcc",
-      "ggc" ]
+      "gcl" ]
   ]
 }

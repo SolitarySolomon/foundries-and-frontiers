@@ -780,6 +780,7 @@ Nothing in Phase D can place a building until this exists.
       vigas. This is the room E10's warmth will read.
       *0.27.2:* pitched tier 2 roofs carry a barge (a row past each gable end), and cob and
       rammed earth walls are weathered with patches and lift bands (`tools/BlueprintForge/weather.js`).
+      *0.27.3:* more of it, a dry packed dirt patch in cob and a dark band in rammed earth.
 - [ ] **E3 · Infrastructure buildings:** woodshed, well, compost yard, smokehouse, granary,
       cellar, lamp posts, market, workshops. Roughly two thirds of the ~40-building catalogue.
       **Workshops arrive with the work that needs them (Corey, December 2026), not ahead of

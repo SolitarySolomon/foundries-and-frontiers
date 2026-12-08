@@ -9,7 +9,8 @@
     "P": "woodenfence-oak-empty-free",
     "w": "cob-none",
     "H": "bed-hay-head-south",
-    "f": "bed-hay-feet-south"
+    "f": "bed-hay-feet-south",
+    "g": "packeddirt"
   },
   "layers": [
     [ "..P.P..",
@@ -22,7 +23,7 @@
     [ "..P....",
       ".......",
       "P.....P",
-      "w......",
+      "g......",
       "P......",
       ".......",
       "..PwP.." ],

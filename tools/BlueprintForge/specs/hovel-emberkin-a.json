@@ -21,7 +21,8 @@
     "n": "slantedroofing-thatch-north-free",
     "q": "planks-oak-ud",
     "a": "rammed-light-thickheavy",
-    "g": "rammed-light-thinlight"
+    "g": "rammed-light-thinlight",
+    "l": "rammed-light-thinheavy"
   },
   "layers": [
     [ "aaaaaaa",
@@ -45,7 +46,7 @@
       "mmmgm..",
       ".......",
       "nnnnn.." ],
-    [ "mmmmmmm",
+    [ "gmlmmmm",
       "mmmmmss",
       "mmmmm..",
       "mmmmm..",

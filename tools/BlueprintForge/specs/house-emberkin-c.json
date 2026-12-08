@@ -30,7 +30,8 @@
       "door": "door-solid-oak",
       "facing": "north"
     },
-    "r": "plankslab-oak-down-free"
+    "r": "plankslab-oak-down-free",
+    "g": "rammed-light-thinlight"
   },
   "layers": [
     [ "..L...L..",
@@ -65,15 +66,15 @@
       ".m.....m.",
       ".m.....m.",
       ".m.....m.",
-      ".mmmmmmm." ],
+      ".mmmmmgm." ],
     [ "..rrrrr..",
       "..rrrrr..",
-      "hmmmmmmmh",
+      "hmmmmmmph",
       ".mXXXXXm.",
       "hmXXXXXmh",
       ".mXXXXXm.",
       "hmXXXXXmh",
-      ".mXXXXXm.",
+      ".mXXXXXp.",
       "hmXXXXXmh",
       ".mXXXXXm.",
       "hmmmmmmmh" ],

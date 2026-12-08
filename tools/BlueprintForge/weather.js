@@ -42,16 +42,19 @@ function seedOf(code) {
 // lowest course that block appears in.
 const RULES = {
   // Cob is the darkest of the earth blocks. The foot stays cob; packed dirt (a lighter, smoother
-  // render) comes in as patches higher up, where a wall is mended and weathers most.
+  // render) comes in as patches higher up, where a wall is mended and weathers most, and dry
+  // packed dirt (paler again, with sand in it) as smaller, rarer patches of its own.
   'cob-none': [
-    { to: 'packeddirt', scale: [2, 1.5, 2], share: (y, n) => y === 0 ? 0 : 0.12 + 0.16 * y / Math.max(1, n - 1) }
+    { to: 'drypackeddirt', scale: [1.4, 1.2, 1.4], share: (y, n) => y === 0 ? 0 : 0.06 + 0.08 * y / Math.max(1, n - 1) },
+    { to: 'packeddirt', scale: [2, 1.5, 2], share: (y, n) => y === 0 ? 0 : 0.2 + 0.2 * y / Math.max(1, n - 1) }
   ],
   // Rammed earth is laid in lifts. A run of a lift here and there shows its band, long along
   // the wall and one course high; never a whole course, so the wall is not striped. The foot
   // course is left plain: on a wall five blocks long one noise patch can take a whole course.
   'rammed-light-plain': [
-    { to: 'rammed-light-thicklight', scale: [3.5, 0.9, 3.5], share: (y, n) => y === 0 ? 0 : 0.16 },
-    { to: 'rammed-light-thinlight', scale: [3, 0.9, 3], share: (y, n) => y === 0 ? 0 : 0.12 }
+    { to: 'rammed-light-thicklight', scale: [3.5, 0.9, 3.5], share: (y, n) => y === 0 ? 0 : 0.22 },
+    { to: 'rammed-light-thinlight', scale: [3, 0.9, 3], share: (y, n) => y === 0 ? 0 : 0.16 },
+    { to: 'rammed-light-thinheavy', scale: [2.5, 0.9, 2.5], share: (y, n) => y === 0 ? 0 : 0.16 }
   ]
 };
 

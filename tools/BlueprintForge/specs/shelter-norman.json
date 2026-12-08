@@ -10,7 +10,8 @@
     "L": "woodenfence-oak-empty-free",
     "Z": "plankslab-oak-down-free",
     "H": "bed-hay-head-south",
-    "f": "bed-hay-feet-south"
+    "f": "bed-hay-feet-south",
+    "g": "packeddirt"
   },
   "layers": [
     [ "c.L.c",
@@ -18,7 +19,7 @@
       ".f...",
       "c...c",
       "c.L.c" ],
-    [ "c.L.c",
+    [ "g.L.g",
       "c...c",
       ".....",
       "c....",

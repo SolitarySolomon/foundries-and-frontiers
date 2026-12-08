@@ -14,7 +14,9 @@
     "L": "log-placed-oak-ud",
     "F": "firepit-extinct",
     "n": "slantedroofing-thatch-north-free",
-    "a": "rammed-light-thickheavy"
+    "a": "rammed-light-thickheavy",
+    "g": "rammed-light-thicklight",
+    "l": "rammed-light-thinheavy"
   },
   "layers": [
     [ "aaaaaaaaa",
@@ -35,7 +37,7 @@
       "m.......m",
       "m.......m",
       "mmmm.mmmm" ],
-    [ ".mmmmmmm.",
+    [ ".gmmmmmm.",
       ".........",
       ".nnnnnnn.",
       ".........",
@@ -44,7 +46,7 @@
       ".........",
       ".........",
       "........." ],
-    [ ".mmmmmmm.",
+    [ ".mmmlllm.",
       ".nnnnnnn.",
       ".........",
       ".........",

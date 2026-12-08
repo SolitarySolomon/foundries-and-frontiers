@@ -10,7 +10,16 @@ and this file wins on what is broken.
 
 ---
 
-## Status at 0.27.2 (newest; read this first)
+## Status at 0.27.3 (newest; read this first)
+
+More noise in the walls, at Corey's ask. Cob now takes packed dirt patches over 20 to 40% of
+its outside face by course (was 12 to 28%) and a second, smaller patch of dry packed dirt;
+rammed earth takes three band variants instead of two, the new one the darker thin heavy
+band, because the two light bands barely show against plain in the renders. Both new blocks
+are full solid cubes from soil, already in `compat.json`'s built-blocks list, and priced at
+0.5 earth. No building moved by more than half an earth. **Not run in game.**
+
+## Status at 0.27.2
 
 Roofs and walls, from renders. No code changes. **Not run in game.**
 

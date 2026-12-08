@@ -87,9 +87,9 @@ fixes for recipes and turned ridges, so the two columns differ only by what chan
 | campfire | 0 | 2 wood, 8 stone | 2 wood, 12 stone | 14 |
 | camplarder | 0 | 4 wood, 21 earth | 4 wood, 6.9 earth | 10.9 |
 | shelter-emberkin | 0 | 13 wood, 23 earth | 13 wood, 23 earth | 36 |
-| shelter-norman | 0 | 37 wood, 26 earth | 8.5 wood, 18.3 earth | 26.8 |
+| shelter-norman | 0 | 37 wood, 26 earth | 8.5 wood, 18.4 earth | 26.9 |
 | shelter-norse | 0 | 1 wood, 28 earth | 1 wood, 28 earth | 29 |
-| shelter-woodfolk | 0 | 69 wood, 1 clay, 12 earth | 18 wood, 13.8 earth | 31.8 |
+| shelter-woodfolk | 0 | 69 wood, 1 clay, 12 earth | 18 wood, 13.9 earth | 31.9 |
 | commonsfirepit-emberkin | 1 | 18 wood, 270 clay, 28 earth | 18 wood, 66 earth | 84 |
 | commonsfirepit-norman | 1 | 34 wood, 19 stone, 102 earth | 110 wood, 113.6 earth | 223.6 |
 | commonsfirepit-norse | 1 | 55 wood, 72 earth | 55 wood, 73.1 earth | 128.1 |
@@ -97,18 +97,18 @@ fixes for recipes and turned ridges, so the two columns differ only by what chan
 | hovel-emberkin-a | 1 | 25.5 wood, 276.8 clay, 35.5 earth | 26.5 wood, 80.5 earth | 107 |
 | hovel-emberkin-b | 1 | 9 wood, 691.9 clay, 15.5 earth | 14 wood, 120.5 earth | 134.5 |
 | hovel-emberkin-c | 1 | 3.5 wood, 594 clay, 15.5 earth | 4.5 wood, 103.5 earth | 108 |
-| hovel-norman-a | 1 | 91.5 wood, 10 clay, 120.5 earth | 62.5 wood, 141.9 earth | 204.4 |
-| hovel-norman-b | 1 | 75.5 wood, 15 clay, 148.5 earth | 45.5 wood, 180.2 earth | 225.7 |
-| hovel-norman-c | 1 | 21 wood, 42 stone, 36.8 clay, 15.5 earth | 42 wood, 52.5 stone, 119.9 earth | 214.4 |
-| hovel-norse-a | 1 | 117.5 wood, 164.5 earth | 109.5 wood, 117.3 earth | 226.8 |
+| hovel-norman-a | 1 | 91.5 wood, 10 clay, 120.5 earth | 62.5 wood, 142.1 earth | 204.6 |
+| hovel-norman-b | 1 | 75.5 wood, 15 clay, 148.5 earth | 45.5 wood, 180.6 earth | 226.1 |
+| hovel-norman-c | 1 | 21 wood, 42 stone, 36.8 clay, 15.5 earth | 42 wood, 52.5 stone, 120.2 earth | 214.7 |
+| hovel-norse-a | 1 | 117.5 wood, 164.5 earth | 109.5 wood, 117.7 earth | 227.2 |
 | hovel-norse-b | 1 | 481 wood, 15.5 earth | 218 wood, 15.5 earth | 233.5 |
-| hovel-norse-c | 1 | 72 wood, 267.5 earth | 74 wood, 126.3 earth | 200.3 |
-| hovel-woodfolk-a | 1 | 75 wood, 11.3 clay, 235.5 earth | 76 wood, 122.6 earth | 198.6 |
-| hovel-woodfolk-b | 1 | 3.5 wood, 15.5 clay, 192.5 earth | 5 wood, 106.5 earth | 111.5 |
-| hovel-woodfolk-c | 1 | 31.5 wood, 15.3 clay, 191.5 earth | 32.5 wood, 113.4 earth | 145.9 |
+| hovel-norse-c | 1 | 72 wood, 267.5 earth | 74 wood, 126.5 earth | 200.5 |
+| hovel-woodfolk-a | 1 | 75 wood, 11.3 clay, 235.5 earth | 76 wood, 122.9 earth | 198.9 |
+| hovel-woodfolk-b | 1 | 3.5 wood, 15.5 clay, 192.5 earth | 5 wood, 106.8 earth | 111.8 |
+| hovel-woodfolk-c | 1 | 31.5 wood, 15.3 clay, 191.5 earth | 32.5 wood, 113.9 earth | 146.4 |
 | headmanshut-emberkin | 1 | 11.8 wood, 901.1 clay, 15.5 earth | 12.8 wood, 149.5 earth | 162.3 |
-| headmanshut-norman | 1 | 101.5 wood, 18.5 clay, 221.5 earth | 107.5 wood, 257.2 earth | 364.7 |
-| headmanshut-norse | 1 | 139 wood, 253.1 earth | 175 wood, 185.3 earth | 360.3 |
+| headmanshut-norman | 1 | 101.5 wood, 18.5 clay, 221.5 earth | 107.5 wood, 257.4 earth | 364.9 |
+| headmanshut-norse | 1 | 139 wood, 253.1 earth | 175 wood, 185.9 earth | 360.9 |
 | headmanshut-woodfolk | 1 | 161 wood, 23 clay, 415.5 earth | 163 wood, 221 earth | 384 |
 
 Some rows went up, and that is the pricing, not the blueprint. Stone is now worth what the
@@ -156,9 +156,9 @@ read in game before calling any of them too dear.
 | house-emberkin-a | 11 x 9 | 105.5 wood, 117.5 earth | 223 | 190 |
 | house-emberkin-b | 9 x 9 | 25 wood, 97.5 earth | 122.5 | 129 |
 | house-emberkin-c | 9 x 11 | 120.5 wood, 98 earth | 218.5 | 188.5 |
-| house-norman-a | 9 x 11 | 244.5 wood, 253.6 earth | 498.1 | 358.5 |
-| house-norman-b | 11 x 9 | 291.5 wood, 250.3 earth | 541.8 | 353.5 |
-| house-norman-c | 9 x 13 | 289.5 wood, 294.9 earth | 584.4 | 396.5 |
+| house-norman-a | 9 x 11 | 244.5 wood, 253.9 earth | 498.4 | 358.5 |
+| house-norman-b | 11 x 9 | 291.5 wood, 250.4 earth | 541.9 | 353.5 |
+| house-norman-c | 9 x 13 | 289.5 wood, 295.1 earth | 584.6 | 396.5 |
 | house-norse-a | 9 x 15 | 485.5 wood, 31 earth | 516.5 | 333.5 |
 | house-norse-b | 11 x 15 | 450.5 wood, 179.1 earth | 629.6 | 394.6 |
 | house-norse-c | 9 x 11 | 362 wood, 31 earth | 393 | 254.5 |
@@ -166,7 +166,7 @@ read in game before calling any of them too dear.
 | house-woodfolk-b | 11 x 11 | 355.5 wood, 129.8 earth | 485.3 | 343.6 |
 | house-woodfolk-c | 11 x 11 | 328.5 wood, 139.6 earth | 468.1 | 305.5 |
 | hall-emberkin | 13 x 11 | 88.5 wood, 154 earth | 242.5 | 252.5 |
-| hall-norman | 13 x 15 | 426 wood, 459.5 earth | 885.5 | 645.5 |
+| hall-norman | 13 x 15 | 426 wood, 459.8 earth | 885.8 | 645.5 |
 | hall-norse | 11 x 15 | 627.5 wood, 31 earth | 658.5 | 415 |
 | hall-woodfolk | 13 x 13 | 591 wood, 170.5 earth | 761.5 | 559.6 |
 | storeshed | 9 x 9 | 299 wood | 299 | 185.5 |
@@ -176,8 +176,8 @@ read in game before calling any of them too dear.
 every pitched building is a row or two longer in roofing (a building with a porch gets the row
 over the porch end only, to keep an odd depth, and hall-norse none, since it would be 17 long).
 That is the whole difference between 0.27.1 and the table above: earth for thatch and sod,
-wood for shingle. Weathering (packed dirt patches in cob, lift bands in rammed earth) moves
-a building by a few earth at most.
+wood for shingle. Weathering (packed and dry packed dirt patches in cob, lift bands in rammed
+earth, turned up in 0.27.3) moves a building by a few earth at most.
 
 0.27.1 dressed these and every one went up. Three things cost it:
 
