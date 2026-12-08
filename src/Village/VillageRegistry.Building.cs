@@ -21,6 +21,9 @@ namespace FoundriesFrontiers
         private BuildingCatalogue Buildings
             => sapi?.ModLoader.GetModSystem<BuildingCatalogue>();
 
+        /// <summary>Why the last building StartBuild chose was wanted, for the log line. Server thread only.</summary>
+        private string lastBuildWhy;
+
         // --- choosing and siting -------------------------------------------------------
 
         /// <summary>
@@ -51,25 +54,40 @@ namespace FoundriesFrontiers
             // giving up when it would not fit meant a village that wanted a workshop its
             // claim had no flat ground for asked for the same workshop every day forever,
             // and never built the cottage it could have put up instead.
-            List<BuildingPlan> ranked = catalogue.RankFor(village, p => CountBuilt(village, p));
-            ranked = AfterAGiveUp(village, ranked);
+            // What the village is short of, then its culture's buildings that answer it
+            // (the D5 planner). A building nobody needs is not on the list at all.
+            List<PlannedBuilding> wanted = PlanBuildings(village);
+            var whyOf = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            HashSet<string> waitedOut = WaitedOutRecently(village);
+            var urgent = new HashSet<BuildingPlan>();
+            foreach (PlannedBuilding w in wanted)
+            {
+                whyOf[w.Plan.Code] = w.Why;
+                if (IsUrgent(w, waitedOut)) urgent.Add(w.Plan);
+            }
+            List<BuildingPlan> ranked = OrderToTry(village, wanted);
+            lastBuildWhy = null;
 
             // Replacing a building the village has outgrown shares the one build slot with
             // putting up something new, and goes first when the village can pay for it now:
             // a village that has just reached a tier should live in that tier's houses, not
-            // in shelters with hovels beside them. Except when its best new idea answers a
-            // need nothing serves at all, which is a village with nowhere to cook or store
-            // things, and that comes first. An upgrade it cannot pay for yet goes after the new
-            // buildings it can pay for, and before the ones it cannot: saving for a hovel in
-            // place of a shelter is a better use of the slot than saving for a hovel beside
-            // it, but not better than building something today. One it waited out and gave
-            // up on is skipped for the waiting window, like a new building would be.
-            bool urgentNew = ranked.Count > 0 && NothingServes(village, ranked[0].Manifest.Need);
+            // in shelters with hovels beside them. Except when the village needs something
+            // urgently: people without a bed, or nowhere at all to cook or store things. That
+            // is read from the planner's answers before anything is reordered, so an urgent
+            // house waited out once is still urgent and never hands the slot to an upgrade
+            // that takes a bed down while people sleep outside.
+            //
+            // An upgrade it cannot pay for yet goes after the new buildings it can pay for,
+            // and before the ones it cannot, urgent ones excepted: saving for a hovel in place
+            // of a shelter is a better use of the slot than saving for a hovel beside it, but
+            // not better than building something today. One it waited out and gave up on is
+            // skipped for the waiting window, like a new building would be.
+            bool urgentNew = urgent.Count > 0;
             string upgradeError = null;
             if (!urgentNew)
             {
                 VillageBuildSite upgrade = TryStartAnUpgrade(village, true, out upgradeError);
-                if (upgrade != null) return upgrade;
+                if (upgrade != null) { lastBuildWhy = "replacing what it has outgrown"; return upgrade; }
             }
 
             string firstError = null;
@@ -79,31 +97,39 @@ namespace FoundriesFrontiers
             var cannotPayYet = new List<BuildingPlan>();
             foreach (BuildingPlan plan in ranked)
             {
-                if (hasUpgrades && !BuildingCatalogue.CanAfford(village, plan)) { cannotPayYet.Add(plan); continue; }
+                // An urgent building is never put behind an upgrade, paid for or not: saving
+                // for a house while people are homeless beats pulling a shelter down.
+                if (hasUpgrades && !urgent.Contains(plan) && !BuildingCatalogue.CanAfford(village, plan)) { cannotPayYet.Add(plan); continue; }
                 VillageBuildSite site = StartBuild(village, plan, out error);
-                if (site != null) return site;
+                if (site != null) { whyOf.TryGetValue(plan.Code, out lastBuildWhy); return site; }
                 if (firstError == null) firstError = error;
             }
 
             {
                 // Affordable ones again only if they were not tried above.
-                string e1 = null;
+                string e1 = null, e2 = null;
                 VillageBuildSite upgrade = urgentNew ? TryStartAnUpgrade(village, true, out e1) : null;
-                if (upgrade != null) return upgrade;
-                upgrade = TryStartAnUpgrade(village, false, out string e2);
-                if (upgrade != null) return upgrade;
+                if (upgrade == null) upgrade = TryStartAnUpgrade(village, false, out e2);
+                if (upgrade != null) { lastBuildWhy = "replacing what it has outgrown"; return upgrade; }
                 upgradeError ??= e1 ?? e2;
             }
 
             foreach (BuildingPlan plan in cannotPayYet)
             {
                 VillageBuildSite site = StartBuild(village, plan, out error);
-                if (site != null) return site;
+                if (site != null) { whyOf.TryGetValue(plan.Code, out lastBuildWhy); return site; }
                 if (firstError == null) firstError = error;
             }
 
-            error = firstError ?? upgradeError
-                 ?? (ranked.Count == 0 ? village.Name + " wants nothing it knows how to build at tier " + village.Tier + "." : null);
+            if (firstError == null && upgradeError == null && ranked.Count == 0)
+            {
+                // Not "needs nothing" when people are homeless and every house is at its cap.
+                HousingDemand(village, out int bedsShort, out _);
+                firstError = bedsShort > 0
+                    ? village.Name + " is short " + bedsShort + " bed(s), but every house it can build at tier " + village.Tier + " is at its cap."
+                    : village.Name + " needs nothing it knows how to build at tier " + village.Tier + " (/ff village plan says why).";
+            }
+            error = firstError ?? upgradeError;
             return null;
         }
 
@@ -163,8 +189,8 @@ namespace FoundriesFrontiers
         ///
         /// This is the smallest piece of autonomy that makes the phase testable: a
         /// village left alone with a builder in it will start putting something up
-        /// tomorrow rather than waiting for a command. The real decision, which weighs a
-        /// village's needs against what it is short of, is the brain's job in Phase D.
+        /// tomorrow rather than waiting for a command. What it builds is the planner's
+        /// answer (VillageRegistry.Planner.cs): the village's shortages, not a standing list.
         /// </summary>
         public void ConsiderBuilding(Village village)
         {
@@ -187,7 +213,7 @@ namespace FoundriesFrontiers
             VillageBuildSite site = StartBuild(village, out string error);
             if (site != null)
             {
-                sapi.Logger.Notification("[F&F] {0} has decided to build {1}.", village.Name, site.PlanCode);
+                sapi.Logger.Notification("[F&F] {0} has decided to build {1}: {2}.", village.Name, site.PlanCode, lastBuildWhy ?? "no reason recorded");
             }
             else if (error != null)
             {
@@ -281,16 +307,7 @@ namespace FoundriesFrontiers
         {
             if (village?.BuildSites == null || ranked == null || ranked.Count < 2) return ranked;
 
-            double now = sapi.World.Calendar.TotalDays;
-            double window = FFConfig.Current.Build.WaitingGiveUpDays;
-
-            var gaveUpOn = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            foreach (VillageBuildSite s in village.BuildSites)
-            {
-                if (!s.GaveUpWaiting || s.AbandonedTotalDays < 0) continue;
-                double ago = now - s.AbandonedTotalDays;
-                if (ago >= 0 && ago < window) gaveUpOn.Add(s.PlanCode ?? "");
-            }
+            HashSet<string> gaveUpOn = WaitedOutRecently(village);
             if (gaveUpOn.Count == 0) return ranked;
 
             var affordable = new List<BuildingPlan>();
@@ -306,6 +323,23 @@ namespace FoundriesFrontiers
             affordable.AddRange(rest);
             affordable.AddRange(last);
             return affordable;
+        }
+
+        /// <summary>Plan codes the village gave up waiting to afford inside the waiting window.</summary>
+        private HashSet<string> WaitedOutRecently(Village village)
+        {
+            var gaveUpOn = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            if (village?.BuildSites == null) return gaveUpOn;
+
+            double now = sapi.World.Calendar.TotalDays;
+            double window = FFConfig.Current.Build.WaitingGiveUpDays;
+            foreach (VillageBuildSite s in village.BuildSites)
+            {
+                if (!s.GaveUpWaiting || s.AbandonedTotalDays < 0) continue;
+                double ago = now - s.AbandonedTotalDays;
+                if (ago >= 0 && ago < window) gaveUpOn.Add(s.PlanCode ?? "");
+            }
+            return gaveUpOn;
         }
 
         public static int OpenSites(Village village)

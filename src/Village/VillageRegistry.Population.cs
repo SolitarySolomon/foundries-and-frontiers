@@ -224,7 +224,15 @@ namespace FoundriesFrontiers
                 return "somebody arrived " + (today - v.LastNewcomerDay) + " day(s) ago";
 
             if (SpareBeds(v) <= 0) return "no spare bed";
+            return NewcomerFoodShort(v);
+        }
 
+        /// <summary>
+        /// Why the stores could not take one more mouth, or null if they could: food for
+        /// everybody and the newcomer for the configured number of days.
+        /// </summary>
+        private string NewcomerFoodShort(Village v)
+        {
             float days = Math.Max(0f, PopCfg.NewcomerFoodDays);
             float need = (DailyFood(v) + FoodPerAdult) * days;
             if (!v.Ledger.CanAfford(EnumVillageResource.Food, need))

@@ -259,6 +259,12 @@ namespace FoundriesFrontiers
                         .WithArgs(sapi.ChatCommands.Parsers.OptionalInt("id", 0))
                         .HandleWith(args => OnVillagePeople(sapi, args))
                     .EndSubCommand()
+                    .BeginSubCommand("plan")
+                        .WithDescription("What the village wants to build next and why, and what it will not. /ff village plan [id]")
+                        .RequiresPlayer()
+                        .WithArgs(sapi.ChatCommands.Parsers.OptionalInt("id", 0))
+                        .HandleWith(args => OnVillagePlan(sapi, args))
+                    .EndSubCommand()
                     .BeginSubCommand("freejobs")
                         .WithDescription("Let the village move its loaded villagers between jobs, including ones placed by /ff spawn. /ff village freejobs [id]")
                         .RequiresPlayer()
@@ -1443,7 +1449,7 @@ namespace FoundriesFrontiers
                     // it has, because a village with four shelters against a cap of two
                     // otherwise reads as the village ignoring its own manifest. The count
                     // is every site not abandoned, the same one the village's own choice
-                    // (RankFor) refuses at.
+                    // (PlanBuildings) refuses at.
                     string over = "";
                     int count = VillageRegistry.CountBuilt(v, plan);
                     int max = plan.Manifest?.MaxPerVillage ?? 0;
@@ -1718,6 +1724,13 @@ namespace FoundriesFrontiers
             Village v = LedgerTarget(sapi, args, (int)args[0], out string error);
             if (v == null) return TextCommandResult.Error(error);
             return TextCommandResult.Success("--- " + v.Name + " ---\n" + Registry(sapi).DescribePopulation(v));
+        }
+
+        private static TextCommandResult OnVillagePlan(ICoreServerAPI sapi, TextCommandCallingArgs args)
+        {
+            Village v = LedgerTarget(sapi, args, (int)args[0], out string error);
+            if (v == null) return TextCommandResult.Error(error);
+            return TextCommandResult.Success("--- " + v.Name + " ---\n" + Registry(sapi).DescribePlan(v));
         }
 
         private static TextCommandResult OnVillageFreeJobs(ICoreServerAPI sapi, TextCommandCallingArgs args)

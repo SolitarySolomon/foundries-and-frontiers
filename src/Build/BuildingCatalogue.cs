@@ -705,7 +705,7 @@ namespace FoundriesFrontiers
         /// <see cref="BuildingManifest.UpgradesTo"/>, built by the village's culture, of a
         /// higher tier than it and no higher than the village's, and under their own cap
         /// (a null <paramref name="countBuilt"/> ignores the caps). Ordered the way
-        /// <see cref="RankFor"/> orders variants of one need: higher tier, then fewer already
+        /// the planner (VillageRegistry.PlanBuildings) orders variants of one need: higher tier, then fewer already
         /// built, then the village's own taste.
         /// </summary>
         public List<BuildingPlan> UpgradeTargets(Village village, BuildingPlan from, System.Func<BuildingPlan, int> countBuilt)
@@ -841,92 +841,6 @@ namespace FoundriesFrontiers
         // --- choosing ------------------------------------------------------------------
 
         /// <summary>
-        /// What this village should put up next, or null if there is nothing it both
-        /// wants and can build.
-        ///
-        /// Housing first, because population growth is gated on beds and a village with
-        /// nowhere to sleep cannot grow into anything. Then workshops, then the rest.
-        /// Affordability is checked last on purpose: a village that wants a house it
-        /// cannot afford should be saving up for a house, not quietly building a shed.
-        ///
-        /// **This is a placeholder and Phase D's build planner replaces it rather than
-        /// extending it.** It ranks a standing need list with no notion of what the
-        /// village is actually short of, which is the entire job of D1 and D5.
-        ///
-        /// What it does do is stop wanting the same thing forever. Ranking need alone
-        /// meant housing outscored everything on every pass, so unless a manifest set
-        /// MaxPerVillage on a house the village built houses until the end of time and
-        /// never put up a single workshop. Each building already standing pushes its own
-        /// need down, so a village works through one of each before doubling up.
-        /// </summary>
-        public BuildingPlan ChooseFor(Village village, System.Func<BuildingPlan, int> countBuilt)
-        {
-            List<BuildingPlan> ranked = RankFor(village, countBuilt);
-            return ranked.Count == 0 ? null : ranked[0];
-        }
-
-        /// <summary>
-        /// Every building this village would put up, best first.
-        ///
-        /// A list rather than a single answer because wanting something and being able to
-        /// put it anywhere are different questions, and the second one is answered by the
-        /// siting code long after this has made its choice. A village whose best idea will
-        /// not fit on its ground should build its second best idea, not stand still.
-        /// </summary>
-        public List<BuildingPlan> RankFor(Village village, System.Func<BuildingPlan, int> countBuilt)
-        {
-            var ranked = new List<BuildingPlan>();
-            if (village == null) return ranked;
-
-            // How many buildings answer each need already. Counted across the whole
-            // catalogue first, because two plans can answer the same need and a village
-            // with a hovel does not need a second one just because the log house it has
-            // never built is a different entry.
-            var servingNeed = new int[Enum.GetValues(typeof(EnumBuildingNeed)).Length];
-            foreach (BuildingPlan plan in plans.Values)
-            {
-                if (plan.Manifest == null || !plan.Listed) continue;
-                servingNeed[(int)plan.Manifest.Need] += countBuilt?.Invoke(plan) ?? 0;
-            }
-
-            var scored = new List<KeyValuePair<int, BuildingPlan>>();
-
-            foreach (BuildingPlan plan in plans.Values)
-            {
-                if (plan.Manifest == null || !plan.Listed) continue;
-                if (plan.Manifest.Tier > village.Tier) continue;
-                if (!plan.BuiltBy(village.CultureCode)) continue;
-
-                int built = countBuilt?.Invoke(plan) ?? 0;
-                if (plan.Manifest.MaxPerVillage > 0 && built >= plan.Manifest.MaxPerVillage) continue;
-
-                // Never put up something the village would pull down again at once: a tier
-                // 1 village that ranked a shelter would build it, then replace it with a hovel.
-                // Asked without the targets' caps: a campfire whose commons firepit is built
-                // and at its cap has no target left, and would otherwise be ranked and put up
-                // again beside the firepit that replaced it.
-                if (UpgradeTargets(village, plan, null).Count > 0) continue;
-
-                // Lower need value is more urgent, and a higher tier building of the same
-                // need beats a lower one, so a village stops putting up hovels once it
-                // knows how to build a house. Then every building already answering this
-                // need takes the need down a step, which is what lets a lower ranked need
-                // with nothing serving it overtake a well served higher one.
-                int score = (10 - (int)plan.Manifest.Need) * 100
-                          + plan.Manifest.Tier * 10
-                          - servingNeed[(int)plan.Manifest.Need] * 40
-                          - built
-                          + Taste(village, plan);
-
-                scored.Add(new KeyValuePair<int, BuildingPlan>(score, plan));
-            }
-
-            scored.Sort((a, b) => b.Key.CompareTo(a.Key));
-            foreach (var kv in scored) ranked.Add(kv.Value);
-            return ranked;
-        }
-
-        /// <summary>
         /// This village's own preference between buildings that are otherwise equal.
         ///
         /// **Without it, variants are pointless.** Three hovels that answer the same need
@@ -945,7 +859,7 @@ namespace FoundriesFrontiers
         /// toward its favourite for the first few and then spreads out, which reads as a
         /// place with a local style rather than a place with one house repeated.
         /// </summary>
-        private static int Taste(Village village, BuildingPlan plan)
+        internal static int Taste(Village village, BuildingPlan plan)
         {
             if (village == null || plan?.Code == null) return 0;
 

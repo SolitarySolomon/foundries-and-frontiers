@@ -668,7 +668,7 @@ Nothing in Phase D can place a building until this exists.
       *0.23.0: the readout exists* (`/ff village people`): starvation, homelessness,
       profession gap and room to grow, scored on that scale. Exposure is not scored until
       E10 measures heat, and upgrade is not scored until D5 has a planner to read it. It
-      informs the labour allocator; the build choice still runs on `ChooseFor`.
+      informs the labour allocator and, from 0.25.0, the build planner (D5).
 - [ ] **D2 · Daily tick:** one server pass per in-game day per loaded village, hung off the
       calendar's day boundary. *Test:* `/ff skip 5`, log narrates five days of decisions.
 - [ ] **D3 · Grid and streets:** 7-block cells, 2-block streets, 8-cell modules, street
@@ -686,7 +686,11 @@ Nothing in Phase D can place a building until this exists.
       district it was sited for, and siting scores pull toward the own district and away
       from the others; 15% of houses go to the farming or crafting district, two at most
       in each. The grid, streets and interior-versus-periphery cells are still not built.
-- [ ] **D5 · Build planner:** need → culture catalogue → affordable → sited → enqueued.
+- [x] **D5 · Build planner:** need → culture catalogue → affordable → sited → enqueued.
+      *0.25.0:* `VillageRegistry.Planner.cs`. Each building is scored by the shortage it
+      answers (beds short 400 each, room to grow 100, first store 300, first fire 250, a
+      trade without a station 250 or 150, first civic 30), then tier, beds, taste and copies
+      built. A building with no reason is not built. `/ff village plan` shows it all.
       **Replaces `BuildingCatalogue.ChooseFor`, it does not extend it.** That method ranks
       a fixed need order with no idea what the village is short of, which is the whole job
       of D1 and this step. 0.12.1 stopped it wanting housing forever, which it did by

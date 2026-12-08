@@ -10,7 +10,48 @@ and this file wins on what is broken.
 
 ---
 
-## Status at 0.24.0 (newest; read this first)
+## Status at 0.25.0 (newest; read this first)
+
+The build planner (BUILD_ORDER D5). A village now builds for what it is short of, not down
+a fixed need list. Code: `src/Village/VillageRegistry.Planner.cs`, called from
+`StartBuild`. `BuildingCatalogue.RankFor`/`ChooseFor` and `NothingServes` are gone.
+**Not run in game.**
+
+- **Every building needs a reason, and nothing is built without one.** `/ff village plan`
+  lists what the village wants in the order it will try them, each with its reason and
+  whether it can pay, then what it could replace, then every building of its culture it is
+  not building and why. The decision log line now carries the reason too.
+- **Housing** is 400 a villager without a bed, after the beds already going up, read off
+  each schematic by the facility scan's own bed test. With every bed taken and food in store
+  for one more mouth, 100 (room to grow), because a newcomer needs a spare bed. With a bed
+  spare, nothing: **a village with empty beds no longer builds houses**, where before it
+  built them to the cap. A house whose schematic has no recognisable bed is never chosen.
+- **Storage 300, amenity 250** while nothing of that need is built or going up; nothing
+  after. Nothing measures storage or warmth yet, so this is one of each.
+- **Workshops** 250 when villagers of the trade have no station, 150 when the labour plan
+  wants the trade, nothing once a station is counted or a workshop for it stands or is going
+  up. A workshop with no station of its trade in its schematic is never chosen.
+  `buildings.json` still has no workshops, so this path is untested by anything.
+- **Civic 30** for the first; **defence never**, since nothing measures a threat.
+- **Urgent (250 and up) goes ahead of upgrades**, and an urgent building is never put
+  behind one, paid for or not. Otherwise an upgrade the village can pay for goes first, as
+  before. **An urgent building it just waited out stops being urgent for the waiting
+  window** and queues with the rest; kept urgent, a store costing planks the village could
+  not earn was sited and waited out forever and nothing else was ever built.
+- **Beds a finished house should have and the village cannot count** (a failed fitting, a
+  player's claim, a broken bed) are set against the homeless count, never turned into a
+  spare bed. Without that, one unregistered bed read as a homeless villager forever and the
+  village built houses to the cap. Nothing repairs such a bed yet; a village with one
+  missing and nobody homeless builds around it like any full village.
+
+**First things to check in game:** `/ff village plan` on a new village with two spawned
+villagers: a shelter should be first, "2 villager(s) without a bed". Once everyone has a
+bed and food is in store, one more house and then a newcomer; with a bed spare and nobody
+arriving, no more houses. A village that builds nothing should say why in `/ff village plan`.
+
+---
+
+## Status at 0.24.0
 
 Districts (Corey, December 2026): one farm makes its neighbourhood the farming district and
 most later farms go there; the same for houses and workshops, with a house or two in the

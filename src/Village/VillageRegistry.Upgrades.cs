@@ -139,22 +139,6 @@ namespace FoundriesFrontiers
         }
 
         /// <summary>
-        /// Whether no finished or going-up building answers this need yet. A village with
-        /// nowhere at all to cook or store things builds that before it improves what it has.
-        /// </summary>
-        private bool NothingServes(Village village, EnumBuildingNeed need)
-        {
-            BuildingCatalogue catalogue = Buildings;
-            if (catalogue == null) return false;
-            foreach (BuildingPlan p in catalogue.All)
-            {
-                if (p.Manifest == null || p.Manifest.Need != need) continue;
-                if (CountBuilt(village, p) > 0) return false;
-            }
-            return true;
-        }
-
-        /// <summary>
         /// Sites a replacement for a finished building, on its ground. Public for the
         /// command, which names the building to upgrade.
         /// </summary>
