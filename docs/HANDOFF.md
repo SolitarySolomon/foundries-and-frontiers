@@ -10,7 +10,42 @@ and this file wins on what is broken.
 
 ---
 
-## Status at 0.28.0 (newest; read this first)
+## Status at 0.29.0 (newest; read this first)
+
+The rest of Phase D, and the first of Phase E. Each item's entry in `docs/BUILD_ORDER.md`
+says what was built and what was cut. In short:
+
+- **D6, aptitude.** `config/aptitude.json`, `src/Core/Aptitude.cs`. A villager works their
+  current trade at the rate their trained trade allows (same trade 1, related 0.6 to 0.85,
+  otherwise 0.5, never under 0.3; authored, since nothing in the game says), and is trained
+  in a trade after 14 days of it. `/ff village people` shows who is learning.
+- **D3, streets.** `src/Village/VillageRegistry.Streets.cs`, task `ffpaver`. One route a day
+  from a finished building's door to the nearest street or the square, paved by an idle
+  builder, paid per block. Plain ground only; never a player's path, a plot in use, a claim,
+  ice, clay, a tree. **The pathfinder does not prefer streets**, and the 7-block cell grid is
+  not built.
+- **D4.** Buildings near a street score higher and face it.
+- **D3a, party walls.** `blankSides` in the manifest; a house with one stands against
+  another's blank wall, facing the same way. Only `hovel-emberkin-c` has blank sides (redrawn
+  to face north, blank east and west). Formation files are not built.
+- **D8, churn.** An idle inner field moves out when a house has no room.
+- **E11.** No hostile spawns on a village's buildings, streets and square. Storm spawns are
+  untouched (the engine spawns those by another route).
+- **E13.** A death frees the bed at once, is counted, and is logged with its cause.
+- **E16.** Three observed days with no room and the claim grows by 4, up to the largest
+  tier's claim.
+
+Three review passes ran over D (the first found that no street could ever be laid: the goal
+was inside the ground kept round the storehouse) and one over the E work. **Not run in game.**
+
+**In-game checks, in order.** (1) A village with a storehouse and one finished house: by the
+next day `/ff village info` lists a street, and a builder lays it. (2) A player's stone path
+in the claim is never paved over or built across. (3) `/ff village people` after a forced job
+change shows the learner and a slower work rate. (4) Kill a villager: the day log names the
+cause and the bed is free that night. (5) A night in the village: `/ff village info` counts
+spawns kept off. (6) Emberkin: two Party Wall Houses built side by side, doors the same way.
+
+## Status at 0.28.0
 
 Logging, and D2's day log, at Corey's ask: he opens a world, lets it run, and sends the file.
 `src/Core/FFLog.cs` writes `VintagestoryData/Logs/foundriesfrontiers.log` (the session before

@@ -1379,7 +1379,7 @@ namespace FoundriesFrontiers
                 var cfg = FFConfig.Current.Work;
                 float factor = 1f - cfg.ToolTierSpeedBonus * Villager.ToolTier;
                 factor = Math.Max(cfg.MinWorkTimeFraction, factor);
-                return cfg.SecondsPerBlock * factor / WorkPace(Home);
+                return cfg.SecondsPerBlock * factor / MyPace(Home);
             }
         }
 

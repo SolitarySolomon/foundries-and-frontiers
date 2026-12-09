@@ -994,7 +994,7 @@ namespace FoundriesFrontiers
                     ? ", whose own land claims this village may work in"
                     : ", though LandClaims.FounderClaimsOpen is off, so their claims stop it too")));
             sb.AppendLine("Centre     " + v.Centre);
-            sb.AppendLine("Claim      " + v.ClaimRadius + " blocks, box " + v.ClaimBox);
+            sb.AppendLine("Claim      " + v.ClaimRadius + " blocks" + (v.ExtraClaimRadius > 0 ? " (" + v.ExtraClaimRadius + " of it annexed)" : "") + (v.NoRoomStreak > 0 ? ", " + v.NoRoomStreak + " day(s) running with no room" : "") + ", box " + v.ClaimBox);
             sb.AppendLine("Cairn      " + (v.HasMarker
                 ? new BlockPos(v.MarkerX, v.MarkerY, v.MarkerZ, 0).ToString()
                 : "(gone, /ff village mark puts it back)"));
@@ -1006,6 +1006,8 @@ namespace FoundriesFrontiers
 
             sb.AppendLine(VillageRegistry.DescribeFacilities(v));
             sb.AppendLine("Seed       " + DescribeSeed(v));
+            sb.AppendLine("Streets    " + reg.DescribeStreets(v));
+            sb.AppendLine("Spawns     " + (FFConfig.Current.Spawns.Enabled ? reg.SpawnsRefusedToday(v) + " hostile spawns kept off its ground today" : "suppression is off"));
             sb.AppendLine("Day        " + (int)v.LastSimulatedDay + ", " + v.DaysAtCurrentTier + " day(s) at this tier");
             sb.AppendLine();
             sb.AppendLine(v.Ledger.Describe());

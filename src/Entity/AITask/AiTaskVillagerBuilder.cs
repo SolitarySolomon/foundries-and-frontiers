@@ -164,7 +164,7 @@ namespace FoundriesFrontiers
             }
 
             if (Now < nextBatchAt) return true;
-            nextBatchAt = Now + cfg.SecondsPerBatch / WorkPace(Home);
+            nextBatchAt = Now + cfg.SecondsPerBatch / MyPace(Home);
 
             entity.AnimManager?.StartAnimation("hurt");
 

@@ -76,6 +76,7 @@ namespace FoundriesFrontiers
             api.Event.OnEntityLoaded += OnEntityAppeared;
             api.Event.OnEntitySpawn += OnEntityAppeared;
             api.Event.OnEntityDespawn += OnEntityDespawn;
+            HookSpawns();
         }
 
         // --- the collection --------------------------------------------------------
@@ -849,8 +850,51 @@ namespace FoundriesFrontiers
                 {
                     foreach (VillagePlot p in v.Plots) p.WorkerIds.Remove(villager.EntityId);
                 }
-                if (why == EnumDespawnReason.Death) DevStats.Bump(DevStats.VillagersDied);
+                if (why == EnumDespawnReason.Death)
+                {
+                    DevStats.Bump(DevStats.VillagersDied);
+                    if (v != null) RecordDeath(v, villager, reason.DamageSourceForDeath);
+                }
             }
+        }
+
+        /// <summary>
+        /// A villager killed (E13): their bed and workstation free now rather than at the
+        /// next daily bed check, so whoever needs a bed tonight gets it, and the death goes
+        /// in the day log with what did it. The roster and plot rolls are cleared by the
+        /// caller. What they knew goes with them: if nobody else in the village works or
+        /// was trained in their trade, the log says so, since the job allocator will have
+        /// to train somebody from scratch.
+        /// </summary>
+        private void RecordDeath(Village v, FFVillager villager, DamageSource source)
+        {
+            foreach (VillageFacility f in v.Facilities)
+            {
+                if (f.OwnerEntityId == villager.EntityId) f.OwnerEntityId = 0;
+            }
+
+            v.Deaths++;
+            v.LastDeathDay = sapi.World.Calendar.TotalDays;
+
+            // The cause, not the source: for an arrow the source is the arrow.
+            Entity killer = source?.GetCauseEntity();
+            string cause = source == null ? "unknown causes"
+                : killer != null && killer != villager
+                    ? (killer is EntityPlayer ep ? ep.Player?.PlayerName ?? "a player"
+                       : killer.GetName() ?? killer.Code?.Path ?? "something")
+                    : source.Type.ToString().ToLowerInvariant() + " (" + source.Source.ToString().ToLowerInvariant() + ")";
+
+            EnumTrade trade = villager.Trade;
+            bool knownElsewhere = false;
+            foreach (FFVillager other in LoadedMembers(v.Id))
+            {
+                if (other == villager || other.EntityId == villager.EntityId) continue;
+                if (other.Trade == trade || other.TrainedTrade == trade) { knownElsewhere = true; break; }
+            }
+
+            FFLog.Village(v, FFLog.Cat.People, "{0} the {1} was killed by {2}. {3} people left.{4}",
+                villager.LogName, trade.ToString().ToLowerInvariant(), cause, v.MemberIds.Count,
+                knownElsewhere ? "" : " Nobody loaded knows the trade now.");
         }
 
         /// <summary>
@@ -1324,6 +1368,9 @@ namespace FoundriesFrontiers
             AgePlots(v);
             StockToolRack(v);
             ConsiderBuilding(v);
+            if (observed && !forced) PlanStreets(v);
+            CloseSpawnDay(v);
+            ConsiderAnnexing(v, observed && !forced);
             LogDaySummary(v, eaten, needed, observed, forced);
             OnNewDay?.Invoke(v);
         }
@@ -2887,6 +2934,12 @@ namespace FoundriesFrontiers
 
             v.BuildSites ??= new List<VillageBuildSite>();
             v.DayLog ??= new List<string>();
+            v.Streets ??= new List<long>();
+            v.StreetQueue ??= new List<long>();
+            v.PavedCache = null;
+            v.HousingReserves ??= new List<HousingReserve>();
+            v.HousingReserves.RemoveAll(r => r == null);
+            if (!double.IsFinite(v.LastChurnDay)) v.LastChurnDay = -1e9;
             v.DayLog.RemoveAll(l => l == null);
             v.BuildSites.RemoveAll(s => s == null);
 

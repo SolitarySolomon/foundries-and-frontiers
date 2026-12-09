@@ -31,6 +31,8 @@ namespace FoundriesFrontiers
         private const string AttrBornDay = "ffBornDay";
         private const string AttrLeaving = "ffLeaving";
         private const string AttrTradeFixed = "ffTradeFixed";
+        private const string AttrTrainedTrade = "ffTrainedTrade";
+        private const string AttrTradeSince = "ffTradeSince";
         private const string AttrArrived = "ffArrived";
 
         /// <summary>
@@ -265,6 +267,42 @@ namespace FoundriesFrontiers
         {
             get => (EnumTrade)WatchedAttributes.GetInt(AttrTrade, (int)EnumTrade.Forager);
             set => WatchedAttributes.SetInt(AttrTrade, (int)value);
+        }
+
+        /// <summary>
+        /// The trade this villager is trained in (D6). Not stored until a job change makes it
+        /// differ from <see cref="Trade"/>, so a villager from before 0.29.0 and one who never
+        /// changed job are trained in what they do.
+        /// </summary>
+        public EnumTrade TrainedTrade
+        {
+            get => WatchedAttributes.HasAttribute(AttrTrainedTrade)
+                ? (EnumTrade)WatchedAttributes.GetInt(AttrTrainedTrade)
+                : Trade;
+            set => WatchedAttributes.SetInt(AttrTrainedTrade, (int)value);
+        }
+
+        /// <summary>In-game day the current trade was taken up, or negative for unknown (counted as long practised).</summary>
+        public double TradeSinceDay
+        {
+            get => WatchedAttributes.GetDouble(AttrTradeSince, -1);
+            set => WatchedAttributes.SetDouble(AttrTradeSince, value);
+        }
+
+        /// <summary>
+        /// Share of a trained worker's pace at the current trade, from the aptitude table
+        /// and the days practised (D6). Divides the time a piece of work takes.
+        /// </summary>
+        public float Aptitude
+        {
+            get
+            {
+                EnumTrade trained = TrainedTrade, working = Trade;
+                if (trained == working) return 1f;
+                double since = TradeSinceDay;
+                double days = since < 0 ? double.NaN : (World?.Calendar?.TotalDays ?? since) - since;
+                return FoundriesFrontiers.Aptitude.With(trained, working, double.IsNaN(days) ? 0 : days);
+            }
         }
 
         /// <summary>

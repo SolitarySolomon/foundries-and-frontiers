@@ -94,6 +94,15 @@ namespace FoundriesFrontiers
                 error = "Found no ground in the claim flat and clear enough for a "
                       + kind.ToString().ToLowerInvariant() + ".";
 
+                // E16: a working plot the ground type does not decide. Clay and terrace
+                // ground are what the claim has or has not, and more of the same land
+                // round the edge is no answer to that.
+                if (kind != EnumPlotKind.ClayPit && kind != EnumPlotKind.Terrace && kind != EnumPlotKind.Quarry
+                    && kind != EnumPlotKind.MineHead)
+                {
+                    NoteNoRoom(village, "a " + kind.ToString().ToLowerInvariant());
+                }
+
                 // Said out loud, because "nowhere flat" and "everywhere flat is somebody's
                 // yard" call for different things from whoever is reading the log.
                 if (builtOn > 0)
@@ -1091,6 +1100,9 @@ namespace FoundriesFrontiers
             // Never over a player's land claim, at any height. See LandClaims.
             if (!LandClaims.AreaAllows(village, x - half, z - half, x + half, z + half)) return;
 
+            // Nor on ground a field has just left for houses (D8).
+            if (InHousingReserve(village, x - half, z - half, x + half, z + half)) return;
+
             float score = ScoreSite(kind, x, z, half, out bool usable);
             if (!usable) return;
 
@@ -1310,9 +1322,9 @@ namespace FoundriesFrontiers
         /// of it, and readable. For the building sites, which have the same duty to the
         /// player and until now asked only whether ground was flat and dry.
         /// </summary>
-        public bool IsUnbuiltFootprint(int minX, int minZ, int maxX, int maxZ)
+        public bool IsUnbuiltFootprint(int minX, int minZ, int maxX, int maxZ, Village streetsOf = null)
         {
-            return CheckFootprint(minX, minZ, maxX, maxZ, minX, minZ, out int _) == Footprint.Untouched;
+            return CheckFootprint(minX, minZ, maxX, maxZ, minX, minZ, out int _, streetsOf) == Footprint.Untouched;
         }
 
         /// <summary>
@@ -1336,7 +1348,7 @@ namespace FoundriesFrontiers
         /// A column that cannot be read is not called untouched. An unloaded chunk answers
         /// air, and air is exactly what an untouched meadow looks like from above.
         /// </summary>
-        private Footprint CheckFootprint(int minX, int minZ, int maxX, int maxZ, int cx, int cz, out int centreY)
+        private Footprint CheckFootprint(int minX, int minZ, int maxX, int maxZ, int cx, int cz, out int centreY, Village streetsOf = null)
         {
             centreY = -1;
             IBlockAccessor ba = sapi.World.BlockAccessor;
@@ -1351,13 +1363,31 @@ namespace FoundriesFrontiers
                     int y = Ground.SurfaceAt(ba, probe, x, z, GroundSlack);
                     if (y <= 1) return Footprint.Unreadable;
 
+                    if (x == cx && z == cz) centreY = y;
+
+                    // The village's own street, laid by it, is its to build over (D3): a
+                    // street from a door runs through the room the house holds to grow.
+                    // Only the street block itself is excused: what stands on it is read as
+                    // on any other column.
+                    if (streetsOf != null && IsStreet(streetsOf, x, z) && IsStreetBlock(ba.GetBlock(at.Set(x, y, z))))
+                    {
+                        for (int dy = 1; dy <= 2; dy++)
+                        {
+                            at.Set(x, y + dy, z);
+                            Block b = ba.GetBlock(at);
+                            Column cover = ReadCover(b, b == null || b.Id == 0 ? null : ba.GetBlockEntity(at));
+                            if (cover == Column.Built) return Footprint.Built;
+                            if (cover == Column.Natural) natural = true;
+                        }
+                        continue;
+                    }
+
                     // Built wins over natural wherever it is found, so keep looking past a
                     // berry bush in case there is a cobbled path behind it.
                     Column c = ReadColumn(ba, at, x, y, z);
                     if (c == Column.Built) return Footprint.Built;
                     if (c == Column.Natural) natural = true;
 
-                    if (x == cx && z == cz) centreY = y;
                 }
             }
 

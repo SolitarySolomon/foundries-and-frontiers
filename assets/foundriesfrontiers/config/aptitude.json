@@ -1,0 +1,37 @@
+{
+  "_comment": "How well somebody trained in one trade works at another (BUILD_ORDER D6). A share of a trained worker's pace: 1 is as good as the trade's own, 0.5 takes twice as long. Read from top to bottom: a 'pairs' entry beats a family, a family beats 'otherwise'. Pairs are 'trained>working'. Practice closes the gap: after 'daysToRetrain' days in a new trade a villager counts as trained in it. Other mods may patch any of this.",
+
+  "otherwise": 0.5,
+  "floor": 0.3,
+  "daysToRetrain": 14,
+
+  "families": {
+    "fields":  { "pace": 0.8,  "trades": ["Farmer", "Herder", "Forager", "Forester", "Angler"] },
+    "kitchen": { "pace": 0.8,  "trades": ["Cook", "Preserver", "Miller", "Baker"] },
+    "timber":  { "pace": 0.75, "trades": ["Lumberjack", "Forester", "CharcoalBurner", "Builder"] },
+    "ground":  { "pace": 0.75, "trades": ["Builder", "Quarrier", "Miner", "Mason"] },
+    "fire":    { "pace": 0.7,  "trades": ["FireTender", "CharcoalBurner", "Smith", "Potter", "Cook", "Baker"] },
+    "cloth":   { "pace": 0.8,  "trades": ["Weaver", "Clothier", "Tanner"] },
+    "arms":    { "pace": 0.8,  "trades": ["Spearman", "Archer", "Swordsman"] },
+    "talk":    { "pace": 0.7,  "trades": ["Headman", "Trader", "Healer"] }
+  },
+
+  "pairs": {
+    "Smith>Farmer": 0.4,
+    "Smith>Herder": 0.4,
+    "Potter>Farmer": 0.45,
+    "Healer>Farmer": 0.45,
+    "Trader>Farmer": 0.45,
+    "Forager>Farmer": 0.85,
+    "Herder>Farmer": 0.85,
+    "Farmer>Herder": 0.85,
+    "Farmer>Forager": 0.9,
+    "Lumberjack>Builder": 0.8,
+    "Builder>Lumberjack": 0.8,
+    "Mason>Builder": 0.95,
+    "Builder>Mason": 0.6,
+    "Quarrier>Mason": 0.7,
+    "Miner>Quarrier": 0.9,
+    "Quarrier>Miner": 0.85
+  }
+}

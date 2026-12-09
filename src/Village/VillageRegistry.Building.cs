@@ -140,8 +140,10 @@ namespace FoundriesFrontiers
             if (village == null || plan == null) { error = "Nothing to build."; return null; }
 
             BlockPos where = FindBuildSite(village, plan, out int rotation, out EnumDistrict sitedFor);
+            VillageBuildSite joinPartner = lastJoinPartner;
             if (where == null)
             {
+                if (DistrictOf(plan) == EnumDistrict.Housing) housingHadNoRoom = true;
                 error = "Found nowhere in the claim flat and clear enough for a "
                       + plan.Name + " (" + plan.SizeX + "x" + plan.SizeZ + ").";
                 return null;
@@ -180,6 +182,17 @@ namespace FoundriesFrontiers
             };
 
             village.BuildSites.Add(site);
+            ForgetStreetsUnder(village, site);
+
+            // D3a: built hard against another house's blank wall. Both remember it, so
+            // neither is offered to a third house and neither is upgraded out of shape.
+            if (joinPartner != null && joinPartner.JoinedTo == 0 && rotation == site.Rotation)
+            {
+                site.JoinedTo = joinPartner.Id;
+                joinPartner.JoinedTo = site.Id;
+                FFLog.Village(village, FFLog.Cat.Build, "{0} will build its {1} against the blank wall of its {2} (#{3}).",
+                    village.Name, plan.Name, joinPartner.PlanCode, joinPartner.Id);
+            }
             return site;
         }
 
@@ -210,6 +223,7 @@ namespace FoundriesFrontiers
             }
             if (!hasBuilder) return;
 
+            housingHadNoRoom = false;
             VillageBuildSite site = StartBuild(village, out string error);
             if (site != null)
             {
@@ -218,6 +232,15 @@ namespace FoundriesFrontiers
             else if (error != null)
             {
                 FFLog.VillageVerbose(village, FFLog.Cat.Plan, "{0} is not building: {1}", village.Name, error);
+            }
+
+            // D8: a house that found no room moves an idle inner field out, and is sited
+            // on a later day once the ground is free.
+            if (site == null && housingHadNoRoom && RelocateFieldForHouses(village) == null
+                && !InHousingReserve(village, int.MinValue / 2, int.MinValue / 2, int.MaxValue / 2, int.MaxValue / 2))
+            {
+                // E16: nothing to move out of the way either, so the claim is short of land.
+                NoteNoRoom(village, "a house");
             }
         }
 
@@ -2062,6 +2085,19 @@ namespace FoundriesFrontiers
             ReleaseFillReserve(village, site);
 
             site.State = EnumBuildState.Abandoned;
+
+            // Nothing built: the street under it, taken up when the site was chosen, is
+            // still lying there, so it is the village's street again.
+            // The same rule OverlapsASiteOf uses to free the ground, so the two never disagree.
+            if (site.Placed <= 0 && !(site.Holdup ?? "").StartsWith(UnreachableHoldup)) RestoreStreetsUnder(village, site);
+
+            // A join with nothing built is no join: the partner's blank wall is free again.
+            if (site.JoinedTo != 0 && Math.Max(site.Placed, site.PlacedBeforeRestart) <= 0)
+            {
+                VillageBuildSite partner = SiteById(village, site.JoinedTo);
+                if (partner != null && partner.JoinedTo == site.Id) partner.JoinedTo = 0;
+                site.JoinedTo = 0;
+            }
             site.AbandonedTotalDays = sapi.World.Calendar.TotalDays;
             site.BuilderEntityId = 0;
             site.Holdup = why ?? "";
@@ -2073,6 +2109,9 @@ namespace FoundriesFrontiers
 
         // --- where it goes ---------------------------------------------------------------
 
+        /// <summary>Set by StartBuild when a house found nowhere to stand, for D8's field churn.</summary>
+        private bool housingHadNoRoom;
+
         /// <summary>
         /// Somewhere in the claim a building of this size will stand.
         ///
@@ -2080,6 +2119,7 @@ namespace FoundriesFrontiers
         /// a field can be a bit lumpy and a house cannot. It also stays off the plots, so
         /// a village does not put a cottage in the middle of its own wheat.
         /// </summary>
+
         private BlockPos FindBuildSite(Village village, BuildingPlan plan, out int rotation, out EnumDistrict sitedFor)
         {
             var cfg = FFConfig.Current.Build;
@@ -2096,6 +2136,7 @@ namespace FoundriesFrontiers
 
             BlockPos best = null;
             float bestScore = float.MinValue;
+            int rotation_ = 0;
 
             // Which quarter it goes in, rolled once for the whole search, and where the
             // quarters are, read once rather than per candidate.
@@ -2109,6 +2150,59 @@ namespace FoundriesFrontiers
             // in its place scattered houses across the claim.
             bool districtHasHome = FFConfig.Current.Districts.Enabled && pull > 0
                                 && district != EnumDistrict.None && districts.Has(district);
+
+            lastJoinPartner = null;
+            VillageBuildSite bestPartner = null;
+
+            // D3a: a house with a blank wall is first tried against every other blank wall
+            // in the village, front edges flush, with nothing between. The same tests as
+            // any other site decide whether it stands there, except the gap to that one
+            // neighbour, and it is worth a good walk to the square.
+            string[] myBlank = plan.Manifest?.BlankSides ?? Array.Empty<string>();
+            if (myBlank.Length > 0 && FFConfig.Current.Formations.Enabled)
+            {
+                foreach (VillageBuildSite other in village.BuildSites)
+                {
+                    if (other.JoinedTo != 0) continue;
+                    if (other.State != EnumBuildState.Waiting && other.State != EnumBuildState.Building && other.State != EnumBuildState.Done) continue;
+                    BuildingPlan op = Buildings?.Get(other.PlanCode);
+                    string[] theirBlank = op?.Manifest?.BlankSides;
+                    if (theirBlank == null || theirBlank.Length == 0) continue;
+                    int ow = Math.Max(1, other.SizeX), od = Math.Max(1, other.SizeZ);
+
+                    foreach (string ts in theirBlank)
+                    {
+                        int side = WorldSide(ts, other.Rotation);
+                        if (side < 0) continue;
+                        int facing = (side + 2) % 4;
+                        foreach (string ms in myBlank)
+                        {
+                            int mine = SideIndex(ms);
+                            if (mine < 0) continue;
+                            int turn = ((facing - mine + 4) % 4) * 90;
+                            // A row, not a pair back to back: a join that would turn this
+                            // house away from the one it stands against puts one door on
+                            // the wrong side of the street.
+                            if (turn != ((other.Rotation % 360) + 360) % 360) continue;
+                            if (BuildableTurn(plan, turn) != turn) continue;
+                            int w = Math.Max(1, plan.SizeXFor(sapi.World, turn));
+                            int d = Math.Max(1, plan.SizeZFor(sapi.World, turn));
+                            int x, z;
+                            switch (side)
+                            {
+                                case 0: x = other.X; z = other.Z - d; break;      // their north
+                                case 1: x = other.X + ow; z = other.Z; break;     // their east
+                                case 2: x = other.X; z = other.Z + od; break;     // their south
+                                default: x = other.X - w; z = other.Z; break;     // their west
+                            }
+                            // The claim-edge margin random candidates keep by their reach.
+                            if (Math.Abs(x + w / 2 - village.CentreX) > reach + span / 2
+                                || Math.Abs(z + d / 2 - village.CentreZ) > reach + span / 2) continue;
+                            Consider(x, z, turn, w, d, other, FFConfig.Current.Formations.JoinBonus);
+                        }
+                    }
+                }
+            }
 
             for (int attempt = 0; attempt < cfg.SiteAttempts; attempt++)
             {
@@ -2130,13 +2224,25 @@ namespace FoundriesFrontiers
                 // is placed facing north, and asking CanFace only after siting meant a 5x11
                 // plan passed the overlap test as 11 by 5 and was then built 5 by 11, six
                 // blocks into whatever was next to it.
-                int turn = BuildableTurn(plan, FacingFrom(village, x, z));
+                int turn = BuildableTurn(plan, FacingStreet(village, x, z) ?? FacingFrom(village, x, z));
                 int w = Math.Max(1, plan.SizeXFor(sapi.World, turn));
                 int d = Math.Max(1, plan.SizeZFor(sapi.World, turn));
 
-                turn = BuildableTurn(plan, FacingFrom(village, x + w / 2, z + d / 2));
+                turn = BuildableTurn(plan, FacingStreet(village, x + w / 2, z + d / 2) ?? FacingFrom(village, x + w / 2, z + d / 2));
                 w = Math.Max(1, plan.SizeXFor(sapi.World, turn));
                 d = Math.Max(1, plan.SizeZFor(sapi.World, turn));
+
+                Consider(x, z, turn, w, d, null, 0f);
+            }
+
+            lastJoinPartner = bestPartner;
+            rotation = rotation_;
+            return best;
+
+            // Every test a site has to pass, and its score. A partner is the one building
+            // it may stand against with no gap.
+            void Consider(int x, int z, int turn, int w, int d, VillageBuildSite partner, float bonus)
+            {
 
                 // A building that will be upgraded is sited with room for what it becomes,
                 // centred as the upgrade will centre it, so the upgrade keeps the full gap
@@ -2146,17 +2252,20 @@ namespace FoundriesFrontiers
                 int rx = x - g.West, rz = z - g.North;
                 int rw = w + g.West + g.East, rd = d + g.North + g.South;
 
-                if (Overlapping(village, rx, rz, rx + rw - 1, rz + rd - 1) != null) continue;
-                if (OverlapsASite(village, rx, rz, rw, rd)) continue;
+                if (Overlapping(village, rx, rz, rx + rw - 1, rz + rd - 1) != null) return;
+                if (OverlapsASite(village, rx, rz, rw, rd, except: partner)) return;
+
+                // The partner is only excused its gap, not its footprint.
+                if (partner != null && OverlapsASiteOf(village, x, z, w, d, margin: 0, reserve: false)) return;
 
                 // The plots code has always guarded these and this did not, so a village
                 // could put a cottage on top of its own storehouse.
-                if (CoversAFixture(village, rx, rz, rx + rw - 1, rz + rd - 1)) continue;
+                if (CoversAFixture(village, rx, rz, rx + rw - 1, rz + rd - 1)) return;
 
                 // Never on a player's land claim, at any height. Terracing, clearing and
                 // settling all work inside these columns. The canopy clearing reaches
                 // further out and asks block by block.
-                if (!LandClaims.AreaAllows(village, rx, rz, rx + rw - 1, rz + rd - 1)) continue;
+                if (!LandClaims.AreaAllows(village, rx, rz, rx + rw - 1, rz + rd - 1)) return;
 
                 int minY = int.MaxValue, maxY = int.MinValue;
                 bool usable = true;
@@ -2185,20 +2294,23 @@ namespace FoundriesFrontiers
                     if (y > maxY) maxY = y;
                 }
 
-                if (!usable) continue;
-                if (maxY - minY > cfg.FlatnessTolerance) continue;
+                if (!usable) return;
+                if (maxY - minY > cfg.FlatnessTolerance) return;
+
+                // Joined houses share a floor line, or the wall between them has a step in it.
+                if (partner != null && minY != partner.Y) return;
 
                 // Inside the claim vertically as well. The search only ever bounded x and
                 // z, so a house on a steep hillside could stand above or below the claim
                 // box while every other system, the facility scan among them, believed it
                 // was inside.
                 int height = Math.Max(1, plan.SizeY);
-                if (!village.Contains(new BlockPos(x, minY, z, 0))) continue;
-                if (!village.Contains(new BlockPos(x + w - 1, minY + height - 1, z + d - 1, 0))) continue;
+                if (!village.Contains(new BlockPos(x, minY, z, 0))) return;
+                if (!village.Contains(new BlockPos(x + w - 1, minY + height - 1, z + d - 1, 0))) return;
                 if (rw != w || rd != d)
                 {
-                    if (!village.Contains(new BlockPos(rx, minY, rz, 0))) continue;
-                    if (!village.Contains(new BlockPos(rx + rw - 1, minY, rz + rd - 1, 0))) continue;
+                    if (!village.Contains(new BlockPos(rx, minY, rz, 0))) return;
+                    if (!village.Contains(new BlockPos(rx + rw - 1, minY, rz + rd - 1, 0))) return;
                 }
 
                 // And inside the facility band, which is narrower than the claim box
@@ -2206,7 +2318,7 @@ namespace FoundriesFrontiers
                 // 24 below the centre was built, counted as built, and never had its bed
                 // or hearth filed, so it housed nobody.
                 FacilityBand(village, out int bandMin, out int bandMax);
-                if (minY < bandMin || minY + height - 1 > bandMax) continue;
+                if (minY < bandMin || minY + height - 1 > bandMax) return;
 
                 // Near the centre and flat. A village grows outward from its square, so
                 // wanting to be close to it is most of what makes a settlement read as one
@@ -2220,26 +2332,58 @@ namespace FoundriesFrontiers
                 if (districtHasHome) score += (float)Math.Sqrt(dx * dx + dz * dz) * 0.67f;
                 score += DistrictScore(districts, district, x + w / 2, z + d / 2, pull);
 
+                // D4: buildings belong on the streets, fields further out. A site a street
+                // can be seen from is worth some walking.
+                if (FacingStreet(village, x + w / 2, z + d / 2) != null) score += FFConfig.Current.Streets.StreetPull;
+                score += bonus;
+
                 // Only a candidate that would win is worth reading block by block. The
                 // walk is the expensive part of this, and doing it after the cheap tests
                 // and the score keeps it to a handful of footprints a day.
-                if (score <= bestScore) continue;
+                if (score <= bestScore) return;
 
-                if (!FootprintIsFree(x, minY, z, w, d, height, cfg.FlatnessTolerance)) continue;
+                if (!FootprintIsFree(x, minY, z, w, d, height, cfg.FlatnessTolerance)) return;
 
                 // FootprintIsFree reads the volume the house will fill. This reads the
                 // ground under it, column by column, the same test plot siting uses, so a
                 // player's paved yard is refused as a house site as well as a field.
-                if (!IsUnbuiltFootprint(x, z, x + w - 1, z + d - 1)) continue;
+                if (!IsUnbuiltFootprint(x, z, x + w - 1, z + d - 1, village)) return;
 
                 {
                     bestScore = score;
                     best = new BlockPos(x, minY, z, 0);
-                    rotation = turn;
+                    rotation_ = turn;
+                    bestPartner = partner;
                 }
             }
+        }
 
-            return best;
+        /// <summary>Set by FindBuildSite: the house the chosen site stands against, if any (D3a).</summary>
+        private VillageBuildSite lastJoinPartner;
+
+        /// <summary>North 0, east 1, south 2, west 3; -1 for anything else.</summary>
+        private static int SideIndex(string side)
+        {
+            switch ((side ?? "").Trim().ToLowerInvariant())
+            {
+                case "north": return 0;
+                case "east": return 1;
+                case "south": return 2;
+                case "west": return 3;
+                default: return -1;
+            }
+        }
+
+        /// <summary>
+        /// Which world side a blueprint side ends up on at this turn. Schematics are drawn
+        /// facing north and a turn is clockwise, so 90 puts north on the east.
+        /// </summary>
+        private static int WorldSide(string side, int rotation)
+        {
+            int i = SideIndex(side);
+            if (i < 0) return -1;
+            int r = ((rotation % 360) + 360) % 360 / 90;
+            return (i + r) % 4;
         }
 
         /// <summary>

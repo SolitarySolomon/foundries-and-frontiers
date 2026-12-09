@@ -224,6 +224,12 @@ namespace FoundriesFrontiers
         /// </summary>
         [JsonProperty] public string Holdup = "";
 
+        /// <summary>Whether a street has been laid out from this building's door (D3), or tried and found impossible.</summary>
+        [JsonProperty] public bool Streeted;
+
+        /// <summary>The site this one is built hard against, blank wall to blank wall (D3a), or 0.</summary>
+        [JsonProperty] public int JoinedTo;
+
         [JsonIgnore] public BlockPos Origin => new BlockPos(X, Y, Z, 0);
 
         [JsonIgnore] public bool IsOpen => State == EnumBuildState.Waiting || State == EnumBuildState.Building;

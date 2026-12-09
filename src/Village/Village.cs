@@ -221,6 +221,33 @@ namespace FoundriesFrontiers
         /// </summary>
         [JsonProperty] public List<string> DayLog = new List<string>();
 
+        /// <summary>Paved street columns, packed x and z (VillageRegistry.PackColumn). D3.</summary>
+        [JsonProperty] public List<long> Streets = new List<long>();
+
+        /// <summary>Street columns laid out and waiting for a builder to pave them, in route order.</summary>
+        [JsonProperty] public List<long> StreetQueue = new List<long>();
+
+        /// <summary>Streets as a set, built on first use from <see cref="Streets"/>.</summary>
+        [JsonIgnore] public HashSet<long> PavedCache;
+
+        /// <summary>Last in-game day a field was moved out to make room for houses (D8).</summary>
+        [JsonProperty] public double LastChurnDay = -1e9;
+
+        /// <summary>Blocks added to the tier's claim radius by annexing (E16).</summary>
+        [JsonProperty] public int ExtraClaimRadius;
+
+        /// <summary>Observed days in a row on which it looked for room and found none (E16).</summary>
+        [JsonProperty] public int NoRoomStreak;
+
+        /// <summary>How many of its people have been killed (E13). Not departures, not unloads.</summary>
+        [JsonProperty] public int Deaths;
+
+        /// <summary>The day of the last death, for the readout; -1 for never.</summary>
+        [JsonProperty] public double LastDeathDay = -1;
+
+        /// <summary>Ground a field left for houses, kept off the plot search for a while (D8).</summary>
+        [JsonProperty] public List<HousingReserve> HousingReserves = new List<HousingReserve>();
+
         /// <summary>
         /// Made tools waiting at the storehouse for whoever needs one.
         ///
@@ -327,7 +354,12 @@ namespace FoundriesFrontiers
                 int[] byTier = FFConfig.Current.Village.ClaimRadiusByTier;
                 if (byTier == null || byTier.Length == 0) return 32;
                 int t = GameMath.Clamp(System.Math.Max(Tier, PeakTier), 0, byTier.Length - 1);
-                return byTier[t];
+
+                // Land taken in when it ran out of room (E16), never past the largest
+                // tier's claim, which is what founding spaces villages for.
+                int largest = 0;
+                foreach (int r in byTier) largest = System.Math.Max(largest, r);
+                return System.Math.Max(byTier[t], System.Math.Min(largest, byTier[t] + System.Math.Max(0, ExtraClaimRadius)));
             }
         }
 

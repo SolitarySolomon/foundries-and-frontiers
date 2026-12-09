@@ -30,6 +30,7 @@ namespace FoundriesFrontiers
 
             // Feed ran at the top of the day, before the ledger rolled (SimulateDayUntimed).
             GrowUpChildren(v);
+            Retrain(v);
 
             if (v.IsHungry) ConsiderDeparture(v, today);
             else ConsiderNewcomer(v, today);
@@ -625,7 +626,9 @@ namespace FoundriesFrontiers
                 if (plan.CountOf(EnumTrade.Farmer) * 2 < plan.Adults || plan.CountOf(EnumTrade.Farmer) == 0)
                 {
                     to = EnumTrade.Farmer;
-                    who = PickMovable(v, plan, t => !IsFoodTrade(t), allowLastBuilder: plan.Adults <= 2);
+                    // In a famine whoever farms best goes, not whoever is most spare.
+                    who = PickMovable(v, plan, t => !IsFoodTrade(t), allowLastBuilder: plan.Adults <= 2,
+                                      to: EnumTrade.Farmer, aptitudeFirst: true);
                 }
             }
             else
@@ -643,7 +646,7 @@ namespace FoundriesFrontiers
                     // A village of one or two does not take its food grower off food when it
                     // is fed again, or a lone villager went builder, farmer, builder with
                     // every turn of the stores, dropping a plot and a tool each time.
-                    who = PickMovable(v, plan,
+                    who = PickMovable(v, plan, to: under.Value, aptitudeFirst: false, fromOk:
                         t => plan.CountOf(t) - plan.TargetOf(t) >= 1 && !(plan.Adults <= 2 && IsFoodTrade(t)),
                         allowLastBuilder: false);
                 }
@@ -674,11 +677,13 @@ namespace FoundriesFrontiers
         /// too small to need one: a lone hungry builder who could not farm and could not
         /// leave was a village hungry for good.
         /// </summary>
-        private FFVillager PickMovable(Village v, LabourPlan plan, System.Func<EnumTrade, bool> fromOk, bool allowLastBuilder)
+        private FFVillager PickMovable(Village v, LabourPlan plan, System.Func<EnumTrade, bool> fromOk, bool allowLastBuilder,
+                                       EnumTrade to, bool aptitudeFirst)
         {
             LabourPlan counts = plan;
             FFVillager best = null;
             int bestSurplus = int.MinValue;
+            float bestApt = -1f;
             foreach (FFVillager m in plan.Workers)
             {
                 if (m.TradeFixed) continue;
@@ -691,8 +696,14 @@ namespace FoundriesFrontiers
                     if (holding) continue;
                 }
 
+                // D6: how well they would do the new trade from the start. Somebody going back
+                // to what they trained in is as good as anybody.
                 int surplus = counts.CountOf(m.Trade) - counts.TargetOf(m.Trade);
-                if (surplus > bestSurplus) { bestSurplus = surplus; best = m; }
+                float apt = Aptitude.Base(m.TrainedTrade, to);
+                bool better = aptitudeFirst
+                    ? apt > bestApt + 0.001f || (Math.Abs(apt - bestApt) <= 0.001f && surplus > bestSurplus)
+                    : surplus > bestSurplus || (surplus == bestSurplus && apt > bestApt + 0.001f);
+                if (better) { bestSurplus = surplus; bestApt = apt; best = m; }
             }
             return best;
         }
@@ -736,11 +747,38 @@ namespace FoundriesFrontiers
                 who.GiveTool(null);
             }
 
+            // D6: what they are trained in stays with them, and practice starts today.
+            EnumTrade trained = who.TrainedTrade;
+            who.TrainedTrade = trained;
             who.Trade = to;
+            who.TradeSinceDay = sapi.World.Calendar.TotalDays;
             who.RefreshNameTag();
-            FFLog.Village(v, FFLog.Cat.Labour, "{0} of {1} has gone from {2} to {3}{4}.",
-                NameOf(who), v.Name, from.ToString().ToLowerInvariant(), to.ToString().ToLowerInvariant(), toolNote);
+            float apt = who.Aptitude;
+            FFLog.Village(v, FFLog.Cat.Labour, "{0} of {1} has gone from {2} to {3}{4}. {5}",
+                NameOf(who), v.Name, from.ToString().ToLowerInvariant(), to.ToString().ToLowerInvariant(), toolNote,
+                trained == to ? "It is what they trained in." :
+                "Trained as a " + trained.ToString().ToLowerInvariant() + ", they start at " + (int)Math.Round(apt * 100)
+                + "% of a trained pace and learn it in " + Aptitude.DaysToRetrain.ToString("0.#") + " days.");
             return true;
+        }
+
+        /// <summary>
+        /// D6: somebody who has done a trade long enough counts as trained in it, and from
+        /// then on is as slow at their old one as anybody else would be.
+        /// </summary>
+        private void Retrain(Village v)
+        {
+            double now = sapi.World.Calendar.TotalDays;
+            foreach (FFVillager m in LoadedMembers(v.Id))
+            {
+                if (m.IsChild || m.TrainedTrade == m.Trade) continue;
+                double since = m.TradeSinceDay;
+                if (since >= 0 && now - since < Aptitude.DaysToRetrain) continue;
+                EnumTrade was = m.TrainedTrade;
+                m.TrainedTrade = m.Trade;
+                FFLog.Village(v, FFLog.Cat.Labour, "{0} of {1}, trained as a {2}, is now a trained {3}.",
+                    NameOf(m), v.Name, was.ToString().ToLowerInvariant(), m.Trade.ToString().ToLowerInvariant());
+            }
         }
 
         // --- the needs readout (D1) -----------------------------------------------------
@@ -813,6 +851,17 @@ namespace FoundriesFrontiers
             }
             sb.AppendLine();
 
+            // D6: anybody working a trade they were not trained in, and how far along.
+            var learning = new List<string>();
+            foreach (FFVillager m in LoadedMembers(v.Id))
+            {
+                if (m.IsChild || m.TrainedTrade == m.Trade) continue;
+                learning.Add(NameOf(m) + " (" + m.TrainedTrade.ToString().ToLowerInvariant() + " working as "
+                             + m.Trade.ToString().ToLowerInvariant() + ", " + (int)Math.Round(m.Aptitude * 100) + "%)");
+            }
+            sb.AppendLine("Deaths     " + (v.Deaths == 0 ? "none"
+                : v.Deaths + ", the last on day " + (int)v.LastDeathDay));
+            sb.AppendLine("Learning   " + (learning.Count == 0 ? "nobody: everyone works what they trained in" : string.Join(", ", learning)));
             sb.AppendLine("Needs, most pressing first:");
             var needs = Needs(v);
             if (needs.Count == 0) sb.AppendLine("  nothing pressing");

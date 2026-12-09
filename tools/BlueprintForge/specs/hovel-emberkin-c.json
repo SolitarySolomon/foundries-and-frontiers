@@ -1,7 +1,9 @@
 // Bench 11b, tier 1. Build 7 x 7 x 5, inside 5 x 3. Housing, 1 bed.
-// A rammed earth room with a flat roof and one blank wall: the west wall has no opening, so
-// the next house can be built against it. The door is set two blocks back from the south
-// face at the end of a passage through a thick front wall. A high board shutter to the east.
+// A rammed earth room with a flat roof and two blank walls: east and west have no opening, so
+// the next house can be built against it. The door is set two blocks back from the north
+// face at the end of a passage through a thick front wall. A high board shutter at the back.
+// 0.29.0: turned to face north like every other blueprint, the east shutter moved to the back,
+// so both side walls are blank and two of these stand side by side facing the same way (D3a).
 // North at the top.
 // 0.27.1: windows closed with board shutters and smoke holes roofed over, so the room seals:
 // any hole lets the engine's room check (RoomRegistry) flood out, and then it is no room.
@@ -9,12 +11,15 @@
 // 0.27.1 review: board shutter.
 {
   "code": "hovel-emberkin-c",
-  "manifest": { "name": "Party Wall House", "need": "Housing", "cultures": ["emberkin"], "tier": 1, "quality": 1, "maxPerVillage": 0, "upgradesTo": ["house-emberkin-a", "house-emberkin-b", "house-emberkin-c"] },
+  "manifest": { "name": "Party Wall House", "need": "Housing", "cultures": ["emberkin"], "tier": 1, "quality": 1, "maxPerVillage": 0, "upgradesTo": ["house-emberkin-a", "house-emberkin-b", "house-emberkin-c"], "blankSides": ["east", "west"] },
   "palette": {
     "m": "rammed-light-plain",
-    "D": { "door": "door-solid-oak", "facing": "south" },
-    "H": "bed-wood-head-south",
-    "f": "bed-wood-feet-south",
+    "D": {
+      "door": "door-solid-oak",
+      "facing": "north"
+    },
+    "H": "bed-wood-head-north",
+    "f": "bed-wood-feet-north",
     "j": "planks-oak-ud",
     "a": "rammed-light-thickheavy",
     "g": "rammed-light-thicklight",
@@ -22,40 +27,40 @@
     "o": "rammed-light-thinlight"
   },
   "layers": [
-    [ "aaaaaaa",
-      "aH....a",
-      "af....a",
-      "a.....a",
-      "aaaDaaa",
+    [ "aaa.aaa",
       "aaa.aaa",
-      "aaa.aaa" ],
-    [ "mmmmmmm",
-      "m.....m",
-      "m.....m",
-      "m.....m",
+      "aaaDaaa",
+      "a.....a",
+      "af....a",
+      "aH....a",
+      "aaaaaaa" ],
+    [ "mmm.mmm",
+      "mmm.mmm",
       "mmmDmmm",
+      "m.....m",
+      "m.....m",
+      "m.....m",
+      "mmmmmmm" ],
+    [ "omm.mmm",
       "mmm.mmm",
-      "mmm.mmm" ],
-    [ "ggllmmm",
-      "g.....m",
-      "g.....j",
+      "mmmmmmm",
       "m.....g",
-      "mmmmmmm",
-      "mmm.mmm",
-      "omm.mmm" ],
-    [ "mmmmmmm",
-      "m.....m",
-      "m.....m",
       "g.....m",
+      "g.....m",
+      "gglljmm" ],
+    [ "gmmmmmm",
       "gmmmmmm",
       "gmmmmmm",
-      "gmmmmmm" ],
+      "g.....m",
+      "m.....m",
+      "m.....m",
+      "mmmmmmm" ],
     [ "mmmmmmm",
-      "mmmmmmm",
-      "mmmmmmm",
-      "mmmmmmm",
-      "mmmmmmm",
       "lmmmmmm",
+      "mmmmmmm",
+      "mmmmmmm",
+      "mmmmmmm",
+      "mmmmmmm",
       "mmmmmmm" ]
   ]
 }

@@ -34,6 +34,11 @@ namespace FoundriesFrontiers
         [JsonProperty] public DistrictConfig Districts = new DistrictConfig();
         [JsonProperty] public TierConfig Tiers = new TierConfig();
         [JsonProperty] public LoggingConfig Logging = new LoggingConfig();
+        [JsonProperty] public StreetConfig Streets = new StreetConfig();
+        [JsonProperty] public ChurnConfig Churn = new ChurnConfig();
+        [JsonProperty] public FormationConfig Formations = new FormationConfig();
+        [JsonProperty] public SpawnConfig Spawns = new SpawnConfig();
+        [JsonProperty] public AnnexConfig Annex = new AnnexConfig();
 
         /// <summary>
         /// Tier gates (BUILD_ORDER E1): what a village shows before it moves up a tier on its
@@ -543,6 +548,82 @@ namespace FoundriesFrontiers
             [JsonProperty] public float BedArrivalBlocks = 1.8f;
         }
 
+        /// <summary>Streets (BUILD_ORDER D3): routed from each finished building's door and paved by builders.</summary>
+        public class StreetConfig
+        {
+            [JsonProperty] public bool Enabled = true;
+
+            /// <summary>No new street is laid out while this many columns wait to be paved.</summary>
+            [JsonProperty] public int MaxQueued = 400;
+
+            /// <summary>A new building faces the nearest street within this many blocks, else the square.</summary>
+            [JsonProperty] public int FaceStreetWithin = 12;
+
+            /// <summary>Columns a builder paves in one go before the task ends and is offered again.</summary>
+            [JsonProperty] public int ColumnsPerVisit = 6;
+
+            /// <summary>Seconds per column paved, at a trained, fed builder's pace.</summary>
+            [JsonProperty] public float SecondsPerColumn = 4f;
+
+            /// <summary>Siting score for a building in sight of a street (D4), against about one per block from the square.</summary>
+            [JsonProperty] public float StreetPull = 8f;
+        }
+
+        /// <summary>Houses built against each other on blank walls (BUILD_ORDER D3a).</summary>
+        public class FormationConfig
+        {
+            [JsonProperty] public bool Enabled = true;
+
+            /// <summary>Siting score for standing against another house, against about one per block from the square.</summary>
+            [JsonProperty] public float JoinBonus = 20f;
+        }
+
+        /// <summary>
+        /// Claim spawn suppression (BUILD_ORDER E11): no hostile runtime spawns on a
+        /// village's settled ground. Storm spawns are not affected; the engine spawns those
+        /// by its own route.
+        /// </summary>
+        public class SpawnConfig
+        {
+            [JsonProperty] public bool Enabled = true;
+
+            /// <summary>Blocks round a standing or rising building that count as its ground.</summary>
+            [JsonProperty] public int BuildingMargin = 2;
+
+            /// <summary>Blocks either side of a paved street.</summary>
+            [JsonProperty] public int StreetReach = 2;
+
+            /// <summary>Half the width of the square round the storehouse (or the centre).</summary>
+            [JsonProperty] public int SquareReach = 6;
+        }
+
+        /// <summary>Claim growth (BUILD_ORDER E16).</summary>
+        public class AnnexConfig
+        {
+            [JsonProperty] public bool Enabled = true;
+
+            /// <summary>Observed days in a row with no room before it takes in land.</summary>
+            [JsonProperty] public int DaysBeforeAnnex = 3;
+
+            /// <summary>Blocks the claim grows by each time.</summary>
+            [JsonProperty] public int StepBlocks = 4;
+        }
+
+        /// <summary>Cell churn (BUILD_ORDER D8): an idle inner field moves out when houses have no room.</summary>
+        public class ChurnConfig
+        {
+            [JsonProperty] public bool Enabled = true;
+
+            /// <summary>In-game days between two fields moved.</summary>
+            [JsonProperty] public float DaysBetween = 2f;
+
+            /// <summary>Only a field within this share of the claim radius of the centre is moved.</summary>
+            [JsonProperty] public float InnerShare = 0.5f;
+
+            /// <summary>Days the ground it left is kept for houses.</summary>
+            [JsonProperty] public float ReserveDays = 7f;
+        }
+
         /// <summary>
         /// The mod's own log file, Logs/foundriesfrontiers.log (see FFLog). Made for opening
         /// a world, letting it run, and sending the file over.
@@ -1015,6 +1096,23 @@ namespace FoundriesFrontiers
             if (Districts == null) { Districts = new DistrictConfig(); fixedUp.Add(nameof(Districts)); }
             if (Tiers == null) { Tiers = new TierConfig(); fixedUp.Add(nameof(Tiers)); }
             if (Logging == null) { Logging = new LoggingConfig(); fixedUp.Add(nameof(Logging)); }
+            if (Streets == null) { Streets = new StreetConfig(); fixedUp.Add(nameof(Streets)); }
+            if (!float.IsFinite(Streets.StreetPull)) Streets.StreetPull = 8f;
+            if (Churn == null) { Churn = new ChurnConfig(); fixedUp.Add(nameof(Churn)); }
+            if (Formations == null) { Formations = new FormationConfig(); fixedUp.Add(nameof(Formations)); }
+            if (Spawns == null) { Spawns = new SpawnConfig(); fixedUp.Add(nameof(Spawns)); }
+            if (Annex == null) { Annex = new AnnexConfig(); fixedUp.Add(nameof(Annex)); }
+            Spawns.BuildingMargin = System.Math.Clamp(Spawns.BuildingMargin, 0, 16);
+            Spawns.StreetReach = System.Math.Clamp(Spawns.StreetReach, 0, 8);
+            Spawns.SquareReach = System.Math.Clamp(Spawns.SquareReach, 0, 32);
+            if (!float.IsFinite(Formations.JoinBonus)) Formations.JoinBonus = 20f;
+            if (!float.IsFinite(Churn.DaysBetween) || Churn.DaysBetween < 0) Churn.DaysBetween = 2f;
+            if (!float.IsFinite(Churn.InnerShare)) Churn.InnerShare = 0.5f;
+            if (!float.IsFinite(Churn.ReserveDays) || Churn.ReserveDays < 1) Churn.ReserveDays = 7f;
+            if (Streets.MaxQueued < 0) Streets.MaxQueued = 0;
+            if (Streets.FaceStreetWithin < 0) Streets.FaceStreetWithin = 0;
+            if (Streets.ColumnsPerVisit < 1) Streets.ColumnsPerVisit = 1;
+            if (!float.IsFinite(Streets.SecondsPerColumn) || Streets.SecondsPerColumn < 0.5f) Streets.SecondsPerColumn = 4f;
             Logging.Levels ??= new Dictionary<string, string>();
             if (!float.IsFinite(Logging.RepeatWindowSeconds) || Logging.RepeatWindowSeconds < 0) Logging.RepeatWindowSeconds = 60f;
             if (!float.IsFinite(Logging.StuckSeconds) || Logging.StuckSeconds < 10) Logging.StuckSeconds = 120f;

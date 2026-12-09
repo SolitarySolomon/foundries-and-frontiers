@@ -360,6 +360,10 @@
       "house-emberkin-a",
       "house-emberkin-b",
       "house-emberkin-c"
+    ],
+    "blankSides": [
+      "east",
+      "west"
     ]
   },
   {

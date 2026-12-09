@@ -48,6 +48,11 @@ namespace FoundriesFrontiers
                 if (s.State != EnumBuildState.Done) continue;
                 if (AlreadyBeingReplaced(village, s)) continue;
 
+                // D3a: a house built against another is not upgraded. An upgrade is centred
+                // on the old ground and grows on every side, into the house next door, and
+                // no blueprint yet keeps the same blank wall on the same footprint.
+                if (s.JoinedTo != 0) continue;
+
                 // The old plan is how its blocks are told from anyone else's. With no plan
                 // there is no telling, and nothing of it may be taken down.
                 BuildingPlan plan = catalogue.Get(s.PlanCode);
@@ -187,6 +192,7 @@ namespace FoundriesFrontiers
             };
 
             village.BuildSites.Add(site);
+            ForgetStreetsUnder(village, site);
             sapi.Logger.Notification("[F&F] {0} will replace its {1} (#{2}) with a {3}.",
                 village.Name, oldPlan.Name, old.Id, plan.Name);
             return site;
@@ -370,7 +376,7 @@ namespace FoundriesFrontiers
             {
                 if (!FootprintIsFree(sx0, y, sz0, sx1 - sx0 + 1, sz1 - sz0 + 1, h, cfg.FlatnessTolerance))
                     return "something that is not the village's, or a ridge, is in the way";
-                if (!IsUnbuiltFootprint(sx0, sz0, sx1, sz1))
+                if (!IsUnbuiltFootprint(sx0, sz0, sx1, sz1, village))
                     return "the ground round it has been built on";
             }
 

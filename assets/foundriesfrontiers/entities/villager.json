@@ -393,6 +393,13 @@
 						priorityForCancel: 1.75
 					},
 					{
+						// A builder with no site paves the queued streets (D3). Below the
+						// builder so a site comes first, above the digger.
+						code: "ffpaver",
+						priority: 1.72,
+						priorityForCancel: 1.72
+					},
+					{
 						// The producing jobs, all at the same priority.
 						//
 						// Above the tether and below sleep on purpose. A villager who has

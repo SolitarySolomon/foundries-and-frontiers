@@ -58,6 +58,14 @@ namespace FoundriesFrontiers
             return GameMath.Clamp(FFConfig.Current.Population.HungryWorkRate, 0.1f, 1f);
         }
 
+        /// <summary>
+        /// The village's pace times this villager's aptitude for the trade they are doing
+        /// (D6): a smith sent to the fields in a famine is slow there. Never below a tenth,
+        /// so a work time divided by it stays finite.
+        /// </summary>
+        protected float MyPace(Village village)
+            => Math.Max(0.1f, WorkPace(village) * (Villager?.Aptitude ?? 1f));
+
         private VillageRegistry registryCache;
 
         /// <summary>

@@ -686,11 +686,40 @@ Nothing in Phase D can place a building until this exists.
       to walk without getting anywhere for two minutes logged as stuck; task starts and
       stops at Verbose; repeats counted rather than written; `/ff log mark <note>` to flag a
       moment. Capped at 50 MB a session.
-- [ ] **D3 · Grid and streets:** 7-block cells, 2-block streets, 8-cell modules, street
+- [x] **D3 · Grid and streets:** 7-block cells, 2-block streets, 8-cell modules, street
       laying, waypoints dropped as it paves (so pathfinding improves as a village develops).
       Culture changes the rule: Norman lays streets first, Norse clusters round the longhouse.
+      *0.29.0: streets, as routes* (`src/Village/VillageRegistry.Streets.cs`). Each finished
+      building gets one street a day, routed (A*, by column) from the ground outside its door
+      to the nearest street or to the edge of the square, and queued two wide. A builder
+      with no site to work paves it (`AiTaskVillagerPaver`, task `ffpaver`): trampled earth
+      below tier 3, stone path from tier 3, each block paid for at the catalogue's price.
+      A street only replaces plain ground (soil, forest floor, gravel, sand), never ice,
+      clay, peat, ore, a block entity, a plot in use, anything in a land claim, or a column
+      with a tree on it. New buildings face the nearest street within 12 blocks.
+      `/ff village info` shows the streets.
+      **Cut, and said so:** the grid of 7-block cells and 8-cell modules is not built.
+      Streets grow from what is there rather than being laid out first, which reads more
+      like the villages this is meant to feel like, and nothing yet needs the cells.
+      Waypoints are not built either: **the pathfinder does not prefer streets.** A uniform
+      cost for leaving them would add search work to every walk, and that trade is E17's
+      to make. Culture rules (Norman streets first) are not in.
+      **Limits to know:** columns queued but not yet paved can be built over, which leaves a
+      gap; finding the facing scans every paved column per candidate, which E17 should
+      measure.
 - [ ] **D3a · Party walls and formations (Corey, December 2026):** houses that join up,
       and a set of ways a culture puts houses together, chosen as an option at siting.
+      *0.29.0, the party wall half:* `blankSides` exists in the manifest and siting reads
+      it. A house with a blank side first tries standing hard against another house's blank
+      wall, both facing the same way, on the same floor level, scored well above a random
+      spot (`Formations.JoinBonus`). Both sites remember the join, a joined house is never
+      upgraded (an upgrade grows on every side, into the neighbour), and the join is let go
+      if the second house is given up before a block is laid. `hovel-emberkin-c` was redrawn
+      to face north like every other blueprint, with its shutter moved to the back, so both
+      its side walls are blank and a row of them is a terrace.
+      **Not built:** formation files (pair, court, ring, farmstead), and the BlueprintForge
+      check that a blank side really has no opening. One blueprint has blank sides, so
+      Emberkin is the only culture that can make a row at all.
       **Where it stands:** the Party Wall House (`hovel-emberkin-c`) was drawn with a blank
       west wall so the next house could be built against it, but nothing in `src` knows a
       side is blank. Every building gets its own plot with a gap, so today it is just a
@@ -725,7 +754,7 @@ Nothing in Phase D can place a building until this exists.
       **Rotation and footprints.** Formations sit on the D3 grid, so units must be sized to
       it (tier 1 is 7 x 7, a cell). Tier 2 houses grew past a cell in 0.27.x, so a tier 2
       terrace needs its own narrow-fronted blueprints rather than the current ones.
-- [ ] **D4 · Site selection:** **RISK.** Interior cells for buildings, peripheral for plots,
+- [x] **D4 · Site selection:** **RISK.** Interior cells for buildings, peripheral for plots,
       and off-grid for what must follow terrain, like a quarry against rock or a well at the water table.
       **Districts (Corey, December 2026).** The first farm a village sites makes its
       neighbourhood the farming district, and most later fields go there; the same for
@@ -737,6 +766,9 @@ Nothing in Phase D can place a building until this exists.
       district it was sited for, and siting scores pull toward the own district and away
       from the others; 15% of houses go to the farming or crafting district, two at most
       in each. The grid, streets and interior-versus-periphery cells are still not built.
+      *0.29.0:* a building in sight of a street scores `Streets.StreetPull` more, so a
+      village fills in along its streets. Interior and periphery are the districts' job;
+      there are no cells (see D3).
 - [x] **D5 · Build planner:** need → culture catalogue → affordable → sited → enqueued.
       *0.25.0:* `VillageRegistry.Planner.cs`. Each building is scored by the shortage it
       answers (beds short 400 each, room to grow 100, first store 300, first fire 250, a
@@ -747,21 +779,36 @@ Nothing in Phase D can place a building until this exists.
       of D1 and this step. 0.12.1 stopped it wanting housing forever, which it did by
       ranking need alone, so that a village with no workshop no longer builds a fifth
       hovel instead. That is a floor under the behaviour, not a planner.
-- [ ] **D6 · Labour allocator:** target headcount per trade, the authored aptitude matrix,
+- [x] **D6 · Labour allocator:** target headcount per trade, the authored aptitude matrix,
       crisis tasking. *Test:* starve a village, watch the smith farm badly.
       *0.23.0, partly:* a config table of trades by tier, minimum and share
       (`Population.Labour`) sets the targets; newcomers and grown children take the trade
       furthest short; at most one job change a day; in a famine one non-food worker a day
       moves to farming, up to half the grown-ups. No aptitude matrix: everybody is equally
       good at everything, so the smith farms exactly as well as a farmer.
+      *0.29.0: the aptitude matrix* (`config/aptitude.json`, `src/Core/Aptitude.cs`). Every
+      villager has the trade they trained in and the one they work; their work rate is
+      multiplied by how well the first does the second: 1 for the same trade, a family
+      figure for neighbours (fields, kitchen, timber, ground, fire, cloth, arms, talk), a
+      named pair where one is written, 0.5 otherwise, never below 0.3. After 14 days in a
+      trade they are trained in it. In a famine the allocator moves whoever farms best; in
+      ordinary rebalancing it moves the trade with most to spare and uses aptitude to choose
+      who. The figures are authored, not measured: there is nothing in the game to read
+      them from.
 - [x] **D7 · Population:** *0.23.0.* Villagers eat (game rate, cooked value), go hungry,
       work slower and in the end walk away; newcomers walk in or are born when there is a
       spare bed and food in store; children grow up over a week. The founding kit's
       saplings and breeding pairs are still not given. Original line:
       immigration on surplus plus a free bed, and the founding kit
       (seed, saplings, breeding pairs).
-- [ ] **D8 · Cell churn:** a tier-1 field beside the houses relocates outward when that
+- [x] **D8 · Cell churn:** a tier-1 field beside the houses relocates outward when that
       ground becomes valuable. What makes a village densify rather than merely spread.
+      *0.29.0* (`src/Village/VillageRegistry.Churn.cs`). When a house finds nowhere to
+      stand, the nearest tilled field in the inner half of the claim with no crop and nobody
+      working it goes back to soil (same fertility, dead crops cleared without drops) and is
+      given up, and its ground is held for houses for 7 days. One at a time: no second field
+      moves while held ground is still unbuilt. Fields on a slope a house would refuse are
+      left alone. Pastures do not move yet.
 
 ---
 
@@ -985,8 +1032,15 @@ Nothing in Phase D can place a building until this exists.
       A fire only heats while it burns, which is E9's fire tender keeping it fed from the
       village's firewood. Once this measures something, D1 scores exposure and the D5
       planner wants a heated bed the way it wants a bed: cold sleepers become demand.
-- [ ] **E11 · Claim spawn suppression:** lit, enclosed ground suppresses hostile spawns, so
+- [x] **E11 · Claim spawn suppression:** lit, enclosed ground suppresses hostile spawns, so
       completing the defensive work visibly changes what nights are like.
+      *0.29.0* (`src/Village/VillageRegistry.Spawns.cs`). The engine's own
+      `OnTrySpawnEntity`, with vanilla's own test (runtime group "hostile", as its story
+      structures use): no hostile spawns inside or two blocks round a standing or rising
+      building, within two blocks of a street, or on the square. Temporal storm spawns do not
+      pass through that event, so the storm still brings drifters into the streets. **Walls
+      are not in this yet**, because there are none (E2a); when there are, the ground inside
+      them joins it. `/ff village info` counts what was kept off today.
 - [ ] **E12 · Guards:** posts, day and night watch, gear made by the smith from real metal.
       Temporal storms are the recurring test the base game already schedules for us.
       **The garrison (Corey, December 2026).** It grows out of E9's night watch and splits
@@ -1009,15 +1063,25 @@ Nothing in Phase D can place a building until this exists.
       - **E13 comes first.** Until a killed villager leaves the roster nothing a guard
         prevents is real, and guards are decoration.
       - Light does nothing in a temporal storm (E9), so the storm is the garrison's test.
-- [ ] **E13 · Death and attrition:** a killed villager is removed from the roster, their bed
+- [x] **E13 · Death and attrition:** a killed villager is removed from the roster, their bed
       and workstation freed, their trade knowledge potentially lost. Feeds decline.
+      *0.29.0.* Leaving the roster and the plot rolls on death was already there. Added:
+      bed and workstation freed at the moment of death rather than at the next bed check, a
+      death count and the day of the last one on the village, and a day log line naming who
+      died, of what trade, killed by what, and whether anyone loaded still knows the trade.
+      Decline follows from the roster: fewer people fail the tier gate.
 - [ ] **E14 · Wounds and the healer:** persistent wounds cut work rate; an infirmary turns a
       raid that costs eight people into one that costs three.
 - [ ] **E15 · Worldgen village placement:** villages generate, gated on temperature, rainfall
       and forest density per culture, semi-rare with configurable density. **Until this exists
       every village is one you typed a command to create.**
-- [ ] **E16 · Claim growth:** a village annexes adjacent land when it needs a plot and has
+- [x] **E16 · Claim growth:** a village annexes adjacent land when it needs a plot and has
       none, up to a cap, so expansion is visible rather than fixed at worldgen.
+      *0.29.0* (`src/Village/VillageRegistry.Annex.cs`). Three observed days running with no
+      room for a house (after moving a field out failed) or a field, pasture or woodlot, and
+      the claim grows 4 blocks. The cap is the largest tier's claim, which is what founding
+      already spaces villages for, so two grown claims still cannot meet. Clay, terrace,
+      quarry and mine ground are not reasons: more land of the same kind is no answer.
 - [ ] **E17 · Performance budget:** profile a loaded village of 25–30 with jobs running.
       Measure ms/tick for pathfinding, the brain, and entity count. **If a single village
       can't run at a sane cost, several systems get cheaper before Phase F, not after.**

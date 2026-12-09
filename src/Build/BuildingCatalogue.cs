@@ -81,6 +81,13 @@ namespace FoundriesFrontiers
         /// differently in different villages. Empty means it is never replaced.
         /// </summary>
         [JsonProperty] public string[] UpgradesTo = Array.Empty<string>();
+
+        /// <summary>
+        /// Sides with no door, window or hole, in the blueprint's own north-up frame:
+        /// "north", "east", "south", "west" (BUILD_ORDER D3a). Another house with a blank
+        /// side may be built hard against one, with no gap.
+        /// </summary>
+        [JsonProperty] public string[] BlankSides = Array.Empty<string>();
     }
 
     /// <summary>
@@ -824,6 +831,16 @@ namespace FoundriesFrontiers
                 // Newtonsoft keeps a field initialiser for a missing key but not for an
                 // explicit null, so "cultures": null would otherwise reach BuiltBy as null.
                 if (m.Cultures == null) m.Cultures = Array.Empty<string>();
+                if (m.BlankSides == null) m.BlankSides = Array.Empty<string>();
+                foreach (string side in m.BlankSides)
+                {
+                    string w = (side ?? "").Trim().ToLowerInvariant();
+                    if (w != "north" && w != "east" && w != "south" && w != "west")
+                    {
+                        complaints.Add("config/buildings.json: " + m.Code + " names a blank side '" + side
+                            + "'. It must be north, east, south or west; that side is ignored.");
+                    }
+                }
 
                 if (found.ContainsKey(m.Code))
                 {
