@@ -10,6 +10,27 @@ and this file wins on what is broken.
 
 ---
 
+## In progress after 0.30.0 (uncommitted to a release; not reviewed, not run)
+
+The four founding gaps 0.30.0 listed are closed in the source, built with zero warnings,
+**not yet adversarially reviewed and not shipped**:
+- Freshness is a stamp (`foundriesfrontiers:born`) in each map region's own mod data, set
+  in MapRegionGeneration. The engine copies an outdated region's old mod data back over a
+  rebuilt one, so a rebuilt old region has no stamp. The fresh-region set is gone.
+- A village founds itself only where its whole claim is past every player's approved view
+  distance plus `Worldgen.BeyondViewBlocks` (32), and within `MaxBeyondViewBlocks` (384)
+  of someone. The claim's chunk columns are loaded on request (LoadChunkColumnPriority) and
+  the cell is tried again when they arrive. `MaxPlayerBlocks` is gone.
+- A surface scan, every other column, refuses anything not in natural ground, wild plants,
+  worldgen block entities, light cover, grown trunks, strata rock or the new
+  `compat.json` `naturalSurface` list; any code with `-placed-` is somebody's.
+- Superflat was never a gap: it registers MapRegionGeneration under "superflat".
+
+Next, in this order: review these, then E6 (metal tools only with a smith: cap
+`ToolFor`'s tier at stone in `StockToolRack`/`TryMakeTool` when no smith lives there;
+the work rate already rises with tool tier), the soil bed for woodlots on bare rock, the
+fire tender fuelling firepits, archers, then E2/E3/E5/E7/E8.
+
 ## Status at 0.30.0 (newest; read this first)
 
 Most of what was left of Phase E that can be built without measuring in game. Each item's

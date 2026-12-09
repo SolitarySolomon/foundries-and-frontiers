@@ -58,6 +58,14 @@ namespace FoundriesFrontiers
         /// </summary>
         public static HashSet<string> WorldgenBlockEntities { get; private set; }
 
+        /// <summary>
+        /// First code parts, beyond natural ground, wild plants and the worldgen block entity
+        /// list, of what worldgen leaves on the surface: trees, loose stones, snow, water, sea
+        /// life. A village founding itself (E15) reads anything else at the surface of its
+        /// claim as somebody's work. A path with "-placed-" in it is always somebody's.
+        /// </summary>
+        public static HashSet<string> NaturalSurface { get; private set; }
+
         /// <summary>First code parts of ground cover a street light may simply replace (E9).</summary>
         public static HashSet<string> LightCover { get; private set; }
 
@@ -78,6 +86,7 @@ namespace FoundriesFrontiers
             LivestockPrefixes = DefaultLivestockPrefixes;
             WorldgenBlockEntities = Set(DefaultWorldgenBlockEntities);
             LightCover = Set(DefaultLightCover);
+            NaturalSurface = Set(DefaultNaturalSurface);
         }
 
         /// <summary>
@@ -146,6 +155,7 @@ namespace FoundriesFrontiers
             if (file.LivestockPrefixes != null) LivestockPrefixes = Clean(file.LivestockPrefixes);
             if (file.WorldgenBlockEntities != null) WorldgenBlockEntities = Set(file.WorldgenBlockEntities);
             if (file.LightCover != null) LightCover = Set(file.LightCover);
+            if (file.NaturalSurface != null) NaturalSurface = Set(file.NaturalSurface);
             TrustModdedGround = file.TrustModdedGround;
 
             api.Logger.Notification(
@@ -296,6 +306,11 @@ namespace FoundriesFrontiers
             "wildbeehive", "fruittree", "fruitingbush", "bigberrybush", "smallberrybush", "tallgrass", "mushroom", "locustnest"
         };
 
+        private static readonly string[] DefaultNaturalSurface =
+        {
+            "leaves", "leavesbranchy", "log", "logsection", "lognarrow", "bamboo", "looseboulders", "looseflints", "loosegears", "looseores", "loosestick", "loosestones", "seaweed", "waterlily", "reefblock", "coral", "glowworms", "silvertorchcactus", "aquaticplant", "crop", "snowblock", "snowlayer", "water", "saltwater", "boilingwater", "lava", "icicle", "wildfarmland", "frostedtallgrass", "flotsam"
+        };
+
         private static readonly string[] DefaultLightCover =
         {
             "snowlayer", "tallgrass", "fern", "tallfern", "flower"
@@ -320,6 +335,7 @@ namespace FoundriesFrontiers
             [JsonProperty("wildPlants")] public string[] WildPlants { get; set; }
             [JsonProperty("worldgenBlockEntities")] public string[] WorldgenBlockEntities { get; set; }
             [JsonProperty("lightCover")] public string[] LightCover { get; set; }
+            [JsonProperty("naturalSurface")] public string[] NaturalSurface { get; set; }
             [JsonProperty("grownTrunkPrefixes")] public string[] GrownTrunkPrefixes { get; set; }
             [JsonProperty("builtPrefixes")] public string[] BuiltPrefixes { get; set; }
             [JsonProperty("trustModdedGround")] public bool TrustModdedGround { get; set; }

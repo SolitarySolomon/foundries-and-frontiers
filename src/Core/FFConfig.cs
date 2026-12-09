@@ -728,9 +728,12 @@ namespace FoundriesFrontiers
             /// <summary>Odds a cell holds a village. Semi-rare by default.</summary>
             [JsonProperty] public float ChancePerCell = 0.35f;
 
-            /// <summary>Founded only when no player is nearer than this, and some player within the next.</summary>
+            /// <summary>No player's view may reach the claim: it must lie this far past each player's approved view distance, and never nearer than MinPlayerBlocks.</summary>
+            [JsonProperty] public int BeyondViewBlocks = 32;
             [JsonProperty] public int MinPlayerBlocks = 128;
-            [JsonProperty] public int MaxPlayerBlocks = 400;
+
+            /// <summary>And no further than this past the nearest player's view, or there is no hurry.</summary>
+            [JsonProperty] public int MaxBeyondViewBlocks = 384;
 
             /// <summary>Most the ground may rise across the middle of the spot.</summary>
             [JsonProperty] public int MaxRise = 3;
@@ -1260,7 +1263,8 @@ namespace FoundriesFrontiers
             Worldgen.CellBlocks = System.Math.Clamp(Worldgen.CellBlocks, 128, 8192);
             Worldgen.ChancePerCell = float.IsFinite(Worldgen.ChancePerCell) ? System.Math.Clamp(Worldgen.ChancePerCell, 0f, 1f) : 0.35f;
             Worldgen.MinPlayerBlocks = System.Math.Clamp(Worldgen.MinPlayerBlocks, 0, 2000);
-            Worldgen.MaxPlayerBlocks = System.Math.Max(Worldgen.MinPlayerBlocks + 16, Worldgen.MaxPlayerBlocks);
+            Worldgen.BeyondViewBlocks = System.Math.Clamp(Worldgen.BeyondViewBlocks, 0, 1000);
+            Worldgen.MaxBeyondViewBlocks = System.Math.Clamp(Worldgen.MaxBeyondViewBlocks, 64, 4000);
             Worldgen.MaxRise = System.Math.Clamp(Worldgen.MaxRise, 0, 32);
             Worldgen.FoundingParty ??= System.Array.Empty<string>();
             if (!float.IsFinite(Warmth.IntervalSec) || Warmth.IntervalSec < 1f) Warmth.IntervalSec = 10f;
