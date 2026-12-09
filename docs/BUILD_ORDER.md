@@ -1186,8 +1186,18 @@ Nothing in Phase D can place a building until this exists.
       *The player's trader:* a stall at each village from some tier, staffed in the day,
       where the player buys and sells against the village's ledger at the same scarcity
       prices. Coin or barter decided when it is built.
-      *Open:* the route (a straight line, or along streets and later roads), how a caravan
-      crosses water, what a guard does when the caravan is attacked, the trade range.
+      *Decided after (Corey, December 2026):*
+      - Worn routes: a route travelled more than 5 times wears a dirt path, more than 10 a
+        road. The route goes round player-made structures and land claims and keeps to
+        sensible grades; through a hill rather than over it (see the open question below).
+      - Water is crossed by boat. The game has boat-raft and boat-sailed entities.
+      - When a caravan is attacked its guards fight and the traders and goods run.
+      - Village to village is barter, pool for pool. With the player: barter at a small
+        village, coin at a larger town (the game's own coin: gear-rusty carries a currency
+        attribute), and a tab per village for work done there.
+      *Open:* tunnels. A road through a hill breaks rock outside any claim, which is the
+      ground rule's line ("the ground belongs to the player"). Needs Corey's call: refuse ore,
+      claims and long bores, or route round hills instead. And the trade range.
 
 ## Phase F: Persistence  *(M4)*
 
