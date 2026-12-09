@@ -52,17 +52,34 @@ namespace FoundriesFrontiers
         /// </summary>
         private const string BornKey = "foundriesfrontiers:born";
 
-        /// <summary>Cells whose ground was asked for, and when (server seconds).</summary>
-        private readonly Dictionary<long, double> cellLoadAsked = new Dictionary<long, double>();
+        /// <summary>For each undecided cell, a bit per spot judged and refused. Saved.</summary>
+        private readonly Dictionary<long, int> refusedSpots = new Dictionary<long, int>();
+
+        /// <summary>The one ground request in flight, world-wide (its cell), and when it was asked.</summary>
+        private long groundCell = long.MinValue;
+        private int groundAttempt = -1, groundCx, groundCz, groundSeq;
+        private double groundAskedAt;
+
+        /// <summary>How often each spot's ground failed to be there when it was due. Not saved.</summary>
+        private readonly Dictionary<(long, int), int> groundAsks = new Dictionary<(long, int), int>();
+
+        /// <summary>Regions 0.30.0 recorded as fresh before regions carried a stamp, to be stamped when they load.</summary>
+        private readonly HashSet<long> legacyFresh = new HashSet<long>();
 
         /// <summary>The cell size the saved rolls were made with; a different one would re-roll the world.</summary>
         private int savedCellBlocks;
         private bool warnedCellSize;
 
-        private const int WorldgenSaveVersion = 2;
+        private const int WorldgenSaveVersion = 3;
 
         private void HookWorldgenRegions()
         {
+            sapi.Event.MapRegionLoaded += (Vec2i at, IMapRegion region) =>
+            {
+                if (region == null || at == null || legacyFresh.Count == 0) return;
+                if (legacyFresh.Remove(CellKey(at.X, at.Y)) && region.GetModdata(BornKey) == null)
+                    region.SetModdata(BornKey, new byte[] { 1 });
+            };
             sapi.Event.MapRegionGeneration(OnMapRegionGenerated, "standard");
             sapi.Event.MapRegionGeneration(OnMapRegionGenerated, "superflat");
         }
@@ -84,7 +101,11 @@ namespace FoundriesFrontiers
                 {
                     IMapRegion reg = sapi.WorldManager.GetMapRegion(rx, rz);
                     if (reg == null) return null;
-                    if (reg.GetModdata(BornKey) == null) return false;
+                    if (legacyFresh.Remove(CellKey(rx, rz)) && reg.GetModdata(BornKey) == null) reg.SetModdata(BornKey, new byte[] { 1 });
+                    byte[] born;
+                    // Another mod may write this region's mod data from a worldgen thread.
+                    try { born = reg.GetModdata(BornKey); } catch (InvalidOperationException) { return null; }
+                    if (born == null) return false;
                 }
             return true;
         }
@@ -94,6 +115,10 @@ namespace FoundriesFrontiers
         private void LoadWorldgenCells()
         {
             decidedCells.Clear();
+            refusedSpots.Clear();
+            groundAsks.Clear();
+            groundCell = long.MinValue;
+            legacyFresh.Clear();
             worldgenCellsLoaded = false;
             try
             {
@@ -103,14 +128,19 @@ namespace FoundriesFrontiers
                 {
                     using var br = new BinaryReader(new MemoryStream(raw));
                     int first = br.ReadInt32();
-                    if (first == -WorldgenSaveVersion)
+                    if (first == -3 || first == -2)
                     {
                         savedCellBlocks = br.ReadInt32();
                         int n = br.ReadInt32();
                         for (int i = 0; i < n; i++) decidedCells.Add(br.ReadInt64());
-                        // 0.30.0 kept its fresh regions here; the regions carry their own stamp now.
+                        // 0.30.0 kept its fresh regions here; they are stamped as they load.
                         int f = br.ReadInt32();
-                        for (int i = 0; i < f; i++) br.ReadInt64();
+                        for (int i = 0; i < f; i++) legacyFresh.Add(br.ReadInt64());
+                        if (first == -3)
+                        {
+                            int a = br.ReadInt32();
+                            for (int i = 0; i < a; i++) { long k = br.ReadInt64(); refusedSpots[k] = br.ReadInt32(); }
+                        }
                     }
                     // The first version wrote no fresh regions and no cell size; its
                     // decided cells are dropped, since nothing it rolled is fresh anyway.
@@ -135,7 +165,10 @@ namespace FoundriesFrontiers
                 bw.Write(savedCellBlocks > 0 ? savedCellBlocks : Math.Max(128, FFConfig.Current.Worldgen.CellBlocks));
                 bw.Write(decidedCells.Count);
                 foreach (long k in decidedCells) bw.Write(k);
-                bw.Write(0);
+                bw.Write(legacyFresh.Count);
+                foreach (long k in legacyFresh) bw.Write(k);
+                bw.Write(refusedSpots.Count);
+                foreach (var kv in refusedSpots) { bw.Write(kv.Key); bw.Write(kv.Value); }
             }
             sapi.WorldManager.SaveGame.StoreData(WorldgenSaveKey, ms.ToArray());
         }
@@ -156,18 +189,7 @@ namespace FoundriesFrontiers
         private void OnWorldgenCheck(float dt)
         {
             var cfg = FFConfig.Current.Worldgen;
-            if (!cfg.Enabled || !worldgenCellsLoaded || saveUnreadable || unreadVillages.Count > 0) return;
-            int size = Math.Max(128, cfg.CellBlocks);
-            if (savedCellBlocks == 0) savedCellBlocks = size;
-            else if (savedCellBlocks != size)
-            {
-                // A new cell size would put every saved roll on a different grid and roll
-                // the whole world again.
-                if (!warnedCellSize)
-                    sapi.Logger.Warning("[F&F] Worldgen.CellBlocks is {0} but this world was rolled at {1}. No village will found itself until it is set back.", size, savedCellBlocks);
-                warnedCellSize = true;
-                return;
-            }
+            if (!WorldgenReady(cfg, out int size)) return;
 
             foreach (IPlayer p in sapi.World.AllOnlinePlayers)
             {
@@ -175,14 +197,19 @@ namespace FoundriesFrontiers
                 int pcx = (int)Math.Floor(p.Entity.Pos.X / size), pcz = (int)Math.Floor(p.Entity.Pos.Z / size);
                 // Out to where a spot could be both out of sight and near enough to matter.
                 int reach = (int)Math.Ceiling((ViewOf(sp) + LargestClaimRadius() * 1.5 + cfg.BeyondViewBlocks + cfg.MaxBeyondViewBlocks) / size);
-                reach = Math.Clamp(reach, 1, 4);
+                reach = Math.Clamp(reach, 1, 12);
                 for (int dx = -reach; dx <= reach; dx++)
                     for (int dz = -reach; dz <= reach; dz++)
                         TryCell(pcx + dx, pcz + dz, size, cfg);
             }
         }
 
-        private void TryCell(int cx, int cz, int size, FFConfig.WorldgenConfig cfg)
+        /// <param name="arrived">
+        /// Set when called from a ground request's OnLoaded: only that spot is judged, and
+        /// if its ground is still not there to judge, that is counted as a failed arrival
+        /// rather than asked for again. Three failed arrivals refuse the spot.
+        /// </param>
+        private void TryCell(int cx, int cz, int size, FFConfig.WorldgenConfig cfg, int arrived = -1)
         {
             long key = CellKey(cx, cz);
             if (decidedCells.Contains(key)) return;
@@ -190,19 +217,22 @@ namespace FoundriesFrontiers
             Random roll = CellRandom(cx, cz, 0);
             if (roll.NextDouble() >= cfg.ChancePerCell) { Decide(key, null); return; }
 
-            // A few spots in the cell, in a fixed order. The first one that is loaded and
-            // unwatched is judged; a spot that is not loaded yet is waited for, not skipped.
+            // A few spots in the cell, in a fixed order. A spot judged and refused is
+            // remembered (refusedSpots, saved), so its ground is never loaded again. A spot
+            // someone could see, or nobody is near, is passed over for now and comes round
+            // again: the cell is decided empty only once every spot has been refused.
+            refusedSpots.TryGetValue(key, out int refused);
             int margin = Math.Min(size / 4, LargestClaimRadius() + 8);
+            int claim = LargestClaimRadius();
             for (int attempt = 0; attempt < 6; attempt++)
             {
+                if ((refused & (1 << attempt)) != 0) continue;
+                if (arrived >= 0 && attempt != arrived) continue;
                 Random at = CellRandom(cx, cz, 1 + attempt);
                 int x = cx * size + margin + at.Next(Math.Max(1, size - 2 * margin));
                 int z = cz * size + margin + at.Next(Math.Max(1, size - 2 * margin));
 
-                int claim = LargestClaimRadius();
-
-                // Out of everyone's sight, the whole claim: wait while anyone could see it.
-                // Near enough to someone that it matters: no hurry otherwise.
+                // Out of everyone's sight, the whole claim, and near enough to someone.
                 bool inSight = false, nearSomeone = false;
                 foreach (IPlayer p in sapi.World.AllOnlinePlayers)
                 {
@@ -213,25 +243,25 @@ namespace FoundriesFrontiers
                     if (edge < Math.Max(cfg.MinPlayerBlocks, view + cfg.BeyondViewBlocks)) inSight = true;
                     if (edge < view + cfg.BeyondViewBlocks + cfg.MaxBeyondViewBlocks) nearSomeone = true;
                 }
-                if (inSight || !nearSomeone) return;
+                if (inSight || !nearSomeone) continue;
 
-                // Its ground, loaded on request: it is out of sight, so no player has it loaded.
-                if (!ClaimLoaded(x - claim, z - claim, x + claim, z + claim)) { AskForGround(key, cx, cz, size, x - claim, z - claim, x + claim, z + claim); return; }
-
-                // Ground the world made before the mod was here is never offered.
-                bool? fresh = AllFresh(x - claim, z - claim, x + claim, z + claim);
-                if (fresh == null) return;                     // not generated yet: wait
-                if (fresh == false) continue;
-
-                var probe = new BlockPos(0, 0, 0, 0);
-                int ground = Ground.SurfaceAt(sapi.World.BlockAccessor, probe, x, z, 4);
-                if (ground <= 0) return;                       // not loaded: wait
-
-                string why = SpotProblem(x, ground, z, out string culture, at);
-                if (why == NotLoaded) return;                  // wait, do not skip
+                // Its ground, loaded on request and held until this spot is judged.
+                int minX = x - claim, minZ = z - claim, maxX = x + claim, maxZ = z + claim;
+                string why = ClaimLoaded(minX, minZ, maxX, maxZ) ? null : NotLoaded;
+                string culture = null;
+                int ground = 0;
+                if (why == null) why = JudgeSpot(x, z, minX, minZ, maxX, maxZ, at, out culture, out ground);
+                if (why == NotLoaded)
+                {
+                    if (arrived >= 0) GroundFailed(key, attempt, cx, cz);
+                    else AskForGround(key, attempt, cx, cz, size, minX, minZ, maxX, maxZ);
+                    return;
+                }
                 if (why != null)
                 {
                     FFLog.Verbose(FFLog.Cat.General, "Village roll for cell {0},{1}: {2},{3} refused: {4}.", cx, cz, x, z, why);
+                    Refuse(key, attempt);
+                    refused |= 1 << attempt;
                     continue;
                 }
 
@@ -239,6 +269,8 @@ namespace FoundriesFrontiers
                 if (v == null)
                 {
                     FFLog.Verbose(FFLog.Cat.General, "Village roll for cell {0},{1}: {2},{3} not founded: {4}.", cx, cz, x, z, error);
+                    Refuse(key, attempt);
+                    refused |= 1 << attempt;
                     continue;
                 }
                 v.FoundedByWorld = true;
@@ -248,10 +280,49 @@ namespace FoundriesFrontiers
                 Decide(key, v);
                 return;
             }
-            Decide(key, null);
+            if (refused == (1 << 6) - 1) Decide(key, null);
         }
 
-        private void Decide(long key, Village v) { decidedCells.Add(key); cellLoadAsked.Remove(key); }
+        /// <summary>Null if a village may stand here; NotLoaded to wait; otherwise why not.</summary>
+        private string JudgeSpot(int x, int z, int minX, int minZ, int maxX, int maxZ, Random at, out string culture, out int ground)
+        {
+            culture = null;
+            ground = 0;
+            // Ground the world made before the mod was here is never offered.
+            bool? fresh = AllFresh(minX, minZ, maxX, maxZ);
+            if (fresh == null) return NotLoaded;
+            if (fresh == false) return "ground older than the mod";
+            ground = Ground.SurfaceAt(sapi.World.BlockAccessor, new BlockPos(0, 0, 0, 0), x, z, 4);
+            if (ground <= 0) return NotLoaded;
+            return SpotProblem(x, ground, z, out culture, at);
+        }
+
+        private void Decide(long key, Village v)
+        {
+            decidedCells.Add(key);
+            refusedSpots.Remove(key);
+            for (int i = 0; i < 6; i++) groundAsks.Remove((key, i));
+        }
+
+        /// <summary>Whether villages may found themselves now, and at what cell size.</summary>
+        private bool WorldgenReady(FFConfig.WorldgenConfig cfg, out int size)
+        {
+            size = Math.Max(128, cfg.CellBlocks);
+            if (!cfg.Enabled || !worldgenCellsLoaded || saveUnreadable || unreadVillages.Count > 0) return false;
+            // No culture loaded is a broken config, not a reason to refuse every spot for good.
+            if (sapi.ModLoader.GetModSystem<CultureSystem>()?.FallbackCode == null) return false;
+            if (savedCellBlocks == 0) savedCellBlocks = size;
+            else if (savedCellBlocks != size)
+            {
+                // A new cell size would put every saved roll on a different grid and roll
+                // the whole world again.
+                if (!warnedCellSize)
+                    sapi.Logger.Warning("[F&F] Worldgen.CellBlocks is {0} but this world was rolled at {1}. No village will found itself until it is set back.", size, savedCellBlocks);
+                warnedCellSize = true;
+                return false;
+            }
+            return true;
+        }
 
         /// <summary>A player's approved view distance in blocks, with a sane floor and ceiling.</summary>
         private static int ViewOf(IServerPlayer sp)
@@ -269,24 +340,68 @@ namespace FoundriesFrontiers
         }
 
         /// <summary>
-        /// Asks the engine to load (or generate) the chunk columns under a spot's claim, once
-        /// a minute at most per cell, and to try the cell again as soon as they are in.
+        /// Asks the engine to load (or generate) the chunk columns under a spot's claim, one
+        /// request in the world at a time, and tries the cell again when they are in.
+        /// Loading an area blocks every player's chunk loading while it runs
+        /// (ServerSystemSupplyChunks.loadChunkAreaBlocking), hence one at a time.
+        ///
+        /// The columns are not held loaded. Holding them means letting them go again, and
+        /// the engine's UnloadChunkColumn disposes a chunk without saving it and despawns
+        /// its entities (WorldAPI, decompiled): a village founded on held ground vanished
+        /// the moment it was released. Unheld, the normal unloader saves them and ages them
+        /// out. OnLoaded runs on the main thread right after the area is in, well inside the
+        /// seconds a fresh column stays loaded. A spot whose ground has been asked for three
+        /// times and still is not there to judge is refused, so one spot cannot keep the
+        /// request for ever.
         /// </summary>
-        private void AskForGround(long key, int cx, int cz, int size, int minX, int minZ, int maxX, int maxZ)
+        private void AskForGround(long key, int attempt, int cx, int cz, int size, int minX, int minZ, int maxX, int maxZ)
         {
             double now = sapi.World.ElapsedMilliseconds / 1000.0;
-            if (cellLoadAsked.TryGetValue(key, out double at) && now - at < 60) return;
-            cellLoadAsked[key] = now;
+            if (groundCell != long.MinValue)
+            {
+                if (now - groundAskedAt < 120) return;
+                // Never came back: that counts against the spot it was for.
+                GroundFailed(groundCell, groundAttempt, groundCx, groundCz);
+            }
+            if (decidedCells.Contains(key)) return;
+            refusedSpots.TryGetValue(key, out int mask);
+            if ((mask & (1 << attempt)) != 0) return;
+
+            int seq = ++groundSeq;
+            groundCell = key;
+            groundAttempt = attempt;
+            groundCx = cx; groundCz = cz;
+            groundAskedAt = now;
             sapi.WorldManager.LoadChunkColumnPriority(minX >> 5, minZ >> 5, maxX >> 5, maxZ >> 5, new ChunkLoadOptions
             {
-                // Called as columns come in; the check itself asks whether all of them are.
-                OnLoaded = () => sapi.Event.EnqueueMainThreadTask(() =>
+                OnLoaded = () =>
                 {
-                    if (decidedCells.Contains(key) || !worldgenCellsLoaded) return;
+                    if (seq != groundSeq) return;              // timed out and superseded
+                    groundCell = long.MinValue;
                     var cfg = FFConfig.Current.Worldgen;
-                    if (cfg.Enabled) TryCell(cx, cz, size, cfg);
-                }, "ff-worldgen-cell")
+                    if (WorldgenReady(cfg, out int sz) && sz == size && !decidedCells.Contains(key)) TryCell(cx, cz, size, cfg, attempt);
+                }
             });
+        }
+
+        /// <summary>A spot's ground was asked for and was not there to judge. Three times refuses it.</summary>
+        private void GroundFailed(long key, int attempt, int cx, int cz)
+        {
+            groundCell = long.MinValue;
+            if (attempt < 0 || decidedCells.Contains(key)) return;
+            var k = (key, attempt);
+            groundAsks.TryGetValue(k, out int failed);
+            if (++failed < 3) { groundAsks[k] = failed; return; }
+            groundAsks.Remove(k);
+            FFLog.Verbose(FFLog.Cat.General, "Village roll for cell {0},{1}: spot {2} refused: its ground never came in to be judged.", cx, cz, attempt);
+            Refuse(key, attempt);
+        }
+
+        /// <summary>A spot judged and refused, remembered so its ground is never asked for again.</summary>
+        private void Refuse(long key, int attempt)
+        {
+            refusedSpots.TryGetValue(key, out int mask);
+            refusedSpots[key] = mask | (1 << attempt);
         }
 
         private double NearestPlayer(int x, int z)
@@ -459,7 +574,7 @@ namespace FoundriesFrontiers
                 || CompatLists.NaturalSurface.Contains(first) || CompatLists.WorldgenBlockEntities.Contains(first)
                 || CompatLists.LightCover.Contains(first)) return true;
             foreach (string pre in CompatLists.GrownTrunkPrefixes) if (path.StartsWith(pre)) return true;
-            if (CompatLists.StrataRock.Contains(path)) return true;
+            if (CompatLists.IsStrataRock(b)) return true;
             return false;
         }
 

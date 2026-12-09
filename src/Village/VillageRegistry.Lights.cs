@@ -19,6 +19,13 @@ namespace FoundriesFrontiers
         /// <summary>Times this light was found gone (not burned out) and replaced, and the day of the last.</summary>
         [JsonProperty] public int Losses;
         [JsonProperty] public double LastLossDay = -1;
+
+        /// <summary>For a hearth: pieces in the fuel slot after the last feed, and when (server seconds). Not saved.</summary>
+        [JsonIgnore] public int FedCount = -1;
+        [JsonIgnore] public double FedAt;
+
+        /// <summary>For a hearth: the site that recorded it. Not saved.</summary>
+        [JsonIgnore] public VillageBuildSite Site;
     }
 
     /// <summary>
@@ -227,6 +234,13 @@ namespace FoundriesFrontiers
             ba.MarkBlockDirty(pos);
             l.Placed = true;
             return true;
+        }
+
+        /// <summary>What a block costs the village to place, from the building price table.</summary>
+        public bool PriceOfBlock(Block block, out EnumVillageResource pool, out float cost)
+        {
+            pool = default; cost = 0;
+            return block != null && Buildings != null && Buildings.PriceOf(block, out pool, out cost);
         }
 
         /// <summary>The lit torch, and what one costs, priced as the unlit torch the recipes make.</summary>

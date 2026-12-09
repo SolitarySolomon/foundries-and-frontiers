@@ -10,28 +10,47 @@ and this file wins on what is broken.
 
 ---
 
-## In progress after 0.30.0 (uncommitted to a release; not reviewed, not run)
+## Status at 0.31.0 (newest; read this first)
 
-The four founding gaps 0.30.0 listed are closed in the source, built with zero warnings,
-**not yet adversarially reviewed and not shipped**:
+The four founding gaps closed, E4, E5 done, E6's gate, E9's hearths. Four review rounds.
+**Not run in game.** Worth knowing first:
+- **Ground for founding is asked for, never held.** One request in the world at a time
+  (LoadChunkColumnPriority, OnLoaded only). Held ground had to be let go with
+  `UnloadChunkColumn`, which disposes chunks unsaved and despawns their entities: every
+  self-founded village vanished as it was founded. Never call it.
+- Refused spots are a saved bitmask per cell; a spot whose ground is not there to judge
+  three times is refused. 0.30.0's fresh-region list is stamped onto regions as they load.
+- E6: no smith, no metal, except pickaxe, shears, chisel, hammer (metal only in the game,
+  so copper). The smith stands idle: his only effect is the unlock.
+- Hearths: see E9 in BUILD_ORDER. Fires go out at night.
+- E5: an 8% ore floor on surveyed seams only.
+- Soil bed: only in a woodlot with no soil on its grid.
+
+In game, check: `/ff village` shows Hearths; a village that founds itself survives a
+relog with its founders; a tier 1 quarrier gets a copper pickaxe with no smith.
+
+## Founding gaps, closed in 0.31.0 (history)
+
+The four founding gaps 0.30.0 listed:
 - Freshness is a stamp (`foundriesfrontiers:born`) in each map region's own mod data, set
   in MapRegionGeneration. The engine copies an outdated region's old mod data back over a
   rebuilt one, so a rebuilt old region has no stamp. The fresh-region set is gone.
 - A village founds itself only where its whole claim is past every player's approved view
   distance plus `Worldgen.BeyondViewBlocks` (32), and within `MaxBeyondViewBlocks` (384)
   of someone. The claim's chunk columns are loaded on request (LoadChunkColumnPriority) and
-  the cell is tried again when they arrive. `MaxPlayerBlocks` is gone.
+  the spot is judged when they arrive. `MaxPlayerBlocks` is gone.
+- `naturalSurface` also has aquatic, leavesnarrow and ferntree (lily ponds, cypress, fern
+  trees refused every claim). A region next to anything explored before the mod was added
+  has no stamp, so a ring of up to 512 blocks round old ground never hosts a village.
 - A surface scan, every other column, refuses anything not in natural ground, wild plants,
   worldgen block entities, light cover, grown trunks, strata rock or the new
   `compat.json` `naturalSurface` list; any code with `-placed-` is somebody's.
 - Superflat was never a gap: it registers MapRegionGeneration under "superflat".
 
-Next, in this order: review these, then E6 (metal tools only with a smith: cap
-`ToolFor`'s tier at stone in `StockToolRack`/`TryMakeTool` when no smith lives there;
-the work rate already rises with tool tier), the soil bed for woodlots on bare rock, the
-fire tender fuelling firepits, archers, then E2/E3/E5/E7/E8.
+Next: archers, guard gear, an infirmary, then E2/E2a walls, E3, E7 trades (the smith's own
+job first), E8 winter food.
 
-## Status at 0.30.0 (newest; read this first)
+## Status at 0.30.0
 
 Most of what was left of Phase E that can be built without measuring in game. Each item's
 entry in `docs/BUILD_ORDER.md` says what was built and what was cut. **Not run in game.**

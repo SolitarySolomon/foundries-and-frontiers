@@ -236,6 +236,15 @@ namespace FoundriesFrontiers
         /// </summary>
         [JsonProperty] public bool BoxedInByFormation;
 
+        /// <summary>
+        /// Where this site's builder put a firepit, as x,y,z triples (E9). Only these are
+        /// the village's fires: a player's pit in a village house is never tended.
+        /// </summary>
+        [JsonProperty] public List<int> HearthSpots = new List<int>();
+
+        /// <summary>Whether a site finished before HearthSpots existed has been searched for its pits once.</summary>
+        [JsonProperty] public bool HearthsBackfilled;
+
         /// <summary>The blueprint side its entrance is on (manifest front), 0 north.</summary>
         [JsonProperty] public int Front;
 

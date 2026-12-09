@@ -43,6 +43,12 @@ namespace FoundriesFrontiers
         /// <summary>A spot this run means to plant a kept sapling on, when there was no tree to fell.</summary>
         private BlockPos plantAt;
 
+        /// <summary>The planting spot has no soil under it: a bed is laid first, paid in earth (E4).</summary>
+        private bool plantNeedsBed;
+
+        /// <summary>What a woodlot's bed is laid with.</summary>
+        private const string BedSoilCode = "soil-medium-none";
+
         protected override EnumPlotKind PlotKind => EnumPlotKind.Woodlot;
 
         /// <summary>Trunks stand on the ground, so there is no point looking far below it.</summary>
@@ -114,12 +120,20 @@ namespace FoundriesFrontiers
                 return null;
             }
             plantAt = null;
+            plantNeedsBed = false;
             BlockPos found = base.FindWork(village, plot);
             if (found != null || scanTruncated) return found;
 
             // E4: nothing standing to fell, so plant. Only from saplings the village kept,
             // never made up here: a village with none has to wait for one, or trade.
-            plantAt = PlantingSpot(village, plot);
+            plantAt = PlantingSpot(village, plot, bed: false);
+            if (plantAt == null)
+            {
+                // A woodlot on bare rock or gravel: lay a soil bed and plant on that, so a
+                // village founded on stone is not wood-locked for ever. Paid in earth.
+                plantAt = PlantingSpot(village, plot, bed: true);
+                plantNeedsBed = plantAt != null;
+            }
             return plantAt;
         }
 
@@ -165,6 +179,11 @@ namespace FoundriesFrontiers
             {
                 plantAt = null;
                 lastWasPlant = true;
+                if (plantNeedsBed)
+                {
+                    plantNeedsBed = false;
+                    if (!LayBed(pos)) return false;
+                }
                 bool planted = PlantKept(pos);
                 // Planting is tending the woodlot: no yield, but it is not idle, or the
                 // village retires the plot while it is being replanted.
@@ -438,10 +457,71 @@ namespace FoundriesFrontiers
         }
 
         /// <summary>
-        /// A spot in the woodlot for a kept sapling: soil, open, and no trunk or sapling
-        /// within three blocks, on a grid so a planted woodlot comes up in rows.
+        /// Puts one soil block under a planting spot, from the village's earth. Only on
+        /// natural ground in the woodlot, never over anything with a block entity.
         /// </summary>
-        private BlockPos PlantingSpot(Village v, VillagePlot plot)
+        private bool LayBed(BlockPos spot)
+        {
+            Village v = Home;
+            if (v == null || Registry == null) return false;
+            IBlockAccessor ba = entity.World.BlockAccessor;
+            BlockPos below = spot.DownCopy();
+            if (!BedGround(ba, below) || ba.GetBlock(spot)?.Id != 0) return false;
+            // A sapling first: earth paid for a bed nobody plants on is earth for nothing.
+            bool haveSapling = false;
+            foreach (var kv in v.SaplingStock) if (kv.Value > 0) { haveSapling = true; break; }
+            if (!haveSapling) return false;
+            Block soil = entity.World.GetBlock(new AssetLocation("game", BedSoilCode));
+            if (soil == null) return false;
+            if (!Registry.PriceOfBlock(soil, out EnumVillageResource pool, out float cost)) return false;
+            if (cost > 0 && !Registry.Spend(v, pool, cost))
+            {
+                FFLog.VillageVerbose(v, FFLog.Cat.Work, "{0} could not lay a soil bed: short of {1}.", Villager.LogName, pool.ToString().ToLowerInvariant());
+                return false;
+            }
+            ba.SetBlock(soil.BlockId, below);
+            ba.MarkBlockDirty(below);
+            FFLog.VillageVerbose(v, FFLog.Cat.Work, "{0} laid a soil bed at {1} for a sapling.", Villager.LogName, below);
+            return true;
+        }
+
+        /// <summary>
+        /// Bare ground a bed may be laid on: rock, cracked rock, gravel, sand, regolith, or a
+        /// strata rock. Nothing else, so never ore, a meteorite, ice or anything built,
+        /// which a soil block would delete with no drop.
+        /// </summary>
+        private static bool BedGround(IBlockAccessor ba, BlockPos pos)
+        {
+            Block b = ba.GetBlock(pos);
+            if (b == null || b.Id == 0 || b.IsLiquid() || !Ground.IsTerrain(b)) return false;
+            if (!b.SideSolid[BlockFacing.UP.Index] || ba.GetBlockEntity(pos) != null) return false;
+            string first = b.FirstCodePart();
+            return first == "rock" || first == "crackedrock" || first == "gravel" || first == "sand"
+                || first == "regolith" || CompatLists.IsStrataRock(b);
+        }
+
+        /// <summary>Whether any grid point of the woodlot has soil to plant in, trees and skips aside.</summary>
+        private bool HasSoilOnGrid(IBlockAccessor ba, VillagePlot plot)
+        {
+            var probe = new BlockPos(0, 0, 0, entity.Pos.Dimension);
+            for (int x = plot.MinX + 1; x <= plot.MaxX - 1; x += 4)
+                for (int z = plot.MinZ + 1; z <= plot.MaxZ - 1; z += 4)
+                {
+                    int g = Ground.SurfaceAt(ba, probe, x, z, 4);
+                    if (g < 0) continue;
+                    Block b = ba.GetBlock(probe.Set(x, g, z));
+                    if (Ground.IsTerrain(b) && b.BlockMaterial == EnumBlockMaterial.Soil) return true;
+                }
+            return false;
+        }
+
+        /// <summary>
+        /// A spot in the woodlot for a kept sapling: soil, open, and no trunk or sapling
+        /// within three blocks, on a grid so a planted woodlot comes up in rows. With bed,
+        /// a spot of bare rock, gravel or sand to lay soil on, and only in a woodlot with
+        /// no soil at all on its grid.
+        /// </summary>
+        private BlockPos PlantingSpot(Village v, VillagePlot plot, bool bed)
         {
             if (plot == null || v?.SaplingStock == null || v.SaplingStock.Count == 0) return null;
             Block sapling = null;
@@ -455,6 +535,15 @@ namespace FoundriesFrontiers
             if (sapling == null) return null;
 
             IBlockAccessor ba = entity.World.BlockAccessor;
+            if (bed)
+            {
+                // Only when the bed can be paid for: a spot refused for want of earth would
+                // otherwise be offered again every pause, for ever.
+                Block soil = entity.World.GetBlock(new AssetLocation("game", BedSoilCode));
+                if (soil == null || Registry == null || !Registry.PriceOfBlock(soil, out EnumVillageResource pool, out float cost)) return null;
+                if (cost > 0 && !v.Ledger.CanAfford(pool, cost)) return null;
+                if (HasSoilOnGrid(ba, plot)) return null;
+            }
             var probe = new BlockPos(0, 0, 0, entity.Pos.Dimension);
             BlockPos best = null;
             double bestD = double.MaxValue;
@@ -465,7 +554,10 @@ namespace FoundriesFrontiers
                     int ground = Ground.SurfaceAt(ba, probe, x, z, 4);
                     if (ground < 0) continue;
                     var spot = new BlockPos(x, ground + 1, z, entity.Pos.Dimension);
-                    if (!CanPlantAt(ba, spot, sapling) || TreeNear(ba, spot, 3)) continue;
+                    bool ok = bed
+                        ? BedGround(ba, spot.DownCopy()) && ba.GetBlock(spot)?.Id == 0 && ba.GetBlockEntity(spot) == null
+                        : CanPlantAt(ba, spot, sapling);
+                    if (!ok || IsSkipped(spot) || TreeNear(ba, spot, 3)) continue;
                     double d = spot.DistanceSqTo(entity.Pos.X, entity.Pos.Y, entity.Pos.Z);
                     if (d < bestD) { bestD = d; best = spot; }
                 }

@@ -1378,7 +1378,7 @@ namespace FoundriesFrontiers
             ExpireFormations(v);
             HealWounds(v);
             TendWarmth(v, observed && !forced);
-            if (observed) PlanLights(v);
+            if (observed) { PlanLights(v); FindHearths(v); }
             LogDaySummary(v, eaten, needed, observed, forced);
             OnNewDay?.Invoke(v);
         }
@@ -1752,7 +1752,11 @@ namespace FoundriesFrontiers
             if (village == null) { outcome = "no village"; return false; }
 
             var catalogue = sapi.ModLoader.GetModSystem<WorldCatalogue>();
-            Item tool = catalogue?.ToolFor(trade, village.Tier);
+            // E6: a metal head is a smith's work. Without one living here, stone where the
+            // game has a stone one. Pickaxe, shears, chisel and hammer come only in metal
+            // (1.22.7 itemtypes), so those still come at the plainest metal, or the quarry,
+            // the flock and the smith himself could never start.
+            Item tool = catalogue?.ToolFor(trade, village.Tier, metalAllowed: HasSmith(village));
             if (tool == null)
             {
                 outcome = trade.ToString().ToLowerInvariant() + " works with nothing in hand";
@@ -1853,6 +1857,14 @@ namespace FoundriesFrontiers
                 if (onRack.ToolTier > bestTier) { bestTier = onRack.ToolTier; found = kv.Key; }
             }
             return found;
+        }
+
+        /// <summary>Whether a grown smith lives in the village and is loaded (E6).</summary>
+        public bool HasSmith(Village village)
+        {
+            foreach (FFVillager m in LoadedMembers(village.Id))
+                if (m != null && m.Alive && m.Trade == EnumTrade.Smith && !m.IsChild && !m.IsLeaving) return true;
+            return false;
         }
 
         /// <summary>Whether it is worth a villager walking over for a tool at all.</summary>

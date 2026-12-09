@@ -1010,6 +1010,7 @@ namespace FoundriesFrontiers
             sb.AppendLine("Formations " + reg.DescribeFormations(v));
             sb.AppendLine("Warmth     " + reg.DescribeWarmth(v));
             sb.AppendLine("Lights     " + reg.DescribeLights(v));
+            sb.AppendLine("Hearths    " + reg.DescribeHearths(v));
             sb.AppendLine("Spawns     " + (FFConfig.Current.Spawns.Enabled ? reg.SpawnsRefusedToday(v) + " hostile spawns kept off its ground today" : "suppression is off"));
             sb.AppendLine("Day        " + (int)v.LastSimulatedDay + ", " + v.DaysAtCurrentTier + " day(s) at this tier");
             sb.AppendLine();
@@ -1194,7 +1195,7 @@ namespace FoundriesFrontiers
                     var w = FFConfig.Current.Work;
                     float chance = p.SeamRichness <= 0
                         ? 0f
-                        : Math.Min(w.MineOreChanceCap, p.SeamRichness * w.SeamRichnessScale);
+                        : w.OreChance(p.SeamRichness);
 
                     sb.Append(", ").Append((chance * 100f).ToString("0")).Append("% ore");
                     if (p.SeamOre != null) sb.Append(" (").Append(p.SeamOre.Replace("game:", "")).Append(")");

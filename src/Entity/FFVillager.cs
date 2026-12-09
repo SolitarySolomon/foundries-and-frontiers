@@ -1054,7 +1054,12 @@ namespace FoundriesFrontiers
             // by anybody: when they grow up they take one off the rack like anyone else.
             if (IsChild || BornDay >= 0 || ArrivedFromOutside) return;
 
-            Item tool = Api.ModLoader.GetModSystem<WorldCatalogue>()?.ToolFor(Trade);
+            // E6: the same smith rule the rack follows.
+            var reg = Api.ModLoader.GetModSystem<VillageRegistry>();
+            Village home = reg?.Get(VillageId);
+            Item tool = home == null
+                ? Api.ModLoader.GetModSystem<WorldCatalogue>()?.ToolFor(Trade)
+                : Api.ModLoader.GetModSystem<WorldCatalogue>()?.ToolFor(Trade, home.Tier, metalAllowed: reg.HasSmith(home));
             if (tool == null) return;
 
             GiveTool(new ItemStack(tool));

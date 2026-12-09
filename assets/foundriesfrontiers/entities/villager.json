@@ -461,6 +461,12 @@
 						priorityForCancel: 1.7
 					},
 					{
+						// The fire tender's hearths on a cold day (E9), before the street lights.
+						code: "ffhearth",
+						priority: 1.7,
+						priorityForCancel: 1.7
+					},
+					{
 						// The fire tender's round of the village's lights (E9).
 						code: "fffiretender",
 						priority: 1.7,

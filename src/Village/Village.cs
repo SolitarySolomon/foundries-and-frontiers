@@ -266,6 +266,16 @@ namespace FoundriesFrontiers
         /// <summary>Saplings kept from felling that had nowhere to go, by block code (E4).</summary>
         [JsonProperty] public Dictionary<string, int> SaplingStock = new Dictionary<string, int>();
 
+        /// <summary>Firepits in the village's own finished buildings, found once a day (E9). Not saved.</summary>
+        [JsonIgnore] public List<VillageLight> Hearths = new List<VillageLight>();
+
+        /// <summary>Whether Hearths has been filled since load. Not saved.</summary>
+        [JsonIgnore] public bool HearthsFound;
+
+        /// <summary>Firewood put on the fires on HearthWoodDay (E9), against the daily cap.</summary>
+        [JsonProperty] public int HearthWoodToday;
+        [JsonProperty] public int HearthWoodDay = -1;
+
         /// <summary>E10, measured daily: loaded villagers who froze for long yesterday, beds in a sealed room, lit open ground. Not saved.</summary>
         [JsonIgnore] public int FrozeYesterday, BedsMeasured, BedsWarm, GroundMeasured, GroundLit;
 

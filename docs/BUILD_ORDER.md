@@ -887,7 +887,7 @@ Nothing in Phase D can place a building until this exists.
       entry setting `houses` to that trade. That is all the planner needs: it then wants
       the workshop as soon as a villager of the trade has no station, and the crafting
       district (D4) appears around the first one.
-- [~] **E4 · Woodlot:** planted plot, forester replaces lumberjack at tier 2, sapling and
+- [x] **E4 · Woodlot:** planted plot, forester replaces lumberjack at tier 2, sapling and
       seed recoup tuned so renewables trend stable rather than draining.
       *The woodlot lays its own ground.* The blueprint includes a soil base under the
       planting grid, so a village founded on bare rock is not permanently wood-locked: it
@@ -899,8 +899,11 @@ Nothing in Phase D can place a building until this exists.
       trade, and that is a fine thing for it to need.
       *0.30.0, partly.* Saplings the replanting had no spot for are kept (up to 24) and planted
       in rows in a woodlot with no tree left; the forester replaces the lumberjack at tier 2
-      (`maxTier` on a trade share). **Not built:** the soil bed for a village on bare rock.
-- [ ] **E5 · Extraction points:** quarry, clay pit, mine head. **Confirmed readable:**
+      (`maxTier` on a trade share). *0.31.0:* the soil bed. A woodlot with no soil anywhere
+      on its planting grid lays one soil block on bare rock, cracked rock, gravel, sand or
+      regolith (never ore, a meteorite or ice) under each kept sapling, paid 1.5 earth from
+      the store's resource table, only when it can pay and has a sapling to plant.
+- [x] **E5 · Extraction points:** quarry, clay pit, mine head. **Confirmed readable:**
       `GenDeposits.Deposits` in `Vintagestory.ServerMods` exposes the deposit variants the
       prospecting pick uses, so mine-head yields really can be seeded from local geology.
       8–12% floor so nowhere is bricked; scales with tier.
@@ -911,12 +914,22 @@ Nothing in Phase D can place a building until this exists.
       head were already in place from B13. Still open here: tier scaling, and the "nowhere
       is bricked" floor, which clay deliberately does not have: a claim with no clay has
       none, and that is a reason to trade.
-- [ ] **E6 · The craft chain:** *the tier gate on item forms already exists in
+      *0.31.0:* the floor. A seam the survey found gives ore on at least
+      `Work.MineOreChanceFloor` (8%) of shifts; a mine with no ore under it still gives none,
+      since the ore has to be real. Tier scaling was already there: `MineDepthByVillageTier`
+      deepens the survey with the tier, and tool tier sets the work rate and the ore gate.
+- [~] **E6 · The craft chain:** *the tier gate on item forms already exists in
       `config/resources.json`: each pool lists the shapes its value can take and the tier
       that unlocks each. Planks at tier 2, fired brick at 3, iron at 4. This step is what
       makes those unlocks cost a workshop and a worker rather than just a number.*
       Then: charcoal burner → smith → tools, with **tool tier feeding
       back into everyone's work rate**. The loop that makes progression accelerate.
+      *0.31.0, the gate only.* A village with no grown, loaded smith makes and hands out
+      stone tools wherever the game has one (judged by the tool's material, since hoes,
+      shovels and shears declare no tier); pickaxe, shears, chisel and hammer exist only in
+      metal, so those come at copper. A smith is a trade from tier 2 (one at least). **Not
+      built:** the smith has no job of his own (he stands idle and only unlocks metal),
+      the forge, the charcoal burner.
 - [ ] **E7 · Remaining trades:** potter, mason, miller, baker, weaver, clothier, tanner,
       cook, preserver, angler. Each a subclass of B7 plus a workstation.
 - [ ] **E8 · Preservation and winter:** smokehouse, village-only recipes, food buffer.
@@ -1019,6 +1032,15 @@ Nothing in Phase D can place a building until this exists.
       by the fire tender, paid as the unlit torch the recipes make, held off in rain or snow
       under open sky. **Not built:** hearths and lamps as maintained state, lights on
       buildings, the night watch beyond what E12's guards do.
+      *0.31.0: hearths.* On a day colder than `Lights.HearthsBelowC` (10) the fire tender
+      loads the firepits the village's builders placed (recorded at placement in
+      `VillageBuildSite.HearthSpots`, backfilled once for older sites) with firewood from
+      the store, up to 8, and lights them the way a firestarter does (canIgniteFuel, or the
+      pit burns one piece and stops). Firewood burns 24 s, 96 s with nothing cooking, and is
+      1 wood, so a loaded cold hearth burns about 37 an hour: capped at
+      `Lights.HearthWoodPerDay` (24) a day. A pit with something cooking is left alone; one
+      whose wood went faster than fire can burn it is left 20 minutes. **Open:** fires go
+      out at night, because the tender sleeps.
 - [x] **E10 · Heat and light coverage:** detect whether a bed has a heat source in range and
       how much of a claim is lit. Both are tier gates and both need real queries.
       *From D1:* the exposure need (score 800 in D1's scale) is scored here, once heat

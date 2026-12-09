@@ -308,7 +308,7 @@ namespace FoundriesFrontiers
 
         private static readonly string[] DefaultNaturalSurface =
         {
-            "leaves", "leavesbranchy", "log", "logsection", "lognarrow", "bamboo", "looseboulders", "looseflints", "loosegears", "looseores", "loosestick", "loosestones", "seaweed", "waterlily", "reefblock", "coral", "glowworms", "silvertorchcactus", "aquaticplant", "crop", "snowblock", "snowlayer", "water", "saltwater", "boilingwater", "lava", "icicle", "wildfarmland", "frostedtallgrass", "flotsam"
+            "leaves", "leavesbranchy", "leavesnarrow", "ferntree", "aquatic", "log", "logsection", "lognarrow", "bamboo", "looseboulders", "looseflints", "loosegears", "looseores", "loosestick", "loosestones", "seaweed", "waterlily", "reefblock", "coral", "glowworms", "silvertorchcactus", "aquaticplant", "crop", "snowblock", "snowlayer", "water", "saltwater", "boilingwater", "lava", "icicle", "wildfarmland", "frostedtallgrass", "flotsam"
         };
 
         private static readonly string[] DefaultLightCover =

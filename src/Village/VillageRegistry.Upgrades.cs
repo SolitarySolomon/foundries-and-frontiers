@@ -175,6 +175,7 @@ namespace FoundriesFrontiers
             {
                 Id = village.NextBuildSiteId++,
                 PlanCode = plan.Code,
+                HearthsBackfilled = true,      // its pits are recorded as placed
                 State = EnumBuildState.Waiting,
                 X = where.X,
                 Y = where.Y,

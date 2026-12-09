@@ -251,6 +251,8 @@ namespace FoundriesFrontiers
                 new TradeShare { Trade = "Potter",     MinTier = 1, Min = 0, Share = 0.05f },
                 new TradeShare { Trade = "Miner",      MinTier = 2, Min = 0, Share = 0.05f },
                 new TradeShare { Trade = "Healer",     MinTier = 2, Min = 0, Share = 0.05f },
+                // A metal tool is a smith's work (E6): one from tier 2, when copper comes in.
+                new TradeShare { Trade = "Smith",      MinTier = 2, Min = 1, Share = 0.04f },
                 new TradeShare { Trade = "FireTender", MinTier = 1, Min = 0, Share = 0.08f },
                 // About one guard in ten people (E12). Spearmen until the smith can make swords.
                 new TradeShare { Trade = "Spearman",   MinTier = 2, MaxTier = 3, Min = 0, Share = 0.1f },
@@ -715,6 +717,22 @@ namespace FoundriesFrontiers
 
             [JsonProperty] public int MaxLights = 40;
             [JsonProperty] public int PlannedPerDay = 6;
+
+            /// <summary>Hearths are fed when the village is colder than this (degrees C). Authored.</summary>
+            [JsonProperty] public float HearthsBelowC = 10f;
+
+            /// <summary>
+            /// Firewood a hearth is topped up to. One piece burns 24 s, 96 s with nothing
+            /// cooking (firewood.json, BlockEntityFirepit), so 8 is about 13 real minutes.
+            /// </summary>
+            [JsonProperty] public int FirewoodPerLoad = 8;
+
+            /// <summary>
+            /// Firewood the village will put on its fires in a day, all hearths together. A cold
+            /// loaded hearth burns about 37 an hour of real time (24 s a piece, four times that
+            /// with nothing cooking), so without a cap the fires eat the wood store. Authored.
+            /// </summary>
+            [JsonProperty] public int HearthWoodPerDay = 24;
         }
 
         /// <summary>Villages that found themselves near players (BUILD_ORDER E15).</summary>
@@ -1142,6 +1160,22 @@ namespace FoundriesFrontiers
             /// mattering.
             /// </summary>
             [JsonProperty] public float MineOreChanceCap = 0.35f;
+
+            /// <summary>
+            /// The least ore a seam the survey actually found gives, as a share of shifts
+            /// (E5's "nowhere is bricked"). Only for ground with some ore in it: a survey that
+            /// found none still gives none, since the ore has to come from somewhere real.
+            /// Authored, from the design's 8 to 12 percent.
+            /// </summary>
+            [JsonProperty] public float MineOreChanceFloor = 0.08f;
+
+            /// <summary>The ore share of shifts for a surveyed seam: scaled, floored, capped.</summary>
+            public float OreChance(float seamRichness)
+            {
+                if (!(seamRichness > 0)) return 0f;
+                float cap = System.Math.Clamp(MineOreChanceCap, 0f, 1f);
+                return System.Math.Clamp(seamRichness * SeamRichnessScale, System.Math.Min(System.Math.Max(0f, MineOreChanceFloor), cap), cap);
+            }
         }
 
         public class BuildConfig
@@ -1260,6 +1294,9 @@ namespace FoundriesFrontiers
             Lights.Spacing = System.Math.Clamp(Lights.Spacing, 2, 64);
             Lights.MaxLights = System.Math.Clamp(Lights.MaxLights, 0, 500);
             Lights.PlannedPerDay = System.Math.Clamp(Lights.PlannedPerDay, 0, 100);
+            Lights.FirewoodPerLoad = System.Math.Clamp(Lights.FirewoodPerLoad, 1, 64);
+            Lights.HearthWoodPerDay = System.Math.Clamp(Lights.HearthWoodPerDay, 0, 10000);
+            if (!float.IsFinite(Lights.HearthsBelowC)) Lights.HearthsBelowC = 10f;
             Worldgen.CellBlocks = System.Math.Clamp(Worldgen.CellBlocks, 128, 8192);
             Worldgen.ChancePerCell = float.IsFinite(Worldgen.ChancePerCell) ? System.Math.Clamp(Worldgen.ChancePerCell, 0f, 1f) : 0.35f;
             Worldgen.MinPlayerBlocks = System.Math.Clamp(Worldgen.MinPlayerBlocks, 0, 2000);

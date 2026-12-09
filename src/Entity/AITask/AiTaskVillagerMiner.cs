@@ -209,9 +209,7 @@ namespace FoundriesFrontiers
             if (face == null) return null;
 
             var cfg = FFConfig.Current.Work;
-            float chance = plot.SeamRichness <= 0
-                ? 0f
-                : Math.Min(cfg.MineOreChanceCap, plot.SeamRichness * cfg.SeamRichnessScale);
+            float chance = cfg.OreChance(plot.SeamRichness);
 
             bool hit = struckOre
                     || (chance > 0 && entity.World.Rand.NextDouble() < chance);

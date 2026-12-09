@@ -258,7 +258,7 @@ namespace FoundriesFrontiers
         /// every world and a village that can make bronze should not be stuck when the
         /// only bronze axe is missing.
         /// </summary>
-        public Item ToolUpToTier(EnumTool kind, int maxTier)
+        public Item ToolUpToTier(EnumTool kind, int maxTier, bool nonMetalOnly = false)
         {
             if (!toolsByType.TryGetValue(kind, out List<Item> list)) return null;
 
@@ -266,6 +266,7 @@ namespace FoundriesFrontiers
             foreach (Item item in list)
             {
                 if (item.ToolTier > maxTier) continue;
+                if (nonMetalOnly && IsMetal(item)) continue;
                 if (best == null || item.ToolTier > best.ToolTier
                     || (item.ToolTier == best.ToolTier && NamedFor(item, kind) && !NamedFor(best, kind)))
                 {
@@ -287,7 +288,7 @@ namespace FoundriesFrontiers
             => item?.Code?.Path?.StartsWith(kind.ToString().ToLowerInvariant() + "-") == true;
 
         /// <summary>The best tool a village of this tier could make for this trade.</summary>
-        public Item ToolFor(EnumTrade trade, int villageTier)
+        public Item ToolFor(EnumTrade trade, int villageTier, bool metalAllowed = true)
         {
             if (!toolByTrade.TryGetValue(trade, out EnumTool kind)) return null;
 
@@ -296,7 +297,33 @@ namespace FoundriesFrontiers
                 ? 0
                 : ladder[Math.Clamp(villageTier, 0, ladder.Length - 1)];
 
+            // E6: no smith, no metal. Judged by the tool's material, not its tier: hoes,
+            // shovels and shears declare no tier, so a tier cap let a copper hoe through.
+            // A kind with no stone tool at all falls back to BasicTool, the plainest metal.
+            if (!metalAllowed) return ToolUpToTier(kind, max, nonMetalOnly: true) ?? BasicTool(kind);
             return ToolUpToTier(kind, max) ?? BasicTool(kind);
+        }
+
+        /// <summary>Whether a tool's head is metal, by its material variant (a smith's work, E6).</summary>
+        public static bool IsMetal(Item tool)
+        {
+            if (tool == null) return false;
+            // Anything with a metal variant is metal, whatever the metal (a mod's too).
+            if (tool.Variant?["metal"] != null) return true;
+            string m = tool.Variant?["material"];
+            if (m == null) return tool.ToolTier >= 2;
+            // The other way round for "material": name what is not metal, so a mod's metal
+            // spear or axe is not taken for stone. From the 1.22.7 tool itemtypes.
+            if (m.StartsWith("bone")) return false;
+            switch (m)
+            {
+                case "chert": case "granite": case "andesite": case "basalt": case "obsidian":
+                case "peridotite": case "flint": case "wood": case "stone":
+                    return false;
+                default:
+                    // Unknown: taken as metal, the safe way. A mod stone tool is left to the smith.
+                    return true;
+            }
         }
 
         /// <summary>Which tool type each trade works with, loaded from config/tools.json.</summary>

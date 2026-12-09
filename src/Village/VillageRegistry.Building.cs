@@ -167,6 +167,7 @@ namespace FoundriesFrontiers
             {
                 Id = village.NextBuildSiteId++,
                 PlanCode = plan.Code,
+                HearthsBackfilled = true,      // its pits are recorded as placed
                 State = EnumBuildState.Waiting,
                 X = where.X,
                 Y = where.Y,
@@ -898,6 +899,7 @@ namespace FoundriesFrontiers
                 if (there != null && there.Id == block.BlockId)
                 {
                     // Already standing, from before a restart. Nothing to do.
+                    NoteHearth(village, site, block, at);
                     site.Placed++;
                     placed++;
                     continue;
@@ -921,6 +923,7 @@ namespace FoundriesFrontiers
                     return placed;
                 }
 
+                NoteHearth(village, site, block, at);
                 site.Placed++;
                 placed++;
             }

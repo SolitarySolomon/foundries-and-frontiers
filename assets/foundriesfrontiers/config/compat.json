@@ -35,7 +35,7 @@
   "worldgenBlockEntities": [ "wildbeehive", "fruittree", "fruitingbush", "bigberrybush", "smallberrybush", "tallgrass", "mushroom", "locustnest" ],
 
   "// naturalSurface": "First code parts, beyond naturalGround, wildPlants and worldgenBlockEntities, of what worldgen leaves on the surface. A village founding itself reads anything else on the surface of its claim as somebody's work and goes elsewhere. A code with -placed- in it is always somebody's.",
-  "naturalSurface": [ "leaves", "leavesbranchy", "log", "logsection", "lognarrow", "bamboo", "looseboulders", "looseflints", "loosegears", "looseores", "loosestick", "loosestones", "seaweed", "waterlily", "reefblock", "coral", "glowworms", "silvertorchcactus", "aquaticplant", "crop", "snowblock", "snowlayer", "water", "saltwater", "boilingwater", "lava", "icicle", "wildfarmland", "frostedtallgrass", "flotsam" ],
+  "naturalSurface": [ "leaves", "leavesbranchy", "leavesnarrow", "ferntree", "aquatic", "log", "logsection", "lognarrow", "bamboo", "looseboulders", "looseflints", "loosegears", "looseores", "loosestick", "loosestones", "seaweed", "waterlily", "reefblock", "coral", "glowworms", "silvertorchcactus", "aquaticplant", "crop", "snowblock", "snowlayer", "water", "saltwater", "boilingwater", "lava", "icicle", "wildfarmland", "frostedtallgrass", "flotsam" ],
 
   "// lightCover": "First code parts of ground cover a village's street light may replace. Anything else is left alone, and the light goes elsewhere.",
   "lightCover": [ "snowlayer", "tallgrass", "fern", "tallfern", "flower" ],
