@@ -1195,9 +1195,11 @@ Nothing in Phase D can place a building until this exists.
       - Village to village is barter, pool for pool. With the player: barter at a small
         village, coin at a larger town (the game's own coin: gear-rusty carries a currency
         attribute), and a tab per village for work done there.
-      *Open:* tunnels. A road through a hill breaks rock outside any claim, which is the
-      ground rule's line ("the ground belongs to the player"). Needs Corey's call: refuse ore,
-      claims and long bores, or route round hills instead. And the trade range.
+      - Tunnels: roads go through hills freely (Corey's call, December 2026, knowingly past
+        the ground rule for roads only). Never inside a land claim or through a player build.
+      - Roads forming at all is a config switch (`Caravans.RoadsForm`), for players who do
+        not want the world between villages changed. Off, caravans still trade and walk.
+      *Open:* the trade range (about three cells, 2,300 blocks, as a first number).
 
 ## Phase F: Persistence  *(M4)*
 
