@@ -101,15 +101,15 @@ namespace FoundriesFrontiers
             else if (got + VillageLedger.Epsilon < need)
             {
                 v.HungryDays++;
-                sapi.Logger.Notification(
-                    "[F&F] {0} ate {1:0.#} of the {2:0.#} food it needs. Hungry {3} day(s) running.",
+                FFLog.Village(v, FFLog.Cat.People, 
+                    "{0} ate {1:0.#} of the {2:0.#} food it needs. Hungry {3} day(s) running.",
                     v.Name, got, need, v.HungryDays);
             }
             else
             {
                 if (v.HungryDays > 0)
                 {
-                    sapi.Logger.Notification("[F&F] {0} has enough to eat again.", v.Name);
+                    FFLog.Village(v, FFLog.Cat.People, "{0} has enough to eat again.", v.Name);
                 }
                 v.HungryDays = 0;
             }
@@ -198,7 +198,7 @@ namespace FoundriesFrontiers
             who.IsLeaving = true;
             Leave(who);
 
-            sapi.Logger.Notification("[F&F] {0} ({1}) is leaving {2}: {3}.",
+            FFLog.Village(v, FFLog.Cat.People, "{0} ({1}) is leaving {2}: {3}.",
                 NameOf(who), who.Trade.ToString().ToLowerInvariant(), v.Name, why);
         }
 
@@ -248,8 +248,14 @@ namespace FoundriesFrontiers
 
         private void ConsiderNewcomer(Village v, int today)
         {
-            if (NewcomerBlocked(v, today) != null) return;
-            if (AddNewcomer(v, null, out _) != null) v.LastNewcomerDay = today;
+            string blocked = NewcomerBlocked(v, today);
+            if (blocked != null)
+            {
+                FFLog.VillageVerbose(v, FFLog.Cat.People, "{0}: nobody new today, {1}.", v.Name, blocked);
+                return;
+            }
+            if (AddNewcomer(v, null, out string error) != null) v.LastNewcomerDay = today;
+            else FFLog.Village(v, FFLog.Cat.People, "{0} had room for somebody new and could not bring them in: {1}.", v.Name, error);
         }
 
         /// <summary>
@@ -310,7 +316,7 @@ namespace FoundriesFrontiers
             FFVillager child = SpawnVillager(v, at, EnumTrade.Forager, child: true);
             if (child != null)
             {
-                sapi.Logger.Notification("[F&F] {0} was born in {1}, to {2}.", NameOf(child), v.Name, NameOf(parent));
+                FFLog.Village(v, FFLog.Cat.People, "{0} was born in {1}, to {2}.", NameOf(child), v.Name, NameOf(parent));
             }
             return child;
         }
@@ -329,7 +335,7 @@ namespace FoundriesFrontiers
             FFVillager fresh = SpawnVillager(v, at, trade, child: false);
             if (fresh != null)
             {
-                sapi.Logger.Notification("[F&F] {0} has come to live in {1} as a {2}.",
+                FFLog.Village(v, FFLog.Cat.People, "{0} has come to live in {1} as a {2}.",
                     NameOf(fresh), v.Name, trade.ToString().ToLowerInvariant());
             }
             return fresh;
@@ -438,7 +444,7 @@ namespace FoundriesFrontiers
                 m.IsChild = false;
                 m.Trade = trade;
                 m.RefreshNameTag();
-                sapi.Logger.Notification("[F&F] {0} of {1} has grown up and become a {2}.",
+                FFLog.Village(v, FFLog.Cat.People, "{0} of {1} has grown up and become a {2}.",
                     NameOf(m), v.Name, trade.ToString().ToLowerInvariant());
             }
         }
@@ -461,6 +467,14 @@ namespace FoundriesFrontiers
             public int TargetOf(EnumTrade t) => Target.TryGetValue(t, out int n) ? n : 0;
             public int CountOf(EnumTrade t) => Count.TryGetValue(t, out int n) ? n : 0;
             public bool Wants(EnumTrade t) => Target.ContainsKey(t);
+
+            /// <summary>"farmer 2/3, builder 1/1": has against wants, for the log.</summary>
+            public string Describe()
+            {
+                var parts = new List<string>();
+                foreach (EnumTrade t in Order) parts.Add(t.ToString().ToLowerInvariant() + " " + CountOf(t) + "/" + TargetOf(t));
+                return parts.Count == 0 ? "no trades wanted" : string.Join(", ", parts);
+            }
         }
 
         /// <summary>The plot a trade works, for the culture's refusals. Null for a trade with none.</summary>
@@ -635,7 +649,21 @@ namespace FoundriesFrontiers
                 }
             }
 
-            if (to == null || who == null) return;
+            if (to == null)
+            {
+                FFLog.VillageOnChange(v, FFLog.Cat.Labour, "labour", "settled " + FoodCrisis(v) + " " + plan.Describe(), "{0}: {1} ({2}).", v.Name,
+                    FoodCrisis(v) ? "short of food and as many on the fields as a famine moves" : "every trade has the hands it wants",
+                    plan.Describe());
+                return;
+            }
+            if (who == null)
+            {
+                // Once while it holds, not every day it holds.
+                FFLog.VillageOnChange(v, FFLog.Cat.Labour, "labour", "short " + to.Value + " " + plan.Describe(),
+                    "{0} is short of a {1} and nobody can be moved to it ({2}).",
+                    v.Name, to.Value.ToString().ToLowerInvariant(), plan.Describe());
+                return;
+            }
             if (ChangeTrade(v, who, to.Value)) v.LastJobChangeDay = today;
         }
 
@@ -710,7 +738,7 @@ namespace FoundriesFrontiers
 
             who.Trade = to;
             who.RefreshNameTag();
-            sapi.Logger.Notification("[F&F] {0} of {1} has gone from {2} to {3}{4}.",
+            FFLog.Village(v, FFLog.Cat.Labour, "{0} of {1} has gone from {2} to {3}{4}.",
                 NameOf(who), v.Name, from.ToString().ToLowerInvariant(), to.ToString().ToLowerInvariant(), toolNote);
             return true;
         }

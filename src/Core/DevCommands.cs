@@ -265,6 +265,11 @@ namespace FoundriesFrontiers
                         .WithArgs(sapi.ChatCommands.Parsers.OptionalInt("id", 0))
                         .HandleWith(args => OnVillagePlan(sapi, args))
                     .EndSubCommand()
+                    .BeginSubCommand("log")
+                        .WithDescription("What the village decided and why, day by day. /ff village log [days] [category] [#id], in any order: /ff village log 7, /ff village log plan, /ff village log 3 tier #2. Categories: day, plan, build, plot, people, labour, tier, ledger, general")
+                        .WithArgs(sapi.ChatCommands.Parsers.OptionalAll("words"))
+                        .HandleWith(args => OnVillageLog(sapi, args))
+                    .EndSubCommand()
                     .BeginSubCommand("gate")
                         .WithDescription("What the village needs for the next tier, how long it has held it, and whether it is slipping. /ff village gate [id]")
                         .RequiresPlayer()
@@ -320,6 +325,13 @@ namespace FoundriesFrontiers
                     .WithDescription("Set the hour of day, to watch the schedule change. /ff time <0-24>")
                     .WithArgs(sapi.ChatCommands.Parsers.OptionalFloat("hour", 12))
                     .HandleWith(args => OnTime(sapi, args))
+                .EndSubCommand()
+
+                .BeginSubCommand("log")
+                    .WithDescription("The mod's log file. /ff log (where it is and what it records), /ff log mark <note>, /ff log level <category> <off|info|verbose>")
+                    .WithArgs(sapi.ChatCommands.Parsers.OptionalWord("action"),
+                              sapi.ChatCommands.Parsers.OptionalAll("rest"))
+                    .HandleWith(args => OnLog(sapi, args))
                 .EndSubCommand()
 
                 .BeginSubCommand("credits")
@@ -1737,6 +1749,99 @@ namespace FoundriesFrontiers
             Village v = LedgerTarget(sapi, args, (int)args[0], out string error);
             if (v == null) return TextCommandResult.Error(error);
             return TextCommandResult.Success("--- " + v.Name + " ---\n" + Registry(sapi).DescribePlan(v));
+        }
+
+        /// <summary>The most lines one chat message carries before older ones are left to the file.</summary>
+        private const int LogChatLines = 60;
+
+        private static TextCommandResult OnVillageLog(ICoreServerAPI sapi, TextCommandCallingArgs args)
+        {
+            // Words in any order, told apart by shape: a bare number is days, #n or id=n is
+            // a village, anything else a category. Fixed positions made "/ff village log
+            // plan" a number error and read "/ff village log 7 4" as category 4.
+            int days = 1, id = 0;
+            FFLog.Cat? only = null;
+            foreach (string raw in (args[0] as string ?? "").Split(new[] { ' ' }, System.StringSplitOptions.RemoveEmptyEntries))
+            {
+                string w = raw.Trim().ToLowerInvariant();
+                if (w.StartsWith("#") || w.StartsWith("id="))
+                {
+                    if (!int.TryParse(w.StartsWith("#") ? w.Substring(1) : w.Substring(3), out id) || id <= 0)
+                        return TextCommandResult.Error("'" + raw + "' is not a village id. Write it as #3.");
+                }
+                else if (int.TryParse(w, out int n))
+                {
+                    if (n < 1) return TextCommandResult.Error("Days must be 1 or more.");
+                    days = System.Math.Min(60, n);
+                }
+                else if (w == "all") only = null;
+                else if (FFLog.TryCat(w, out FFLog.Cat c)) only = c;
+                else
+                {
+                    return TextCommandResult.Error("No log category called '" + raw + "'. Try: "
+                        + string.Join(", ", System.Enum.GetNames(typeof(FFLog.Cat))).ToLowerInvariant());
+                }
+            }
+
+            Village v = LedgerTarget(sapi, args, id, out string error);
+            if (v == null) return TextCommandResult.Error(error);
+
+            List<string> lines = FFLog.DayLogOf(v, days, only);
+            var sb = new System.Text.StringBuilder();
+            sb.Append("--- ").Append(v.Name).Append(", last ").Append(days).Append(" day(s)")
+              .Append(only.HasValue ? ", " + only.Value.ToString().ToLowerInvariant() + " only" : "").Append(" ---");
+            if (lines.Count == 0)
+            {
+                sb.Append("\nNothing logged in that time. /ff village log 7 looks back a week.");
+                return TextCommandResult.Success(sb.ToString());
+            }
+            int skip = System.Math.Max(0, lines.Count - LogChatLines);
+            if (skip > 0) sb.Append("\n(").Append(skip).Append(" earlier line(s) left out; the full record is in ")
+                            .Append(FFLog.FilePath ?? "the mod's log file").Append(")");
+            for (int i = skip; i < lines.Count; i++) sb.Append('\n').Append(lines[i]);
+            return TextCommandResult.Success(sb.ToString());
+        }
+
+        private static TextCommandResult OnLog(ICoreServerAPI sapi, TextCommandCallingArgs args)
+        {
+            string action = (args[0] as string ?? "").Trim().ToLowerInvariant();
+            string rest = (args[1] as string ?? "").Trim();
+
+            if (action == "mark")
+            {
+                if (!FFLog.Running) return TextCommandResult.Error("The mod's log file is off (Logging.Enabled in the config).");
+                IServerPlayer p = args.Caller.Player as IServerPlayer;
+                string where = p?.Entity == null ? "(console)" : p.Entity.Pos.AsBlockPos.ToString();
+                if (!FFLog.Mark(p?.PlayerName ?? "console", where, rest.Length == 0 ? "(no note)" : rest))
+                {
+                    return TextCommandResult.Error("The mark did not reach the file. It may be full for this session or no longer writable; /ff log says which file.");
+                }
+                return TextCommandResult.Success("Marked the log.");
+            }
+
+            if (action == "level")
+            {
+                string[] parts = rest.Split(new[] { ' ' }, System.StringSplitOptions.RemoveEmptyEntries);
+                if (parts.Length != 2
+                    || !FFLog.TryCat(parts[0], out FFLog.Cat c)
+                    || !FFLog.TryLevel(parts[1], out FFLog.Level l))
+                {
+                    return TextCommandResult.Error("/ff log level <category> <off|info|verbose>. Categories: "
+                        + string.Join(", ", System.Enum.GetNames(typeof(FFLog.Cat))).ToLowerInvariant());
+                }
+                FFLog.SetLevel(c, l);
+                FFLog.Info(FFLog.Cat.General, "{0} set to {1} by command, for this session.", c, l);
+                return TextCommandResult.Success(c + " is now " + l + " until the world is reloaded. Logging.Levels in the config keeps it.");
+            }
+
+            if (action.Length > 0) return TextCommandResult.Error("/ff log, /ff log mark <note> or /ff log level <category> <level>.");
+
+            var sb = new System.Text.StringBuilder();
+            sb.Append(FFLog.Running ? "Writing to " + FFLog.FilePath : "The mod's log file is off this session (Logging.Enabled, or it could not be opened).");
+            sb.Append("\nLevels:");
+            foreach (FFLog.Cat c in System.Enum.GetValues(typeof(FFLog.Cat))) sb.Append(' ').Append(c).Append('=').Append(FFLog.LevelOf(c));
+            sb.Append("\nSend that file, and foundriesfrontiers.prev.log for the session before, when something goes wrong.");
+            return TextCommandResult.Success(sb.ToString());
         }
 
         private static TextCommandResult OnVillageGate(ICoreServerAPI sapi, TextCommandCallingArgs args)

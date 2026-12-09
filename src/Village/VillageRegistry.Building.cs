@@ -213,11 +213,11 @@ namespace FoundriesFrontiers
             VillageBuildSite site = StartBuild(village, out string error);
             if (site != null)
             {
-                sapi.Logger.Notification("[F&F] {0} has decided to build {1}: {2}.", village.Name, site.PlanCode, lastBuildWhy ?? "no reason recorded");
+                FFLog.Village(village, FFLog.Cat.Build, "{0} has decided to build {1}: {2}.", village.Name, site.PlanCode, lastBuildWhy ?? "no reason recorded");
             }
             else if (error != null)
             {
-                sapi.Logger.VerboseDebug("[F&F] {0} is not building: {1}", village.Name, error);
+                FFLog.VillageVerbose(village, FFLog.Cat.Plan, "{0} is not building: {1}", village.Name, error);
             }
         }
 
@@ -508,8 +508,8 @@ namespace FoundriesFrontiers
             if (site.ReplacesSiteId != 0) MarkReplaced(village, site);
 
             RefreshStorehouse(village);
-            sapi.Logger.Notification(
-                "[F&F] {0} paid {1} for a {2} and started building.",
+            FFLog.Village(village, FFLog.Cat.Build, 
+                "{0} paid {1} for a {2} and started building.",
                 village.Name, plan.CostLine(), plan.Name);
 
             return true;
@@ -731,8 +731,8 @@ namespace FoundriesFrontiers
 
             if (site.LayoutCount != layout.Count)
             {
-                sapi.Logger.Notification(
-                    "[F&F] {0} at {1} was built against a {2} block layout and this world has {3}. "
+                FFLog.Village(village, FFLog.Cat.Build, 
+                    "{0} at {1} was built against a {2} block layout and this world has {3}. "
                     + "Starting it again from the beginning.",
                     plan.Name, site.Origin, site.LayoutCount, layout.Count);
 
@@ -1869,7 +1869,7 @@ namespace FoundriesFrontiers
 
             if (trouble == null)
             {
-                sapi.Logger.Notification("[F&F] {0} finished a {1} at {2}.", village.Name, plan.Name, site.Origin);
+                FFLog.Village(village, FFLog.Cat.Build, "{0} finished a {1} at {2}.", village.Name, plan.Name, site.Origin);
             }
             else
             {
@@ -2068,7 +2068,7 @@ namespace FoundriesFrontiers
 
             ReplacementGivenUp(village, site);
 
-            sapi.Logger.Notification("[F&F] {0} gave up on {1}: {2}", village.Name, site.PlanCode, site.Holdup);
+            FFLog.Village(village, FFLog.Cat.Build, "{0} gave up on {1}: {2}", village.Name, site.PlanCode, site.Holdup);
         }
 
         // --- where it goes ---------------------------------------------------------------

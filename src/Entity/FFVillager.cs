@@ -456,6 +456,10 @@ namespace FoundriesFrontiers
             return taken;
         }
 
+        /// <summary>Name, trade and village, for log lines: "Alda (farmer, #3)".</summary>
+        public string LogName => (GivenName == "" ? "#" + EntityId : GivenName)
+                                 + " (" + Trade.ToString().ToLowerInvariant() + ", #" + VillageId + ")";
+
         /// <summary>Personal name, shown on the nametag and used in the village event log.</summary>
         public string GivenName
         {
@@ -1197,6 +1201,61 @@ namespace FoundriesFrontiers
                     debugLabelAccum = 0;
                     RefreshNameTag();
                 }
+            }
+
+            WatchForStuck(dt);
+        }
+
+        // --- the stuck watch, for the mod's log ----------------------------------------
+
+        private float stuckCheckAccum, stuckFor;
+        private Vec3d stuckAnchor;
+        private string stuckLabel;
+        private bool stuckReported;
+
+        /// <summary>
+        /// A villager that keeps meaning to walk and has not got a block and a half from
+        /// where it last was, for Logging.StuckSeconds of samples in which it was trying, is
+        /// written to the log once, and again only after it has really moved. The anchor
+        /// survives samples where it is between attempts, because the usual stuck pattern
+        /// is walk, fail, wait, walk again from the same spot. Standing still on purpose
+        /// (sleeping, talking, working in place) starts the count again.
+        /// </summary>
+        private void WatchForStuck(float dt)
+        {
+            stuckCheckAccum += dt;
+            if (stuckCheckAccum < 5f) return;
+            float step = stuckCheckAccum;
+            stuckCheckAccum = 0;
+            if (!FFLog.On(FFLog.Cat.Ai) || !Alive) { stuckFor = 0; stuckAnchor = null; stuckReported = false; return; }
+
+            string label = DebugState();
+            Vec3d here = Pos.XYZ;
+            bool moved = stuckAnchor == null || stuckAnchor.SquareDistanceTo(here) > 2.25;
+            bool restingOnPurpose = label.Contains("sleep") || label == "talking" || label.Contains("working (");
+            if (moved || restingOnPurpose)
+            {
+                if (stuckReported && moved && stuckAnchor != null)
+                {
+                    FFLog.Info(FFLog.Cat.Ai, "{0} is moving again after {1:0}s stuck.", LogName, stuckFor);
+                }
+                stuckAnchor = here;
+                stuckFor = 0;
+                stuckReported = false;
+                stuckLabel = label;
+                return;
+            }
+
+            bool trying = (Controls != null && Controls.TriesToMove) || label.Contains("walking") || GotoTarget != null;
+            if (!trying) return;
+            stuckFor += step;
+            if (!stuckReported && stuckFor >= FFConfig.Current.Logging.StuckSeconds)
+            {
+                stuckReported = true;
+                BlockPos p = Pos.AsBlockPos;
+                FFLog.Info(FFLog.Cat.Ai, "{0} looks stuck at {1},{2},{3}: trying to walk for {4:0}s without getting anywhere. Was: {5}. Now: {6}. Goto target {7}, last goto result: {8}.",
+                    LogName, p.X, p.Y, p.Z, stuckFor, stuckLabel, label,
+                    GotoTarget?.ToString() ?? "none", LastGotoResult ?? "none");
             }
         }
 

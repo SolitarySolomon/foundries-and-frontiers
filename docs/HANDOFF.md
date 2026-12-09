@@ -10,7 +10,25 @@ and this file wins on what is broken.
 
 ---
 
-## Status at 0.27.3 (newest; read this first)
+## Status at 0.28.0 (newest; read this first)
+
+Logging, and D2's day log, at Corey's ask: he opens a world, lets it run, and sends the file.
+`src/Core/FFLog.cs` writes `VintagestoryData/Logs/foundriesfrontiers.log` (the session before
+is `foundriesfrontiers.prev.log`). Every older `[F&F]` line is copied in through the game
+logger's `EntryAdded` event, so call sites did not have to change; the village's own decisions
+now go through `FFLog.Village`, which also writes the village's saved day log
+(`Village.DayLog`, read by `/ff village log [days] [category] [id]`). New lines: a summary per
+village per day, the tier gate's daily verdict, why nobody new arrived, why no job changed, a
+heartbeat every five real minutes listing every loaded villager and what it is doing plus the
+perf table, a stuck watch (trying to walk, under a block and a half of progress, for
+`Logging.StuckSeconds`), and task start and stop at Verbose in the `Ai` category. The config
+section is `Logging`. `/ff log` says where the file is. **Not run in game.**
+
+**What to ask Corey for when something is wrong:** `foundriesfrontiers.log` and, if he
+restarted since, `foundriesfrontiers.prev.log`. For a villager problem, `/ff log level ai
+verbose` and `/ff log level path verbose` first, then let it run.
+
+## Status at 0.27.3
 
 More noise in the walls, at Corey's ask. Cob now takes packed dirt patches over 20 to 40% of
 its outside face by course (was 12 to 28%) and a second, smaller patch of dry packed dirt;

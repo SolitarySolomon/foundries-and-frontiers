@@ -33,6 +33,7 @@ namespace FoundriesFrontiers
         [JsonProperty] public PopulationConfig Population = new PopulationConfig();
         [JsonProperty] public DistrictConfig Districts = new DistrictConfig();
         [JsonProperty] public TierConfig Tiers = new TierConfig();
+        [JsonProperty] public LoggingConfig Logging = new LoggingConfig();
 
         /// <summary>
         /// Tier gates (BUILD_ORDER E1): what a village shows before it moves up a tier on its
@@ -542,6 +543,47 @@ namespace FoundriesFrontiers
             [JsonProperty] public float BedArrivalBlocks = 1.8f;
         }
 
+        /// <summary>
+        /// The mod's own log file, Logs/foundriesfrontiers.log (see FFLog). Made for opening
+        /// a world, letting it run, and sending the file over.
+        /// </summary>
+        public class LoggingConfig
+        {
+            /// <summary>Whether the mod writes its own log file at all.</summary>
+            [JsonProperty] public bool Enabled = true;
+
+            /// <summary>The file's name, in the game's Logs folder. The last session's is kept as name.prev.log.</summary>
+            [JsonProperty] public string FileName = "foundriesfrontiers.log";
+
+            /// <summary>The file stops growing at this size for the session. A guard against a loop filling a disk.</summary>
+            [JsonProperty] public int MaxFileMB = 50;
+
+            /// <summary>
+            /// Off, Info or Verbose for each category: General, Day, Plan, Build, Plot, People,
+            /// Labour, Tier, Ledger, Ai, Path, Work, Claims, Perf, Heartbeat, Mark. A category not
+            /// listed is Info. Warnings and errors are written whatever the level. General is
+            /// every older [F&F] line, whose debug lines are Verbose.
+            /// </summary>
+            [JsonProperty] public Dictionary<string, string> Levels = new Dictionary<string, string>
+            {
+                { "General", "Verbose" },
+                { "Ai", "Info" },
+                { "Path", "Info" }
+            };
+
+            /// <summary>The same line again within this many real seconds is counted, not written.</summary>
+            [JsonProperty] public float RepeatWindowSeconds = 60f;
+
+            /// <summary>Real seconds between status lines for every loaded village and villager. 0 turns them off.</summary>
+            [JsonProperty] public int HeartbeatSeconds = 300;
+
+            /// <summary>How many lines each village keeps in its saved day log (/ff village log).</summary>
+            [JsonProperty] public int DayLogLines = 300;
+
+            /// <summary>Real seconds a villager may stand on one task in one spot before it is logged as possibly stuck.</summary>
+            [JsonProperty] public float StuckSeconds = 120f;
+        }
+
         public class PerformanceConfig
         {
             /// <summary>
@@ -972,6 +1014,16 @@ namespace FoundriesFrontiers
             if (Population == null) { Population = new PopulationConfig(); fixedUp.Add(nameof(Population)); }
             if (Districts == null) { Districts = new DistrictConfig(); fixedUp.Add(nameof(Districts)); }
             if (Tiers == null) { Tiers = new TierConfig(); fixedUp.Add(nameof(Tiers)); }
+            if (Logging == null) { Logging = new LoggingConfig(); fixedUp.Add(nameof(Logging)); }
+            Logging.Levels ??= new Dictionary<string, string>();
+            if (!float.IsFinite(Logging.RepeatWindowSeconds) || Logging.RepeatWindowSeconds < 0) Logging.RepeatWindowSeconds = 60f;
+            if (!float.IsFinite(Logging.StuckSeconds) || Logging.StuckSeconds < 10) Logging.StuckSeconds = 120f;
+            if (Logging.MaxFileMB < 1) Logging.MaxFileMB = 50;
+            if (Logging.DayLogLines < 20) Logging.DayLogLines = 300;
+            if (Logging.DayLogLines > 5000) Logging.DayLogLines = 5000;
+            if (Logging.HeartbeatSeconds < 0) Logging.HeartbeatSeconds = 0;
+            if (Logging.HeartbeatSeconds > 86400) Logging.HeartbeatSeconds = 86400;
+            if (Logging.MaxFileMB > 2000) Logging.MaxFileMB = 2000;
             Tiers.Gates ??= new List<TierGate>();
             Tiers.Gates.RemoveAll(g => g == null);
             foreach (TierGate g in Tiers.Gates)

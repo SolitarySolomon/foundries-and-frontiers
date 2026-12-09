@@ -58,6 +58,7 @@ namespace FoundriesFrontiers
             // a day is the smallest unit anything here cares about, and a village that
             // notices the date five seconds late is indistinguishable from one that does not.
             api.Event.RegisterGameTickListener(OnDayCheck, 5000);
+            HookLogging();
 
             LoadFacilityConfig(api);
 
@@ -247,7 +248,7 @@ namespace FoundriesFrontiers
             EnsureFoundingSeed(village);
             GrantStartingStock(village);
 
-            sapi.Logger.Notification("[F&F] Founded {0} at {1}", village, centre);
+            FFLog.Village(village, FFLog.Cat.General, "Founded {0} at {1}", village, centre);
             return village;
         }
 
@@ -943,8 +944,8 @@ namespace FoundriesFrontiers
             {
                 v.MemberIds.Remove(id);
                 v.MemberMissedDays.Remove(id);
-                sapi.Logger.Notification(
-                    "[F&F] {0} let villager #{1} go from its roster: not seen once in {2} watched day(s).",
+                FFLog.Village(v, FFLog.Cat.People, 
+                    "{0} let villager #{1} go from its roster: not seen once in {2} watched day(s).",
                     v.Name, id, limit);
             }
 
@@ -1007,8 +1008,8 @@ namespace FoundriesFrontiers
 
             if (culture != null && culture.MaxTier > 0 && tier == culture.MaxTier)
             {
-                sapi.Logger.Notification(
-                    "[F&F] {0} is {1} and will climb no further than tier {2}.",
+                FFLog.Village(village, FFLog.Cat.Tier, 
+                    "{0} is {1} and will climb no further than tier {2}.",
                     village.Name, culture.DisplayName ?? village.CultureCode, culture.MaxTier);
             }
 
@@ -1040,7 +1041,7 @@ namespace FoundriesFrontiers
             }
 
             RefreshShownClaims(village.Id);
-            sapi.Logger.Notification("[F&F] {0} is now tier {1}.", village.Name, tier);
+            FFLog.Village(village, FFLog.Cat.Tier, "{0} is now tier {1}.", village.Name, tier);
             return true;
         }
 
@@ -1323,6 +1324,7 @@ namespace FoundriesFrontiers
             AgePlots(v);
             StockToolRack(v);
             ConsiderBuilding(v);
+            LogDaySummary(v, eaten, needed, observed, forced);
             OnNewDay?.Invoke(v);
         }
 
@@ -1380,14 +1382,14 @@ namespace FoundriesFrontiers
             {
                 if (!Spend(v, EnumVillageResource.Stone, cfg.MarkerRepairStone))
                 {
-                    sapi.Logger.VerboseDebug(
-                        "[F&F] {0} wants its stones back up and is short of stone.", v.Name);
+                    FFLog.VillageVerbose(v, FFLog.Cat.Ledger, 
+                        "{0} wants its stones back up and is short of stone.", v.Name);
                 }
                 else if (PlaceMarker(v, out string refusal) != null)
                 {
                     repairRefusals.Remove((v.Id, RepairCairn));
-                    sapi.Logger.Notification(
-                        "[F&F] {0} put its stones back up for {1} stone.", v.Name, cfg.MarkerRepairStone);
+                    FFLog.Village(v, FFLog.Cat.Ledger, 
+                        "{0} put its stones back up for {1} stone.", v.Name, cfg.MarkerRepairStone);
                 }
                 else
                 {
@@ -1403,14 +1405,14 @@ namespace FoundriesFrontiers
             {
                 if (!Spend(v, EnumVillageResource.Wood, cfg.StorehouseRepairWood))
                 {
-                    sapi.Logger.VerboseDebug(
-                        "[F&F] {0} wants its storehouse back and is short of wood.", v.Name);
+                    FFLog.VillageVerbose(v, FFLog.Cat.Ledger, 
+                        "{0} wants its storehouse back and is short of wood.", v.Name);
                 }
                 else if (PlaceStorehouse(v, out string storeRefusal) != null)
                 {
                     repairRefusals.Remove((v.Id, RepairStorehouse));
-                    sapi.Logger.Notification(
-                        "[F&F] {0} rebuilt its storehouse for {1} wood.", v.Name, cfg.StorehouseRepairWood);
+                    FFLog.Village(v, FFLog.Cat.Ledger, 
+                        "{0} rebuilt its storehouse for {1} wood.", v.Name, cfg.StorehouseRepairWood);
                 }
                 else
                 {
@@ -1458,7 +1460,7 @@ namespace FoundriesFrontiers
                 r.Told = true;
             }
 
-            sapi.Logger.VerboseDebug("[F&F] {0} is not trying its {1} again until day {2:0.#}: {3}",
+            FFLog.VillageVerbose(v, FFLog.Cat.Ledger, "{0} is not trying its {1} again until day {2:0.#}: {3}",
                 v.Name, part, r.NotBefore, r.Reason);
             return true;
         }
@@ -1558,7 +1560,7 @@ namespace FoundriesFrontiers
                 if (!(ba.GetBlockEntity(pos) is BlockEntityStorehouse crate && crate.VillageId == v.Id && !crate.Abandoned))
                 {
                     v.HasStorehouse = false;
-                    sapi.Logger.Notification("[F&F] {0}'s storehouse at {1} is gone.", v.Name, pos);
+                    FFLog.Village(v, FFLog.Cat.General, "{0}'s storehouse at {1} is gone.", v.Name, pos);
                 }
             }
 
@@ -1568,7 +1570,7 @@ namespace FoundriesFrontiers
                 if (!(ba.GetBlockEntity(pos) is BlockEntityVillageCairn cairn && cairn.VillageId == v.Id))
                 {
                     v.HasMarker = false;
-                    sapi.Logger.Notification("[F&F] {0}'s cairn at {1} is gone.", v.Name, pos);
+                    FFLog.Village(v, FFLog.Cat.General, "{0}'s cairn at {1} is gone.", v.Name, pos);
                 }
                 else
                 {
@@ -1732,7 +1734,7 @@ namespace FoundriesFrontiers
             village.ToolRack[code] = had + 1;
 
             outcome = "made a " + tool.Code.Path + " for " + Cost(metal, stone, wood);
-            sapi.Logger.Notification("[F&F] {0} {1}. The rack now holds {2}.",
+            FFLog.Village(village, FFLog.Cat.Ledger, "{0} {1}. The rack now holds {2}.",
                 village.Name, outcome, village.ToolsInStock);
             return true;
         }
@@ -1894,7 +1896,7 @@ namespace FoundriesFrontiers
                 }
 
                 if (TryMakeTool(village, trade, out string why)) made++;
-                else sapi.Logger.VerboseDebug("[F&F] {0} did not make a tool: {1}", village.Name, why);
+                else FFLog.VillageVerbose(village, FFLog.Cat.Ledger, "{0} did not make a tool: {1}", village.Name, why);
             }
         }
 
@@ -2034,8 +2036,8 @@ namespace FoundriesFrontiers
             surveyRetryDay.Remove(village.Id);
             surveyRetryAttempt.Remove(village.Id);
 
-            sapi.Logger.Notification(
-                "[F&F] {0} builds in {1} and {2}.", village.Name, village.WoodType, village.RockType);
+            FFLog.Village(village, FFLog.Cat.General, 
+                "{0} builds in {1} and {2}.", village.Name, village.WoodType, village.RockType);
         }
 
         public BlockPos PlaceMarker(Village village) => PlaceMarker(village, out _);
@@ -2884,6 +2886,8 @@ namespace FoundriesFrontiers
             foreach (VillagePlot p in v.Plots) p.WorkerIds ??= new List<long>();
 
             v.BuildSites ??= new List<VillageBuildSite>();
+            v.DayLog ??= new List<string>();
+            v.DayLog.RemoveAll(l => l == null);
             v.BuildSites.RemoveAll(s => s == null);
 
             v.SeedStock ??= new Dictionary<string, int>();

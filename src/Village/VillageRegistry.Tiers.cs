@@ -219,10 +219,22 @@ namespace FoundriesFrontiers
             }
 
             if (!observed) return;
-            if (!TierCfg.AutoAdvance) { v.DaysMeetingNextGate = 0; v.DaysFailingGate = 0; return; }
+            if (!TierCfg.AutoAdvance)
+            {
+                v.DaysMeetingNextGate = 0; v.DaysFailingGate = 0;
+                FFLog.VillageOnChange(v, FFLog.Cat.Tier, "tierdrop", null, "");
+                return;
+            }
 
             int next = NextTier(v);
-            if (next >= 0 && CheckGate(v, next).Met)
+            GateCheck up = next >= 0 ? CheckGate(v, next) : null;
+            if (up != null && up.Exists)
+            {
+                FFLog.VillageVerbose(v, FFLog.Cat.Tier, "{0}: the gate into tier {1} is {2}.",
+                    v.Name, next, up.Met ? "met, day " + (v.DaysMeetingNextGate + 1) + " of " + Math.Max(1, TierCfg.DaysToAdvance)
+                                         : "not met: " + FirstFailure(up));
+            }
+            if (up != null && up.Met)
             {
                 v.DaysMeetingNextGate++;
                 int need = Math.Max(1, TierCfg.DaysToAdvance);
@@ -232,7 +244,7 @@ namespace FoundriesFrontiers
                     if (SetTier(v, next, out int landed, keepLand: true))
                     {
                         string line = v.Name + " has grown to tier " + landed + ".";
-                        sapi.Logger.Notification("[F&F] {0} met the gate into tier {1} for {2} day(s) and moved up from {3}.",
+                        FFLog.Village(v, FFLog.Cat.Tier, "{0} met the gate into tier {1} for {2} day(s) and moved up from {3}.",
                             v.Name, landed, need, was);
                         TellNear(v, line);
                     }
@@ -244,19 +256,36 @@ namespace FoundriesFrontiers
                 v.DaysMeetingNextGate = 0;
             }
 
-            if (!TierCfg.AllowDrop || v.Tier <= 0 || v.TierFromCommand) { v.DaysFailingGate = 0; return; }
+            if (!TierCfg.AllowDrop || v.Tier <= 0 || v.TierFromCommand)
+            {
+                v.DaysFailingGate = 0;
+                FFLog.VillageOnChange(v, FFLog.Cat.Tier, "tierdrop", null, "");
+                return;
+            }
 
             GateCheck here = CheckGate(v, v.Tier, toStay: true);
-            if (!here.Exists || here.Met) { v.DaysFailingGate = 0; return; }
+            if (!here.Exists || here.Met)
+            {
+                v.DaysFailingGate = 0;
+                FFLog.VillageOnChange(v, FFLog.Cat.Tier, "tierdrop", null, "");
+                return;
+            }
 
             v.DaysFailingGate++;
+            // On the first failing day and whenever the reason changes; the countdown itself
+            // is in /ff village gate.
+            FFLog.VillageOnChange(v, FFLog.Cat.Tier, "tierdrop", FirstFailure(here),
+                "{0} is below what tier {1} asks, day {2} of {3} before it drops: {4}.",
+                v.Name, v.Tier, v.DaysFailingGate, Math.Max(1, TierCfg.DaysToDrop), FirstFailure(here));
             if (v.DaysFailingGate < Math.Max(1, TierCfg.DaysToDrop)) return;
 
             int from = v.Tier;
             string why = FirstFailure(here);
             if (SetTier(v, from - 1, out int down, keepLand: true))
             {
-                sapi.Logger.Notification("[F&F] {0} failed the gate of tier {1} for {2} day(s) and dropped to tier {3}: {4}.",
+                // A new countdown at the lower tier is news even with the same reason.
+                FFLog.VillageOnChange(v, FFLog.Cat.Tier, "tierdrop", null, "");
+                FFLog.Village(v, FFLog.Cat.Tier, "{0} failed the gate of tier {1} for {2} day(s) and dropped to tier {3}: {4}.",
                     v.Name, from, TierCfg.DaysToDrop, down, why);
                 TellNear(v, v.Name + " has fallen back to tier " + down + ": " + why + ".");
             }

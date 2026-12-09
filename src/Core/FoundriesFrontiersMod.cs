@@ -130,6 +130,9 @@ namespace FoundriesFrontiers
             LandClaims.Start(sapi);
             this.sapi = sapi;
 
+            // First, so the file has the startup lines too.
+            FFLog.Start(sapi, Mod.Info.Version);
+
             Log("Foundries & Frontiers {0} starting (game {1})",
                 Mod.Info.Version, GameVersion.ShortGameVersion);
 
@@ -143,6 +146,7 @@ namespace FoundriesFrontiers
             // The claim snapshot holds the last world's claims. A player who leaves to the
             // menu and loads another world must not have the first world's claims answer.
             if (sapi != null) LandClaims.Stop();
+            if (sapi != null) FFLog.Stop();
             base.Dispose();
         }
     }

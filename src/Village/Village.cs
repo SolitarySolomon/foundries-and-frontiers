@@ -215,6 +215,13 @@ namespace FoundriesFrontiers
         [JsonProperty] public int NextBuildSiteId = 1;
 
         /// <summary>
+        /// What the village decided and why, newest last, one line each, stamped with the
+        /// in-game day and hour and a category. Written by FFLog.Village, read by
+        /// /ff village log, capped at Logging.DayLogLines.
+        /// </summary>
+        [JsonProperty] public List<string> DayLog = new List<string>();
+
+        /// <summary>
         /// Made tools waiting at the storehouse for whoever needs one.
         ///
         /// A count per item code rather than a pool, because a tool is not fungible value:

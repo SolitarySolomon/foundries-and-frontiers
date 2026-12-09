@@ -663,14 +663,29 @@ Nothing in Phase D can place a building until this exists.
 
 ## Phase D: The brain  *(M2)*
 
-- [ ] **D1 · Needs model:** scored, ranked need list. Starvation 1000, exposure 800,
+- [x] **D1 · Needs model:** scored, ranked need list. Starvation 1000, exposure 800,
       homelessness 400, profession gap 200, upgrade 60, expansion 20.
       *0.23.0: the readout exists* (`/ff village people`): starvation, homelessness,
-      profession gap and room to grow, scored on that scale. Exposure is not scored until
-      E10 measures heat, and upgrade is not scored until D5 has a planner to read it. It
-      informs the labour allocator and, from 0.25.0, the build planner (D5).
-- [ ] **D2 · Daily tick:** one server pass per in-game day per loaded village, hung off the
+      profession gap and room to grow, scored on that scale. Upgrade is not scored until
+      D5 has a planner to read it. It informs the labour allocator and, from 0.25.0, the
+      build planner (D5). Exposure moved to E10, which is where heat gets measured.
+- [x] **D2 · Daily tick:** one server pass per in-game day per loaded village, hung off the
       calendar's day boundary. *Test:* `/ff skip 5`, log narrates five days of decisions.
+      *0.28.0: the day log.* Each village keeps its last `Logging.DayLogLines` decisions,
+      saved with it, and `/ff village log [days] [category]` reads them: a summary line
+      when each day closes (tier, people, food eaten against needed, stores, what is going
+      up and what holds it), and the reasons behind each choice the day made (the tier
+      gate's verdict, why nobody new came, why no job changed, what it decided to build or
+      why not). The same lines go to the mod's own log file (below).
+      **The mod's log file** (Corey, December 2026, "troubleshoot just by opening a world and
+      letting it run"): `Logs/foundriesfrontiers.log`, the last session's kept as
+      `.prev.log`. Header with the mod and game versions, every mod loaded and the whole
+      config; every older [F&F] line copied in (debug ones included); categories with
+      Off/Info/Verbose levels in config and `/ff log level`; a status line for every loaded
+      village and villager every five real minutes, with the perf table; a villager trying
+      to walk without getting anywhere for two minutes logged as stuck; task starts and
+      stops at Verbose; repeats counted rather than written; `/ff log mark <note>` to flag a
+      moment. Capped at 50 MB a session.
 - [ ] **D3 · Grid and streets:** 7-block cells, 2-block streets, 8-cell modules, street
       laying, waypoints dropped as it paves (so pathfinding improves as a village develops).
       Culture changes the rule: Norman lays streets first, Norse clusters round the longhouse.
@@ -951,6 +966,8 @@ Nothing in Phase D can place a building until this exists.
       This is where the garrison grows from (E12).
 - [ ] **E10 · Heat and light coverage:** detect whether a bed has a heat source in range and
       how much of a claim is lit. Both are tier gates and both need real queries.
+      *From D1:* the exposure need (score 800 in D1's scale) is scored here, once heat
+      is measured, and feeds the planner and labour allocator like the other needs.
       **Villagers feel the cold the way a player does (Corey, December 2026).** Rather than
       a coverage percentage alone, each villager carries the same body temperature the
       player has, driven by the same inputs: the season and the climate at their position,

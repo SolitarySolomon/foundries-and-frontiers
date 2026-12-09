@@ -347,7 +347,14 @@ namespace FoundriesFrontiers
         private void Fail(string reason)
         {
             DevStats.Bump(DevStats.PathsFailed);
-            entity.Api.Logger.VerboseDebug("[F&F] goto failed for {0}: {1}", entity.EntityId, reason);
+            // Info, so a villager failing the same walk over and over shows at the default
+            // levels; the repeat counter folds the loop into one line and a count.
+            if (FFLog.On(FFLog.Cat.Path))
+            {
+                FFLog.Info(FFLog.Cat.Path, "{0} could not get from {1} to {2}: {3}.",
+                    Villager?.LogName ?? "#" + entity.EntityId, entity.Pos.AsBlockPos, plannedFor?.ToString() ?? "?", reason);
+            }
+            entity.Api.Logger.VerboseDebug("F&F goto failed for {0}: {1}", entity.EntityId, reason);
             Villager?.OnGotoFailed(reason);
             Stop();
         }

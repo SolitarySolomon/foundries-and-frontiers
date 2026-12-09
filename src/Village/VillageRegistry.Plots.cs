@@ -100,7 +100,7 @@ namespace FoundriesFrontiers
                 {
                     error += " " + builtOn + " otherwise good site" + (builtOn == 1 ? " was" : "s were")
                            + " refused because something is built on them.";
-                    sapi.Logger.Debug("[F&F] {0}: {1}", village.Name, error);
+                    FFLog.VillageVerbose(village, FFLog.Cat.Plot, "{0}: {1}", village.Name, error);
                 }
                 return null;
             }
@@ -406,7 +406,7 @@ namespace FoundriesFrontiers
 
             Irrigate(village, best);
             RefreshShownPlots(village.Id);
-            sapi.Logger.Notification("[F&F] {0} takes plot #{1} ({2}) back into use rather than claiming new ground.",
+            FFLog.Village(village, FFLog.Cat.Plot, "{0} takes plot #{1} ({2}) back into use rather than claiming new ground.",
                 village.Name, best.Id, best.Kind);
             return best;
         }
@@ -578,7 +578,7 @@ namespace FoundriesFrontiers
         {
             ForgetWellRecords(village.Id, plot.Id);
             RefreshShownPlots(village.Id);
-            sapi.Logger.Notification("[F&F] {0}: plot #{1} ({2}) {3}.", village.Name, plot.Id, plot.Kind, why);
+            FFLog.Village(village, FFLog.Cat.Plot, "{0}: plot #{1} ({2}) {3}.", village.Name, plot.Id, plot.Kind, why);
         }
 
         /// <summary>
@@ -809,8 +809,8 @@ namespace FoundriesFrontiers
                 // reason nothing in the log names.
                 plot.State = EnumPlotState.Exhausted;
                 plot.QuietUntilTotalDays = -1;
-                sapi.Logger.Notification(
-                    "[F&F] Plot #{0} ({1}) in {2} is worked out.", plot.Id, plot.Kind, village.Name);
+                FFLog.Village(village, FFLog.Cat.Plot, 
+                    "Plot #{0} ({1}) in {2} is worked out.", plot.Id, plot.Kind, village.Name);
                 return;
             }
 

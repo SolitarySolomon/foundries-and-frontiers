@@ -187,6 +187,7 @@ namespace FoundriesFrontiers
         public sealed override void StartExecute()
         {
             DevStats.Bump(DevStats.TasksStarted);
+            startedAtMs = entity.World.ElapsedMilliseconds;
             base.StartExecute();
             long t0 = startTimer.Begin();
             try { OnStart(); }
@@ -207,8 +208,22 @@ namespace FoundriesFrontiers
             finally { tickTimer.End(t0); }
         }
 
+        private long startedAtMs;
+
         public sealed override void FinishExecute(bool cancelled)
         {
+            // Every start and stop, at Verbose. A task that starts and stops every second
+            // (bug class 2) shows as one line and a repeat count, which is the point.
+            if (FFLog.On(FFLog.Cat.Ai, FFLog.Level.Verbose))
+            {
+                // Durations in buckets, not to the tenth: identical lines are what the
+                // repeat counter collapses, and a loop's runs differ by milliseconds.
+                double secs = (entity.World.ElapsedMilliseconds - startedAtMs) / 1000.0;
+                string took = secs < 2 ? "under 2s" : secs < 10 ? "under 10s" : secs < 60 ? "under a minute" : (int)(secs / 60) + " min";
+                FFLog.Verbose(FFLog.Cat.Ai, "{0} {1} {2} after {3}.",
+                    Villager?.LogName ?? "#" + entity.EntityId, cancelled ? "was pulled off" : "finished",
+                    GetType().Name.Replace("AiTaskVillager", "").ToLowerInvariant(), took);
+            }
             OnStop(cancelled);
             base.FinishExecute(cancelled);
         }
