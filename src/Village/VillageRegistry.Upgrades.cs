@@ -51,7 +51,7 @@ namespace FoundriesFrontiers
                 // D3a: a house built against another is not upgraded. An upgrade is centred
                 // on the old ground and grows on every side, into the house next door, and
                 // no blueprint yet keeps the same blank wall on the same footprint.
-                if (s.JoinedTo != 0) continue;
+                if (IsJoined(village, s)) continue;
 
                 // The old plan is how its blocks are told from anyone else's. With no plan
                 // there is no telling, and nothing of it may be taken down.
@@ -180,6 +180,7 @@ namespace FoundriesFrontiers
                 Y = where.Y,
                 Z = where.Z,
                 Rotation = rotation,
+                Front = FrontIndex(plan),
                 SizeX = Math.Max(1, plan.SizeXFor(sapi.World, rotation)),
                 SizeZ = Math.Max(1, plan.SizeZFor(sapi.World, rotation)),
                 Total = Math.Max(1, layout.Count),
@@ -267,7 +268,7 @@ namespace FoundriesFrontiers
             int bigW = 0, bigD = 0;
             foreach (BuildingPlan to in catalogue.EventualUpgradeTargets(culture, from))
             {
-                int turn = BuildableTurn(to, rotation);
+                int turn = KeepFacing(from, to, rotation);
                 bigW = Math.Max(bigW, to.SizeXFor(sapi.World, turn));
                 bigD = Math.Max(bigD, to.SizeZFor(sapi.World, turn));
             }
@@ -298,7 +299,7 @@ namespace FoundriesFrontiers
                                          out int rotation, out string why)
         {
             why = null;
-            rotation = BuildableTurn(plan, old.Rotation);
+            rotation = KeepFacing(oldPlan, plan, old.Rotation);
 
             int w = Math.Max(1, plan.SizeXFor(sapi.World, rotation));
             int d = Math.Max(1, plan.SizeZFor(sapi.World, rotation));
@@ -317,12 +318,15 @@ namespace FoundriesFrontiers
                 for (int z = z0; z <= z1; z++) tries.Add((x, z));
             tries.Sort((a, b) => (Math.Abs(a.X - cx) + Math.Abs(a.Z - cz)).CompareTo(Math.Abs(b.X - cx) + Math.Abs(b.Z - cz)));
 
+            bool boxed = old.FormationAnchor != 0 && tries.Count > 0;
             foreach ((int x, int z) in tries)
             {
                 string reason = UpgradeGroundProblem(village, old, oldPlan, x, old.Y, z, w, d, Math.Max(1, plan.SizeY));
-                if (reason == null) return new BlockPos(x, old.Y, z, 0);
+                if (reason == null) { old.BoxedInByFormation = false; return new BlockPos(x, old.Y, z, 0); }
                 why ??= reason;
+                if (reason != FormationGroundReason && reason != TooCloseReason) boxed = false;
             }
+            old.BoxedInByFormation = boxed;
             return null;
         }
 
@@ -332,6 +336,9 @@ namespace FoundriesFrontiers
         /// applied to the ground outside the old footprint; inside it, only air, growth,
         /// natural ground and the old building's own blocks may stand.
         /// </summary>
+        private const string TooCloseReason = "it would come too close to another building";
+        private const string FormationGroundReason = "it would reach into ground a formation holds";
+
         private string UpgradeGroundProblem(Village village, VillageBuildSite old, BuildingPlan oldPlan,
                                             int x, int y, int z, int w, int d, int h, VillageBuildSite self = null)
         {
@@ -344,8 +351,11 @@ namespace FoundriesFrontiers
             // buildings hold for their own upgrades does not count against it: this one is
             // growing now, and they may never.
             if (Overlapping(village, x, z, x + w - 1, z + d - 1, UpgradeSeparation) != null) return "it would cover a plot";
-            if (OverlapsASite(village, x, z, w, d, old, self, UpgradeSeparation, reserve: false)) return "it would come too close to another building";
+            if (OverlapsASite(village, x, z, w, d, old, self, UpgradeSeparation, reserve: false)) return TooCloseReason;
             if (CoversAFixture(village, x, z, x + w - 1, z + d - 1)) return "it would cover the cairn or the storehouse";
+            // Nor into ground a formation holds, its own included: a yard is a yard, and the
+            // place beside an anchor is for the next house in the row.
+            if (InFormationReserve(village, x, z, x + w - 1, z + d - 1)) return FormationGroundReason;
 
             if (!village.Contains(new BlockPos(x, y, z, 0))
                 || !village.Contains(new BlockPos(x + w - 1, y + h - 1, z + d - 1, 0))) return "it would reach outside the claim";
@@ -554,6 +564,7 @@ namespace FoundriesFrontiers
             old.State = EnumBuildState.Replaced;
             old.ReplacedBySiteId = site.Id;
             old.BuilderEntityId = 0;
+            PassOnFormation(village, old, site);
             old.Holdup = "being replaced by #" + site.Id;
         }
 
@@ -794,6 +805,7 @@ namespace FoundriesFrontiers
 
             if (!old.DemolitionStarted)
             {
+                TakeBackFormation(village, site, old);
                 old.State = EnumBuildState.Done;
                 old.ReplacedBySiteId = 0;
                 old.Holdup = "";

@@ -8,7 +8,7 @@
 // 0.27.1 review: the hip closed with two more rings of sod and a tip, each ring on a bed of cob, in place of a flat cob cap that read as a table top.
 {
   "code": "hovel-woodfolk-a",
-  "manifest": { "name": "Stilt Hut", "need": "Housing", "cultures": ["woodfolk"], "tier": 1, "quality": 1, "maxPerVillage": 0, "upgradesTo": ["house-woodfolk-a", "house-woodfolk-b", "house-woodfolk-c"] },
+  "manifest": { "name": "Stilt Hut", "need": "Housing", "cultures": ["woodfolk"], "tier": 1, "quality": 1, "maxPerVillage": 0, "upgradesTo": ["house-woodfolk-a", "house-woodfolk-b", "house-woodfolk-c"], "blankSides": ["west"], "front": "south" },
   "palette": {
     "L": "log-placed-oak-ud",
     "P": "planks-oak-we",

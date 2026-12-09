@@ -88,6 +88,12 @@ namespace FoundriesFrontiers
         /// side may be built hard against one, with no gap.
         /// </summary>
         [JsonProperty] public string[] BlankSides = Array.Empty<string>();
+
+        /// <summary>
+        /// The blueprint side its entrance is on, "north" unless it says otherwise. Siting
+        /// turns a building so this side faces the street or the square.
+        /// </summary>
+        [JsonProperty] public string Front = "north";
     }
 
     /// <summary>
@@ -832,6 +838,13 @@ namespace FoundriesFrontiers
                 // explicit null, so "cultures": null would otherwise reach BuiltBy as null.
                 if (m.Cultures == null) m.Cultures = Array.Empty<string>();
                 if (m.BlankSides == null) m.BlankSides = Array.Empty<string>();
+                if (FormationCatalogue.SideOf(m.Front ?? "north") < 0)
+                {
+                    complaints.Add("config/buildings.json: " + m.Code + " names its front '" + m.Front
+                        + "'. It must be north, east, south or west; north is used.");
+                    m.Front = "north";
+                }
+                m.Front ??= "north";
                 foreach (string side in m.BlankSides)
                 {
                     string w = (side ?? "").Trim().ToLowerInvariant();

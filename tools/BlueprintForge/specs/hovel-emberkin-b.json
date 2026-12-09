@@ -10,7 +10,7 @@
 // 0.27.1 review: board shutter; the parapet corner closed; the court wall raised to meet the stair; a crate in the store.
 {
   "code": "hovel-emberkin-b",
-  "manifest": { "name": "Yard House", "need": "Housing", "cultures": ["emberkin"], "tier": 1, "quality": 1, "maxPerVillage": 0, "upgradesTo": ["house-emberkin-a", "house-emberkin-b", "house-emberkin-c"] },
+  "manifest": { "name": "Yard House", "need": "Housing", "cultures": ["emberkin"], "tier": 1, "quality": 1, "maxPerVillage": 0, "upgradesTo": ["house-emberkin-a", "house-emberkin-b", "house-emberkin-c"], "blankSides": ["north", "east"], "front": "south" },
   "palette": {
     "m": "rammed-light-plain",
     "s": "plankstairs-oak-up-north-free",

@@ -31,6 +31,12 @@
     "clayworkings"
   ],
 
+  "// worldgenBlockEntities": "First code parts of blocks worldgen places that carry a block entity. A village founding itself treats any other block entity within its claim (wild plants and grown trunks aside) as somebody's, and goes elsewhere.",
+  "worldgenBlockEntities": [ "wildbeehive", "fruittree", "fruitingbush", "bigberrybush", "smallberrybush", "tallgrass", "mushroom", "locustnest" ],
+
+  "// lightCover": "First code parts of ground cover a village's street light may replace. Anything else is left alone, and the light goes elsewhere.",
+  "lightCover": [ "snowlayer", "tallgrass", "fern", "tallfern", "flower" ],
+
   "// livestockPrefixes": "Entity code path prefixes of the farm animals a herder keeps, breeds and culls. Wild animals do not belong here: a herder culls what it counts.",
   "livestockPrefixes": [ "chicken", "sheep", "pig", "goat", "cow", "bighorn" ],
 

@@ -58,6 +58,10 @@ namespace FoundriesFrontiers
             // a day is the smallest unit anything here cares about, and a village that
             // notices the date five seconds late is indistinguishable from one that does not.
             api.Event.RegisterGameTickListener(OnDayCheck, 5000);
+
+            // E15: villages founding themselves near players, a few cells at a time.
+            api.Event.RegisterGameTickListener(OnWorldgenCheck, 15000);
+            HookWorldgenRegions();
             HookLogging();
 
             LoadFacilityConfig(api);
@@ -1371,6 +1375,10 @@ namespace FoundriesFrontiers
             if (observed && !forced) PlanStreets(v);
             CloseSpawnDay(v);
             ConsiderAnnexing(v, observed && !forced);
+            ExpireFormations(v);
+            HealWounds(v);
+            TendWarmth(v, observed && !forced);
+            if (observed) PlanLights(v);
             LogDaySummary(v, eaten, needed, observed, forced);
             OnNewDay?.Invoke(v);
         }
@@ -2670,6 +2678,7 @@ namespace FoundriesFrontiers
             keptUnreadable = false;
             nextId = 1;
             stockedCentres.Clear();
+            LoadWorldgenCells();
 
             // Only set when everything below was read. Setting it regardless, as this did,
             // meant a save that half failed turned every crate of every lost village into
@@ -2939,6 +2948,11 @@ namespace FoundriesFrontiers
             v.PavedCache = null;
             v.HousingReserves ??= new List<HousingReserve>();
             v.HousingReserves.RemoveAll(r => r == null);
+            v.FormationReserves ??= new List<FormationReserve>();
+            v.FormationReserves.RemoveAll(r => r == null);
+            v.Lights ??= new List<VillageLight>();
+            v.Lights.RemoveAll(l => l == null);
+            v.SaplingStock ??= new Dictionary<string, int>();
             if (!double.IsFinite(v.LastChurnDay)) v.LastChurnDay = -1e9;
             v.DayLog.RemoveAll(l => l == null);
             v.BuildSites.RemoveAll(s => s == null);
@@ -2954,6 +2968,8 @@ namespace FoundriesFrontiers
 
         private void OnGameWorldSave()
         {
+            SaveWorldgenCells();
+
             // The file on disk is the only complete copy there is. Writing what this
             // session holds over it would replace every village with what little loaded.
             if (saveUnreadable)

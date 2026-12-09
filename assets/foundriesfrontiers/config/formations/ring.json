@@ -1,0 +1,14 @@
+{
+  "code": "ring",
+  "name": "ring",
+  "cultures": ["woodfolk"],
+  "weight": 4,
+  "minTier": 0,
+  "yardWidth": 15,
+  "yardDepth": 13,
+  "slots": [
+    { "from": "yard", "side": "west" },
+    { "from": "yard", "side": "east" },
+    { "from": "yard", "side": "north" }
+  ]
+}

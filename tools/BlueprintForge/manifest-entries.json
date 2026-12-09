@@ -138,7 +138,8 @@
     "maxPerVillage": 1,
     "upgradesTo": [
       "hall-emberkin"
-    ]
+    ],
+    "front": "south"
   },
   {
     "code": "headmanshut-norman",
@@ -180,7 +181,8 @@
     "maxPerVillage": 1,
     "upgradesTo": [
       "hall-woodfolk"
-    ]
+    ],
+    "front": "south"
   },
   {
     "code": "house-emberkin-a",
@@ -191,7 +193,12 @@
     ],
     "tier": 2,
     "quality": 2,
-    "maxPerVillage": 4
+    "maxPerVillage": 4,
+    "blankSides": [
+      "east",
+      "south",
+      "west"
+    ]
   },
   {
     "code": "house-emberkin-b",
@@ -202,7 +209,13 @@
     ],
     "tier": 2,
     "quality": 2,
-    "maxPerVillage": 4
+    "maxPerVillage": 4,
+    "blankSides": [
+      "north",
+      "east",
+      "west"
+    ],
+    "front": "south"
   },
   {
     "code": "house-emberkin-c",
@@ -213,7 +226,12 @@
     ],
     "tier": 2,
     "quality": 2,
-    "maxPerVillage": 4
+    "maxPerVillage": 4,
+    "blankSides": [
+      "east",
+      "south",
+      "west"
+    ]
   },
   {
     "code": "house-norman-a",
@@ -257,7 +275,10 @@
     ],
     "tier": 2,
     "quality": 2,
-    "maxPerVillage": 4
+    "maxPerVillage": 4,
+    "blankSides": [
+      "south"
+    ]
   },
   {
     "code": "house-norse-b",
@@ -268,7 +289,11 @@
     ],
     "tier": 2,
     "quality": 2,
-    "maxPerVillage": 4
+    "maxPerVillage": 4,
+    "blankSides": [
+      "east",
+      "west"
+    ]
   },
   {
     "code": "house-norse-c",
@@ -279,7 +304,12 @@
     ],
     "tier": 2,
     "quality": 2,
-    "maxPerVillage": 4
+    "maxPerVillage": 4,
+    "blankSides": [
+      "east",
+      "south",
+      "west"
+    ]
   },
   {
     "code": "house-woodfolk-a",
@@ -301,7 +331,10 @@
     ],
     "tier": 2,
     "quality": 2,
-    "maxPerVillage": 4
+    "maxPerVillage": 4,
+    "blankSides": [
+      "south"
+    ]
   },
   {
     "code": "house-woodfolk-c",
@@ -312,7 +345,12 @@
     ],
     "tier": 2,
     "quality": 2,
-    "maxPerVillage": 4
+    "maxPerVillage": 4,
+    "blankSides": [
+      "east",
+      "south",
+      "west"
+    ]
   },
   {
     "code": "hovel-emberkin-a",
@@ -328,7 +366,11 @@
       "house-emberkin-a",
       "house-emberkin-b",
       "house-emberkin-c"
-    ]
+    ],
+    "blankSides": [
+      "north"
+    ],
+    "front": "south"
   },
   {
     "code": "hovel-emberkin-b",
@@ -344,7 +386,12 @@
       "house-emberkin-a",
       "house-emberkin-b",
       "house-emberkin-c"
-    ]
+    ],
+    "blankSides": [
+      "north",
+      "east"
+    ],
+    "front": "south"
   },
   {
     "code": "hovel-emberkin-c",
@@ -428,6 +475,11 @@
       "house-norse-a",
       "house-norse-b",
       "house-norse-c"
+    ],
+    "blankSides": [
+      "east",
+      "south",
+      "west"
     ]
   },
   {
@@ -444,6 +496,11 @@
       "house-norse-a",
       "house-norse-b",
       "house-norse-c"
+    ],
+    "blankSides": [
+      "east",
+      "south",
+      "west"
     ]
   },
   {
@@ -460,6 +517,10 @@
       "house-norse-a",
       "house-norse-b",
       "house-norse-c"
+    ],
+    "blankSides": [
+      "east",
+      "west"
     ]
   },
   {
@@ -476,7 +537,11 @@
       "house-woodfolk-a",
       "house-woodfolk-b",
       "house-woodfolk-c"
-    ]
+    ],
+    "blankSides": [
+      "west"
+    ],
+    "front": "south"
   },
   {
     "code": "hovel-woodfolk-b",
@@ -492,7 +557,13 @@
       "house-woodfolk-a",
       "house-woodfolk-b",
       "house-woodfolk-c"
-    ]
+    ],
+    "blankSides": [
+      "north",
+      "east",
+      "west"
+    ],
+    "front": "south"
   },
   {
     "code": "hovel-woodfolk-c",
@@ -508,7 +579,13 @@
       "house-woodfolk-a",
       "house-woodfolk-b",
       "house-woodfolk-c"
-    ]
+    ],
+    "blankSides": [
+      "north",
+      "east",
+      "west"
+    ],
+    "front": "south"
   },
   {
     "code": "shelter-emberkin",

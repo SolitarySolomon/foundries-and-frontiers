@@ -12,7 +12,7 @@
     ],
     "tier": 2,
     "quality": 2,
-    "maxPerVillage": 4
+    "maxPerVillage": 4, "blankSides": ["east", "south", "west"]
   },
   "palette": {
     "X": "planks-oak-we",

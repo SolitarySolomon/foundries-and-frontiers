@@ -248,6 +248,27 @@ namespace FoundriesFrontiers
         /// <summary>Ground a field left for houses, kept off the plot search for a while (D8).</summary>
         [JsonProperty] public List<HousingReserve> HousingReserves = new List<HousingReserve>();
 
+        /// <summary>Ground held for houses and yards of formations still being built (D3a).</summary>
+        [JsonProperty] public List<FormationReserve> FormationReserves = new List<FormationReserve>();
+
+        /// <summary>Loaded villagers still wounded at the last daily tick (E14). Not saved.</summary>
+        [JsonIgnore] public int WoundedToday;
+
+        /// <summary>Founded by the world rather than by a command (E15).</summary>
+        [JsonProperty] public bool FoundedByWorld;
+
+        /// <summary>Whether MeasureCoverage has run since loading (E10).</summary>
+        [JsonIgnore] public bool WarmthMeasured;
+
+        /// <summary>The lights the village placed or plans (E9), kept so the round never claims a player's torch.</summary>
+        [JsonProperty] public List<VillageLight> Lights = new List<VillageLight>();
+
+        /// <summary>Saplings kept from felling that had nowhere to go, by block code (E4).</summary>
+        [JsonProperty] public Dictionary<string, int> SaplingStock = new Dictionary<string, int>();
+
+        /// <summary>E10, measured daily: loaded villagers who froze for long yesterday, beds in a sealed room, lit open ground. Not saved.</summary>
+        [JsonIgnore] public int FrozeYesterday, BedsMeasured, BedsWarm, GroundMeasured, GroundLit;
+
         /// <summary>
         /// Made tools waiting at the storehouse for whoever needs one.
         ///

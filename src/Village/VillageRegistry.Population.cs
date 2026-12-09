@@ -485,6 +485,7 @@ namespace FoundriesFrontiers
             {
                 case EnumTrade.Farmer: return EnumPlotKind.Field;
                 case EnumTrade.Lumberjack: return EnumPlotKind.Woodlot;
+                case EnumTrade.Forester: return EnumPlotKind.Woodlot;
                 case EnumTrade.Herder: return EnumPlotKind.Pasture;
                 case EnumTrade.Quarrier: return EnumPlotKind.Quarry;
                 case EnumTrade.Potter: return EnumPlotKind.ClayPit;
@@ -499,7 +500,7 @@ namespace FoundriesFrontiers
             trade = EnumTrade.Forager;
             if (entry == null || string.IsNullOrEmpty(entry.Trade)) return false;
             if (!Enum.TryParse(entry.Trade, true, out trade)) return false;
-            if (v.Tier < entry.MinTier) return false;
+            if (v.Tier < entry.MinTier || v.Tier > (entry.MaxTier ?? 99)) return false;
 
             EnumPlotKind? kind = PlotKindOf(trade);
             if (kind != null && Refuses(v, kind.Value, out _)) return false;
@@ -785,8 +786,8 @@ namespace FoundriesFrontiers
 
         /// <summary>
         /// What the village is short of, scored and ranked, the scale from BUILD_ORDER D1.
-        /// Exposure (heat, E10) is not scored: nothing measures it yet, and a score for a
-        /// thing nobody measured is a number made up.
+        /// Exposure (E10) is scored from the villagers who froze for long yesterday, read
+        /// off their own body temperature.
         /// </summary>
         public List<KeyValuePair<int, string>> Needs(Village v)
         {
@@ -805,6 +806,9 @@ namespace FoundriesFrontiers
             foreach (long id in v.MemberIds) if (BedOf(v, id) == null) homeless++;
             if (homeless > 0)
                 needs.Add(new KeyValuePair<int, string>(400 * homeless, homeless + " villager(s) without a bed"));
+
+            if (v.FrozeYesterday > 0)
+                needs.Add(new KeyValuePair<int, string>(800 * v.FrozeYesterday, v.FrozeYesterday + " villager(s) froze for hours yesterday"));
 
             LabourPlan plan = PlanLabour(v);
             foreach (EnumTrade t in plan.Order)
@@ -861,6 +865,14 @@ namespace FoundriesFrontiers
             }
             sb.AppendLine("Deaths     " + (v.Deaths == 0 ? "none"
                 : v.Deaths + ", the last on day " + (int)v.LastDeathDay));
+            var hurt = new List<string>();
+            foreach (FFVillager m in LoadedMembers(v.Id))
+            {
+                if (m == null || !m.Alive || m.Wound <= 0) continue;
+                hurt.Add(NameOf(m) + " " + (int)Math.Round(m.Wound * 100) + "%"
+                         + (m.WoundTendedDay >= 0 && sapi.World.Calendar.TotalDays - m.WoundTendedDay < 1 ? " tended" : ""));
+            }
+            sb.AppendLine("Wounded    " + (hurt.Count == 0 ? "nobody" : string.Join(", ", hurt)));
             sb.AppendLine("Learning   " + (learning.Count == 0 ? "nobody: everyone works what they trained in" : string.Join(", ", learning)));
             sb.AppendLine("Needs, most pressing first:");
             var needs = Needs(v);

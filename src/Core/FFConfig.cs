@@ -39,6 +39,11 @@ namespace FoundriesFrontiers
         [JsonProperty] public FormationConfig Formations = new FormationConfig();
         [JsonProperty] public SpawnConfig Spawns = new SpawnConfig();
         [JsonProperty] public AnnexConfig Annex = new AnnexConfig();
+        [JsonProperty] public WoundConfig Wounds = new WoundConfig();
+        [JsonProperty] public WarmthConfig Warmth = new WarmthConfig();
+        [JsonProperty] public WorldgenConfig Worldgen = new WorldgenConfig();
+        [JsonProperty] public LightConfig Lights = new LightConfig();
+        [JsonProperty] public GuardConfig Guards = new GuardConfig();
 
         /// <summary>
         /// Tier gates (BUILD_ORDER E1): what a village shows before it moves up a tier on its
@@ -67,6 +72,13 @@ namespace FoundriesFrontiers
             /// stubborn old hut in a stone town is character.
             /// </summary>
             [JsonProperty] public float BuildingStandard = 0.7f;
+
+            /// <summary>
+            /// E10 coverage: from this tier up, this share of the village's beds must stand in
+            /// a sealed room, which is where the game lets a sleeper keep warm.
+            /// </summary>
+            [JsonProperty] public int WarmBedsFromTier = 2;
+            [JsonProperty] public float WarmBedsShare = 0.7f;
 
             /// <summary>
             /// Food grown less food needed, per measured day over the last week, at or above
@@ -231,12 +243,18 @@ namespace FoundriesFrontiers
             {
                 new TradeShare { Trade = "Builder",    MinTier = 0, Min = 1, Share = 0.15f },
                 new TradeShare { Trade = "Farmer",     MinTier = 0, Min = 1, Share = 0.30f },
-                new TradeShare { Trade = "Lumberjack", MinTier = 0, Min = 1, Share = 0.15f },
+                new TradeShare { Trade = "Lumberjack", MinTier = 0, MaxTier = 1, Min = 1, Share = 0.15f },
+                new TradeShare { Trade = "Forester",   MinTier = 2, Min = 1, Share = 0.15f },
                 new TradeShare { Trade = "Forager",    MinTier = 0, Min = 0, Share = 0.10f },
                 new TradeShare { Trade = "Herder",     MinTier = 1, Min = 0, Share = 0.10f },
                 new TradeShare { Trade = "Quarrier",   MinTier = 1, Min = 0, Share = 0.10f },
                 new TradeShare { Trade = "Potter",     MinTier = 1, Min = 0, Share = 0.05f },
                 new TradeShare { Trade = "Miner",      MinTier = 2, Min = 0, Share = 0.05f },
+                new TradeShare { Trade = "Healer",     MinTier = 2, Min = 0, Share = 0.05f },
+                new TradeShare { Trade = "FireTender", MinTier = 1, Min = 0, Share = 0.08f },
+                // About one guard in ten people (E12). Spearmen until the smith can make swords.
+                new TradeShare { Trade = "Spearman",   MinTier = 2, MaxTier = 3, Min = 0, Share = 0.1f },
+                new TradeShare { Trade = "Swordsman",  MinTier = 4, Min = 0, Share = 0.1f },
             };
         }
 
@@ -245,6 +263,14 @@ namespace FoundriesFrontiers
             /// <summary>An EnumTrade name, matched without regard to case.</summary>
             [JsonProperty] public string Trade = "Forager";
             [JsonProperty] public int MinTier;
+
+            /// <summary>
+            /// Highest tier that wants it: the forester replaces the lumberjack at 2 (E4).
+            /// Left out, it takes the default row's value for the trade, so a config written
+            /// before this field existed still retires the lumberjack. For no cap, write 99:
+            /// null is read as left out.
+            /// </summary>
+            [JsonProperty(NullValueHandling = NullValueHandling.Ignore)] public int? MaxTier;
             [JsonProperty] public int Min;
             [JsonProperty] public float Share;
         }
@@ -576,6 +602,9 @@ namespace FoundriesFrontiers
 
             /// <summary>Siting score for standing against another house, against about one per block from the square.</summary>
             [JsonProperty] public float JoinBonus = 20f;
+
+            /// <summary>Days a formation holds its unbuilt ground after its last new house.</summary>
+            [JsonProperty] public float HoldDays = 20f;
         }
 
         /// <summary>
@@ -595,6 +624,119 @@ namespace FoundriesFrontiers
 
             /// <summary>Half the width of the square round the storehouse (or the centre).</summary>
             [JsonProperty] public int SquareReach = 6;
+        }
+
+        /// <summary>
+        /// Wounds and the healer (BUILD_ORDER E14). The engine heals a villager's health in
+        /// under a day on its own (EntityBehaviorHealth.ApplyRegenAndHunger, 0.000333 per
+        /// game second), so a wound is the mod's own state on top of it. These figures are
+        /// design: there is nothing in the game to read a wound's length from.
+        /// </summary>
+        public class WoundConfig
+        {
+            [JsonProperty] public bool Enabled = true;
+
+            /// <summary>A hit that leaves health below this share of the maximum wounds.</summary>
+            [JsonProperty] public float WoundBelow = 0.5f;
+
+            /// <summary>Days a full wound takes to heal untended.</summary>
+            [JsonProperty] public float DaysToHeal = 6f;
+
+            /// <summary>How much faster it heals on a day a healer has tended it.</summary>
+            [JsonProperty] public float TendedRate = 3f;
+
+            /// <summary>Work pace lost at a full wound: 0.6 means a badly hurt villager works at 0.4.</summary>
+            [JsonProperty] public float PaceCut = 0.6f;
+
+            /// <summary>
+            /// Odds a blow that would kill is survived, left on one point of health with a
+            /// full wound, when a healer of the village is within <see cref="HealerReach"/>.
+            /// Never for a villager already that badly hurt.
+            /// </summary>
+            [JsonProperty] public float SavedWithHealer = 0.6f;
+
+            /// <summary>Fewest days between two saves from a killing blow for one villager.</summary>
+            [JsonProperty] public float SaveEveryDays = 3f;
+
+            /// <summary>The same with no healer near. Zero is the game's own rule: they die.</summary>
+            [JsonProperty] public float SavedWithout = 0f;
+
+            [JsonProperty] public int HealerReach = 64;
+
+            /// <summary>Wound at or above which a villager runs from a fight rather than standing.</summary>
+            [JsonProperty] public float FleeAbove = 0.5f;
+        }
+
+        /// <summary>
+        /// Body temperature (BUILD_ORDER E10). The temperature itself is the game's own sum
+        /// (see FFVillager.Warmth.cs); what it does to a villager is design.
+        /// </summary>
+        public class WarmthConfig
+        {
+            [JsonProperty] public bool Enabled = true;
+
+            /// <summary>Seconds between readings per villager. The game reads a player's every 1 to 3.</summary>
+            [JsonProperty] public float IntervalSec = 10f;
+
+            /// <summary>Pace lost at four degrees below normal, the game's freezing line.</summary>
+            [JsonProperty] public float PaceCut = 0.5f;
+
+            /// <summary>Hours freezing in a day that count as a day frozen.</summary>
+            [JsonProperty] public float FrozenDayHours = 3f;
+
+            /// <summary>Days frozen in a row before a villager leaves.</summary>
+            [JsonProperty] public int DaysBeforeLeaving = 3;
+
+            /// <summary>Degrees under normal at which a villager with a bed in a room goes in to warm up.</summary>
+            [JsonProperty] public float WarmUpBelow = 3f;
+
+            /// <summary>Whether villagers take the game's own freeze damage, as a player does with harsh winters on.</summary>
+            [JsonProperty] public bool FreezeDamage = false;
+        }
+
+        /// <summary>The garrison (BUILD_ORDER E12).</summary>
+        public class GuardConfig
+        {
+            [JsonProperty] public bool Enabled = true;
+            [JsonProperty] public float WatchIntervalSec = 3f;
+            [JsonProperty] public float WatchRangeBlocks = 24f;
+        }
+
+        /// <summary>Street lights and the fire tender (BUILD_ORDER E9).</summary>
+        public class LightConfig
+        {
+            [JsonProperty] public bool Enabled = true;
+
+            /// <summary>
+            /// No two of a village's lights closer than this along either axis. Worked out on
+            /// paper from light 14 falling one a block and rifts refused at 3 or more; check in game.
+            /// </summary>
+            [JsonProperty] public int Spacing = 10;
+
+            [JsonProperty] public int MaxLights = 40;
+            [JsonProperty] public int PlannedPerDay = 6;
+        }
+
+        /// <summary>Villages that found themselves near players (BUILD_ORDER E15).</summary>
+        public class WorldgenConfig
+        {
+            [JsonProperty] public bool Enabled = true;
+
+            /// <summary>Side of the square cells the world is cut into; each gets one roll.</summary>
+            [JsonProperty] public int CellBlocks = 768;
+
+            /// <summary>Odds a cell holds a village. Semi-rare by default.</summary>
+            [JsonProperty] public float ChancePerCell = 0.35f;
+
+            /// <summary>Founded only when no player is nearer than this, and some player within the next.</summary>
+            [JsonProperty] public int MinPlayerBlocks = 128;
+            [JsonProperty] public int MaxPlayerBlocks = 400;
+
+            /// <summary>Most the ground may rise across the middle of the spot.</summary>
+            [JsonProperty] public int MaxRise = 3;
+
+            /// <summary>Who walks in with a village that founds itself.</summary>
+            [JsonProperty] public string[] FoundingParty = { "Builder", "Farmer", "Lumberjack" };
         }
 
         /// <summary>Claim growth (BUILD_ORDER E16).</summary>
@@ -895,6 +1037,9 @@ namespace FoundriesFrontiers
             /// </summary>
             [JsonProperty] public int SaplingsPerTree = 2;
 
+            /// <summary>Most saplings a village keeps for planting empty woodlots (E4).</summary>
+            [JsonProperty] public int SaplingStockMax = 24;
+
             /// <summary>
             /// The tier at which farmers start rotating crops against the ground's real
             /// nitrogen, phosphorus and potassium instead of sowing at random.
@@ -1102,10 +1247,40 @@ namespace FoundriesFrontiers
             if (Formations == null) { Formations = new FormationConfig(); fixedUp.Add(nameof(Formations)); }
             if (Spawns == null) { Spawns = new SpawnConfig(); fixedUp.Add(nameof(Spawns)); }
             if (Annex == null) { Annex = new AnnexConfig(); fixedUp.Add(nameof(Annex)); }
+            if (Wounds == null) { Wounds = new WoundConfig(); fixedUp.Add(nameof(Wounds)); }
+            if (Warmth == null) { Warmth = new WarmthConfig(); fixedUp.Add(nameof(Warmth)); }
+            if (Worldgen == null) { Worldgen = new WorldgenConfig(); fixedUp.Add(nameof(Worldgen)); }
+            if (Lights == null) { Lights = new LightConfig(); fixedUp.Add(nameof(Lights)); }
+            if (Guards == null) { Guards = new GuardConfig(); fixedUp.Add(nameof(Guards)); }
+            Guards.WatchIntervalSec = System.Math.Clamp(Guards.WatchIntervalSec, 0.5f, 60f);
+            Guards.WatchRangeBlocks = System.Math.Clamp(Guards.WatchRangeBlocks, 4f, 64f);
+            Lights.Spacing = System.Math.Clamp(Lights.Spacing, 2, 64);
+            Lights.MaxLights = System.Math.Clamp(Lights.MaxLights, 0, 500);
+            Lights.PlannedPerDay = System.Math.Clamp(Lights.PlannedPerDay, 0, 100);
+            Worldgen.CellBlocks = System.Math.Clamp(Worldgen.CellBlocks, 128, 8192);
+            Worldgen.ChancePerCell = float.IsFinite(Worldgen.ChancePerCell) ? System.Math.Clamp(Worldgen.ChancePerCell, 0f, 1f) : 0.35f;
+            Worldgen.MinPlayerBlocks = System.Math.Clamp(Worldgen.MinPlayerBlocks, 0, 2000);
+            Worldgen.MaxPlayerBlocks = System.Math.Max(Worldgen.MinPlayerBlocks + 16, Worldgen.MaxPlayerBlocks);
+            Worldgen.MaxRise = System.Math.Clamp(Worldgen.MaxRise, 0, 32);
+            Worldgen.FoundingParty ??= System.Array.Empty<string>();
+            if (!float.IsFinite(Warmth.IntervalSec) || Warmth.IntervalSec < 1f) Warmth.IntervalSec = 10f;
+            Warmth.PaceCut = float.IsFinite(Warmth.PaceCut) ? System.Math.Clamp(Warmth.PaceCut, 0f, 0.9f) : 0.5f;
+            if (!float.IsFinite(Warmth.FrozenDayHours) || Warmth.FrozenDayHours < 0.1f) Warmth.FrozenDayHours = 3f;
+            Warmth.DaysBeforeLeaving = System.Math.Max(1, Warmth.DaysBeforeLeaving);
+            Wounds.WoundBelow = float.IsFinite(Wounds.WoundBelow) ? System.Math.Clamp(Wounds.WoundBelow, 0f, 1f) : 0.5f;
+            if (!float.IsFinite(Wounds.DaysToHeal) || Wounds.DaysToHeal < 0.1f) Wounds.DaysToHeal = 6f;
+            if (!float.IsFinite(Wounds.SaveEveryDays) || Wounds.SaveEveryDays < 0.1f) Wounds.SaveEveryDays = 3f;
+            if (!float.IsFinite(Wounds.TendedRate) || Wounds.TendedRate < 1f) Wounds.TendedRate = 3f;
+            Wounds.PaceCut = float.IsFinite(Wounds.PaceCut) ? System.Math.Clamp(Wounds.PaceCut, 0f, 0.9f) : 0.6f;
+            Wounds.SavedWithHealer = float.IsFinite(Wounds.SavedWithHealer) ? System.Math.Clamp(Wounds.SavedWithHealer, 0f, 1f) : 0.6f;
+            Wounds.SavedWithout = float.IsFinite(Wounds.SavedWithout) ? System.Math.Clamp(Wounds.SavedWithout, 0f, 1f) : 0f;
+            Wounds.HealerReach = System.Math.Clamp(Wounds.HealerReach, 0, 256);
+            Wounds.FleeAbove = float.IsFinite(Wounds.FleeAbove) ? System.Math.Clamp(Wounds.FleeAbove, 0f, 1.01f) : 0.5f;
             Spawns.BuildingMargin = System.Math.Clamp(Spawns.BuildingMargin, 0, 16);
             Spawns.StreetReach = System.Math.Clamp(Spawns.StreetReach, 0, 8);
             Spawns.SquareReach = System.Math.Clamp(Spawns.SquareReach, 0, 32);
             if (!float.IsFinite(Formations.JoinBonus)) Formations.JoinBonus = 20f;
+            if (!float.IsFinite(Formations.HoldDays) || Formations.HoldDays < 1f) Formations.HoldDays = 20f;
             if (!float.IsFinite(Churn.DaysBetween) || Churn.DaysBetween < 0) Churn.DaysBetween = 2f;
             if (!float.IsFinite(Churn.InnerShare)) Churn.InnerShare = 0.5f;
             if (!float.IsFinite(Churn.ReserveDays) || Churn.ReserveDays < 1) Churn.ReserveDays = 7f;
@@ -1130,6 +1305,7 @@ namespace FoundriesFrontiers
                 g.RequiredBuildings ??= System.Array.Empty<string>();
             }
             if (!float.IsFinite(Tiers.BuildingStandard)) Tiers.BuildingStandard = 0.7f;
+            if (!float.IsFinite(Tiers.WarmBedsShare)) Tiers.WarmBedsShare = 0.7f;
             if (!float.IsFinite(Tiers.MinFoodFlow)) Tiers.MinFoodFlow = 0f;
 
             // NaN passes Math.Max and Math.Clamp untouched, and a NaN score never loses a
@@ -1141,6 +1317,30 @@ namespace FoundriesFrontiers
             // An explicit null keeps no initialiser (Newtonsoft), and every reader walks it.
             Population.Labour ??= new System.Collections.Generic.List<TradeShare>();
             Population.Labour.RemoveAll(t => t == null);
+
+            // A config written by an older version has no row for a trade added since, and
+            // the table is replaced whole, so the trade would never be wanted. Add the
+            // default row for any trade the file does not mention; rows it does have are
+            // kept as written.
+            var defaults = new PopulationConfig().Labour;
+            var addedTrades = new System.Collections.Generic.List<string>();
+            for (int di = 0; di < defaults.Count; di++)
+            {
+                TradeShare d = defaults[di];
+                TradeShare have = Population.Labour.Find(t => string.Equals(t.Trade, d.Trade, System.StringComparison.OrdinalIgnoreCase));
+                if (have == null)
+                {
+                    // At the default's place in the table, since order is priority.
+                    Population.Labour.Insert(System.Math.Min(di, Population.Labour.Count), d);
+                    addedTrades.Add(d.Trade);
+                }
+                else if (have.MaxTier == null) have.MaxTier = d.MaxTier;
+            }
+            foreach (TradeShare t in Population.Labour)
+                if (t.MaxTier != null && t.MaxTier < t.MinTier) t.MaxTier = t.MinTier;
+            if (addedTrades.Count > 0)
+                api.Logger.Notification("[F&F] Added trade rows new in this version to Population.Labour: {0}. Delete them again by setting their share and min to 0.",
+                    string.Join(", ", addedTrades));
 
             // Zero or less abandons a site on the first blocked tick, so a dropped torch
             // cancels every build. NaN fails every comparison, so a site would never give up

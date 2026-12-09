@@ -12,7 +12,7 @@
     ],
     "tier": 2,
     "quality": 2,
-    "maxPerVillage": 4
+    "maxPerVillage": 4, "blankSides": ["south"]
   },
   "palette": {
     "L": "log-placed-oak-ud",

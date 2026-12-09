@@ -1,4 +1,5 @@
 {
+  "worldgen": {"weight": 1, "minTemp": -20, "maxTemp": 8, "minRain": 0.25, "maxRain": 1},
   "displayName": "Norse",
   "maleNames": [
     "Arni",

@@ -7,7 +7,7 @@
 // 0.27.1 review: the walkway between the huts is roofed with a board gutter, not ridges hung crosswise in the valley; each hut is capped with a ridge sitting on its last pair of slopes, not a stub of cob.
 {
   "code": "hovel-woodfolk-b",
-  "manifest": { "name": "Twin Huts", "need": "Housing", "cultures": ["woodfolk"], "tier": 1, "quality": 1, "maxPerVillage": 0, "upgradesTo": ["house-woodfolk-a", "house-woodfolk-b", "house-woodfolk-c"] },
+  "manifest": { "name": "Twin Huts", "need": "Housing", "cultures": ["woodfolk"], "tier": 1, "quality": 1, "maxPerVillage": 0, "upgradesTo": ["house-woodfolk-a", "house-woodfolk-b", "house-woodfolk-c"], "blankSides": ["north", "east", "west"], "front": "south" },
   "palette": {
     "w": "cob-none",
     "D": { "door": "door-solid-oak", "facing": "south" },

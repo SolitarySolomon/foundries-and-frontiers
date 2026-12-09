@@ -115,6 +115,17 @@ namespace FoundriesFrontiers
                 + " measured day(s), " + (perDay >= 0 ? "+" : "") + perDay.ToString("0.#") + " a day, wants "
                 + TierCfg.MinFoodFlow.ToString("0.#") + " or better");
 
+            // Warm beds (E10): measured once a day, so a village not measured since loading
+            // passes rather than losing its held days to a restart.
+            if (tier >= TierCfg.WarmBedsFromTier && FFConfig.Current.Warmth.Enabled)
+            {
+                float want = Math.Max(0f, Math.Min(1f, TierCfg.WarmBedsShare));
+                if (!v.WarmthMeasured) check.Add(true, "beds not measured since loading");
+                else if (v.BedsMeasured == 0) check.Add(false, "no bed loaded to measure");
+                else check.Add(v.BedsWarm + 1e-4f >= want * v.BedsMeasured,
+                    v.BedsWarm + " of " + v.BedsMeasured + " bed(s) in a sealed room, wants " + (want * 100).ToString("0") + "%");
+            }
+
             // The finished buildings, once.
             BuildingCatalogue catalogue = Buildings;
             var done = new List<(VillageBuildSite Site, BuildingPlan Plan)>();
@@ -160,20 +171,32 @@ namespace FoundriesFrontiers
             }
 
             // The building standard: 70% of the finished buildings at the tier being left
-            // or better. Every finished building counts, a larder as much as a house.
+            // or better. Every finished building counts, a larder as much as a house, except
+            // one built wall to wall in a row (D3a): it can never be upgraded, so counting it
+            // would leave a village of terraces stuck at the tier it built them in.
             int below = tier - 1;
             int atOrAbove = 0;
-            foreach (var d in done) if (d.Plan.Manifest.Tier >= below) atOrAbove++;
-            float standard = Math.Max(0f, Math.Min(1f, TierCfg.BuildingStandard));
-            if (done.Count == 0)
+            int counted = 0;
+            foreach (var d in done)
             {
-                check.Add(standard <= 0, "no finished buildings");
+                // Round a yard too: its own yard is held, so it cannot grow into it.
+                // Round a yard only when its last upgrade was actually refused for the
+                // formation's ground or houses, not merely for being in one.
+                if (d.Plan.Manifest.Tier < below && (IsJoined(v, d.Site) || (d.Site.FormationAnchor != 0 && d.Site.BoxedInByFormation))) continue;
+                counted++;
+                if (d.Plan.Manifest.Tier >= below) atOrAbove++;
+            }
+            float standard = Math.Max(0f, Math.Min(1f, TierCfg.BuildingStandard));
+            if (counted == 0)
+            {
+                // Every finished building excused is a pass: that is what the excuse is for.
+                check.Add(standard <= 0 || done.Count > 0, done.Count == 0 ? "no finished buildings" : "every finished building is in a row or round a yard");
             }
             else
             {
-                float share = atOrAbove / (float)done.Count;
+                float share = atOrAbove / (float)counted;
                 check.Add(share + 1e-4f >= standard,
-                    atOrAbove + " of " + done.Count + " building(s) at tier " + below + " or better ("
+                    atOrAbove + " of " + counted + " building(s) at tier " + below + " or better ("
                     + (share * 100).ToString("0") + "%), wants " + (standard * 100).ToString("0") + "%");
             }
 

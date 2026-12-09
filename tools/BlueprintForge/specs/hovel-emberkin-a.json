@@ -10,7 +10,7 @@
 // 0.27.1 review: the shutter is boards, not a log; the stair now lands on a block of earth level with the roof instead of stepping into the air; the awning is one pitch from the wall to the posts.
 {
   "code": "hovel-emberkin-a",
-  "manifest": { "name": "Flat Roof House", "need": "Housing", "cultures": ["emberkin"], "tier": 1, "quality": 1, "maxPerVillage": 0, "upgradesTo": ["house-emberkin-a", "house-emberkin-b", "house-emberkin-c"] },
+  "manifest": { "name": "Flat Roof House", "need": "Housing", "cultures": ["emberkin"], "tier": 1, "quality": 1, "maxPerVillage": 0, "upgradesTo": ["house-emberkin-a", "house-emberkin-b", "house-emberkin-c"], "blankSides": ["north"], "front": "south" },
   "palette": {
     "m": "rammed-light-plain",
     "L": "log-placed-oak-ud",

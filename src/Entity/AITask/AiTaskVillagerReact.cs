@@ -68,7 +68,7 @@ namespace FoundriesFrontiers
             // Reconsider. A guard who is losing badly and has someone to fall back
             // behind should fall back, and a villager who was running but is cornered
             // has nothing left to lose.
-            if (fighting && ShouldRetreat())
+            if (fighting && (ShouldRetreat() || Villager.TooHurtToFight))
             {
                 fighting = false;
                 StartRunning();
@@ -227,11 +227,14 @@ namespace FoundriesFrontiers
         /// <summary>How far a frightened villager runs before reconsidering.</summary>
         private static int FleeDistanceBlocks => 14;
 
-        private bool ShouldFight() => Villager.Courage == EnumCourage.Bold;
+        // A badly hurt villager runs whatever their nature (E14): standing to fight on one
+        // point of health is how the save a healer gave them is thrown away.
+        // A guard stands whatever their nature: that is the job (E12).
+        private bool ShouldFight() => (Villager.Courage == EnumCourage.Bold || FFVillager.IsGuard(Villager.Trade)) && !Villager.TooHurtToFight;
 
         /// <summary>
         /// A guard fights to the death alone, because there is nobody to fall back
-        /// behind. With another fighter nearby, badly hurt means retreat: the line holds
+        /// behind, unless badly wounded already (E14), when anyone runs. With another fighter nearby, badly hurt means retreat: the line holds
         /// either way and the village keeps the guard.
         /// </summary>
         private bool ShouldRetreat()

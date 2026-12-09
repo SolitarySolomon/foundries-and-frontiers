@@ -1103,6 +1103,9 @@ namespace FoundriesFrontiers
             // Nor on ground a field has just left for houses (D8).
             if (InHousingReserve(village, x - half, z - half, x + half, z + half)) return;
 
+            // Nor on ground a formation holds for its next houses or its yard (D3a).
+            if (InFormationReserve(village, x - half, z - half, x + half, z + half)) return;
+
             float score = ScoreSite(kind, x, z, half, out bool usable);
             if (!usable) return;
 

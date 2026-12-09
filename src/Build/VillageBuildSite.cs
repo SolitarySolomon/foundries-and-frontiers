@@ -230,6 +230,27 @@ namespace FoundriesFrontiers
         /// <summary>The site this one is built hard against, blank wall to blank wall (D3a), or 0.</summary>
         [JsonProperty] public int JoinedTo;
 
+        /// <summary>
+        /// Its last upgrade found no ground, and only because its formation's ground or its
+        /// formation's houses were in the way. The tier gate excuses it then (D3a).
+        /// </summary>
+        [JsonProperty] public bool BoxedInByFormation;
+
+        /// <summary>The blueprint side its entrance is on (manifest front), 0 north.</summary>
+        [JsonProperty] public int Front;
+
+        /// <summary>The formation this house belongs to (D3a), by code, or null.</summary>
+        [JsonProperty] public string Formation;
+
+        /// <summary>The first house of its formation, which may be this one, or 0.</summary>
+        [JsonProperty] public int FormationAnchor;
+
+        /// <summary>Which place in the formation: 0 the anchor, then its slots in order.</summary>
+        [JsonProperty] public int FormationSlot;
+
+        /// <summary>On an anchor: until when its formation takes new houses.</summary>
+        [JsonProperty] public double FormationUntil;
+
         [JsonIgnore] public BlockPos Origin => new BlockPos(X, Y, Z, 0);
 
         [JsonIgnore] public bool IsOpen => State == EnumBuildState.Waiting || State == EnumBuildState.Building;
@@ -254,7 +275,7 @@ namespace FoundriesFrontiers
         {
             get
             {
-                switch (((Rotation / 90 % 4) + 4) % 4)
+                switch ((((Rotation / 90 + Front) % 4) + 4) % 4)
                 {
                     case 1: return "east";
                     case 2: return "south";

@@ -19,7 +19,7 @@ namespace FoundriesFrontiers
     /// but keep our own class, so we are not coupled to EntityTradingHumanoid's
     /// assumptions about inventories and dialogue.
     /// </summary>
-    public class FFVillager : EntityAgent, ITalkUtil, IPathCrowdPolicy
+    public partial class FFVillager : EntityAgent, ITalkUtil, IPathCrowdPolicy
     {
         private const string AttrTrade = "ffTrade";
         private const string AttrVillageId = "ffVillage";
@@ -918,6 +918,8 @@ namespace FoundriesFrontiers
                 Trade = TradeFromCode(Code?.Path);
             }
 
+            HookWounds();
+
             if (GivenName == "")
             {
                 Culture culture = GetCulture();
@@ -1227,6 +1229,9 @@ namespace FoundriesFrontiers
                 }
                 return;
             }
+
+            TickWarmth(dt);
+            TickWatch(dt);
 
             // Debug labels have to be pushed as state changes, but once a second is
             // plenty and keeps it off the hot path.

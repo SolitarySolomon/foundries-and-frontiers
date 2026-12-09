@@ -1,0 +1,13 @@
+{
+  "code": "terrace",
+  "name": "terrace",
+  "cultures": ["emberkin"],
+  "weight": 3,
+  "minTier": 1,
+  "slots": [
+    { "from": "0", "side": "east", "gap": 0, "turn": 0, "align": "front" },
+    { "from": "0", "side": "west", "gap": 0, "turn": 0, "align": "front" },
+    { "from": "1", "side": "east", "gap": 0, "turn": 0, "align": "front" },
+    { "from": "2", "side": "west", "gap": 0, "turn": 0, "align": "front" }
+  ]
+}

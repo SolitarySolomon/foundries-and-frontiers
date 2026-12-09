@@ -9,7 +9,7 @@
 // any hole lets the engine's room check (RoomRegistry) flood out, and then it is no room.
 {
   "code": "hovel-woodfolk-c",
-  "manifest": { "name": "Tree House", "need": "Housing", "cultures": ["woodfolk"], "tier": 1, "quality": 1, "maxPerVillage": 0, "upgradesTo": ["house-woodfolk-a", "house-woodfolk-b", "house-woodfolk-c"] },
+  "manifest": { "name": "Tree House", "need": "Housing", "cultures": ["woodfolk"], "tier": 1, "quality": 1, "maxPerVillage": 0, "upgradesTo": ["house-woodfolk-a", "house-woodfolk-b", "house-woodfolk-c"], "blankSides": ["north", "east", "west"], "front": "south" },
   "palette": {
     "L": "log-placed-oak-ud",
     "w": "cob-none",

@@ -37,6 +37,12 @@ namespace FoundriesFrontiers
     {
         protected override EnumTrade Trade => EnumTrade.Lumberjack;
 
+        /// <summary>The forester (E4) works the woodlot the lumberjack did, from tier 2.</summary>
+        protected override bool ServesTrade(EnumTrade trade) => trade == EnumTrade.Lumberjack || trade == EnumTrade.Forester;
+
+        /// <summary>A spot this run means to plant a kept sapling on, when there was no tree to fell.</summary>
+        private BlockPos plantAt;
+
         protected override EnumPlotKind PlotKind => EnumPlotKind.Woodlot;
 
         /// <summary>Trunks stand on the ground, so there is no point looking far below it.</summary>
@@ -47,7 +53,10 @@ namespace FoundriesFrontiers
         /// </summary>
         private const float FellTimeMultiplier = 3f;
 
-        protected override float WorkTimeSec => base.WorkTimeSec * FellTimeMultiplier;
+        protected override float WorkTimeSec => plantAt != null ? base.WorkTimeSec : base.WorkTimeSec * FellTimeMultiplier;
+
+        /// <summary>The last action was a planting: work, but no yield.</summary>
+        private bool lastWasPlant;
 
         /// <summary>How far from the stump to look for what the tree dropped.</summary>
         private const float GatherRangeBlocks = 7f;
@@ -104,7 +113,14 @@ namespace FoundriesFrontiers
                 scanTruncated = true;
                 return null;
             }
-            return base.FindWork(village, plot);
+            plantAt = null;
+            BlockPos found = base.FindWork(village, plot);
+            if (found != null || scanTruncated) return found;
+
+            // E4: nothing standing to fell, so plant. Only from saplings the village kept,
+            // never made up here: a village with none has to wait for one, or trade.
+            plantAt = PlantingSpot(village, plot);
+            return plantAt;
         }
 
         /// <summary>
@@ -144,6 +160,17 @@ namespace FoundriesFrontiers
             // anywhere else means the gathering was left unfinished, and the right thing
             // is to let it go rather than gather round a stump fifteen blocks away.
             lastWasGather = false;
+            lastWasPlant = false;
+            if (plantAt != null && plantAt.Equals(pos))
+            {
+                plantAt = null;
+                lastWasPlant = true;
+                bool planted = PlantKept(pos);
+                // Planting is tending the woodlot: no yield, but it is not idle, or the
+                // village retires the plot while it is being replanted.
+                if (planted) Registry?.NotePlotWorked(Home, Plot, 0f);
+                return planted;
+            }
             if (gathering > 0 && lastStump != null && lastStump.Equals(pos))
             {
                 lastWasGather = true;
@@ -228,7 +255,7 @@ namespace FoundriesFrontiers
         /// counting it as one booked a single tree five times over and kept clearing the
         /// woodlot's quiet stamp while the lumberjack only stood at a stump.
         /// </summary>
-        protected override float PlotCreditFor(BlockPos done) => lastWasGather ? 0f : 1f;
+        protected override float PlotCreditFor(BlockPos done) => lastWasGather || lastWasPlant ? 0f : 1f;
 
         /// <summary>
         /// Whether every block the felling would take is inside this woodlot and outside
@@ -254,7 +281,8 @@ namespace FoundriesFrontiers
         /// villager at the stump instead of deciding the job is done the moment the block
         /// it sent them to stops being a tree.
         /// </summary>
-        protected override bool StillBusyAt(BlockPos pos) => gathering > 0 && lastStump != null && lastStump.Equals(pos);
+        protected override bool StillBusyAt(BlockPos pos)
+            => (gathering > 0 && lastStump != null && lastStump.Equals(pos)) || (plantAt != null && plantAt.Equals(pos));
 
         // --- the axe -------------------------------------------------------------------
 
@@ -378,7 +406,13 @@ namespace FoundriesFrontiers
                 if (entity.World.Rand.NextDouble() > chance) continue;
 
                 BlockPos spot = i == 0 ? stump.Copy() : SpotNear(ba, plot, stump, sapling);
-                if (spot == null || !CanPlantAt(ba, spot, sapling)) continue;
+                if (spot == null || !CanPlantAt(ba, spot, sapling))
+                {
+                    // Nowhere for it here: kept, for an empty woodlot later (E4), rather
+                    // than thrown away. Only the ones the skill earned, never more.
+                    Keep(sapling);
+                    continue;
+                }
 
                 ba.SetBlock(sapling.BlockId, spot);
                 planted++;
@@ -388,6 +422,88 @@ namespace FoundriesFrontiers
             {
                 entity.Api.Logger.VerboseDebug("[F&F] Replanted {0} sapling(s) around {1}", planted, stump);
             }
+        }
+
+        private void Keep(Block sapling)
+        {
+            Village v = Home;
+            if (v == null || sapling?.Code == null) return;
+            v.SaplingStock ??= new Dictionary<string, int>();
+            int total = 0;
+            foreach (int n in v.SaplingStock.Values) total += n;
+            if (total >= FFConfig.Current.Work.SaplingStockMax) return;
+            string code = sapling.Code.ToString();
+            v.SaplingStock.TryGetValue(code, out int had);
+            v.SaplingStock[code] = had + 1;
+        }
+
+        /// <summary>
+        /// A spot in the woodlot for a kept sapling: soil, open, and no trunk or sapling
+        /// within three blocks, on a grid so a planted woodlot comes up in rows.
+        /// </summary>
+        private BlockPos PlantingSpot(Village v, VillagePlot plot)
+        {
+            if (plot == null || v?.SaplingStock == null || v.SaplingStock.Count == 0) return null;
+            Block sapling = null;
+            foreach (var kv in new List<KeyValuePair<string, int>>(v.SaplingStock))
+            {
+                sapling = kv.Value <= 0 ? null : entity.World.GetBlock(new AssetLocation(kv.Key));
+                // A code that no longer resolves (a mod removed) is dropped, not kept for ever.
+                if (sapling == null) { v.SaplingStock.Remove(kv.Key); continue; }
+                break;
+            }
+            if (sapling == null) return null;
+
+            IBlockAccessor ba = entity.World.BlockAccessor;
+            var probe = new BlockPos(0, 0, 0, entity.Pos.Dimension);
+            BlockPos best = null;
+            double bestD = double.MaxValue;
+            for (int x = plot.MinX + 1; x <= plot.MaxX - 1; x += 4)
+            {
+                for (int z = plot.MinZ + 1; z <= plot.MaxZ - 1; z += 4)
+                {
+                    int ground = Ground.SurfaceAt(ba, probe, x, z, 4);
+                    if (ground < 0) continue;
+                    var spot = new BlockPos(x, ground + 1, z, entity.Pos.Dimension);
+                    if (!CanPlantAt(ba, spot, sapling) || TreeNear(ba, spot, 3)) continue;
+                    double d = spot.DistanceSqTo(entity.Pos.X, entity.Pos.Y, entity.Pos.Z);
+                    if (d < bestD) { bestD = d; best = spot; }
+                }
+            }
+            return best;
+        }
+
+        private bool TreeNear(IBlockAccessor ba, BlockPos at, int r)
+        {
+            var p = new BlockPos(at.dimension);
+            for (int dx = -r; dx <= r; dx++)
+                for (int dz = -r; dz <= r; dz++)
+                    for (int dy = 0; dy <= 1; dy++)
+                    {
+                        Block b = ba.GetBlock(p.Set(at.X + dx, at.Y + dy, at.Z + dz));
+                        string c = b?.Code?.Path ?? "";
+                        if (IsLog(b) || c.StartsWith("sapling")) return true;
+                    }
+            return false;
+        }
+
+        /// <summary>Plants one kept sapling here, and takes it out of the store. False if it could not.</summary>
+        private bool PlantKept(BlockPos pos)
+        {
+            Village v = Home;
+            if (v?.SaplingStock == null) return false;
+            IBlockAccessor ba = entity.World.BlockAccessor;
+            foreach (var kv in new List<KeyValuePair<string, int>>(v.SaplingStock))
+            {
+                if (kv.Value <= 0) { v.SaplingStock.Remove(kv.Key); continue; }
+                Block sapling = entity.World.GetBlock(new AssetLocation(kv.Key));
+                if (sapling == null || !CanPlantAt(ba, pos, sapling)) continue;
+                ba.SetBlock(sapling.BlockId, pos);
+                if (kv.Value <= 1) v.SaplingStock.Remove(kv.Key); else v.SaplingStock[kv.Key] = kv.Value - 1;
+                FFLog.VillageVerbose(v, FFLog.Cat.Work, "{0} planted a kept {1} at {2}.", Villager.LogName, sapling.Code.Path, pos);
+                return true;
+            }
+            return false;
         }
 
         /// <summary>A free spot near the stump inside the woodlot, or null.</summary>

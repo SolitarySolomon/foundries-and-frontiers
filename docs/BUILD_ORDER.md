@@ -707,7 +707,7 @@ Nothing in Phase D can place a building until this exists.
       **Limits to know:** columns queued but not yet paved can be built over, which leaves a
       gap; finding the facing scans every paved column per candidate, which E17 should
       measure.
-- [ ] **D3a · Party walls and formations (Corey, December 2026):** houses that join up,
+- [x] **D3a · Party walls and formations (Corey, December 2026):** houses that join up,
       and a set of ways a culture puts houses together, chosen as an option at siting.
       *0.29.0, the party wall half:* `blankSides` exists in the manifest and siting reads
       it. A house with a blank side first tries standing hard against another house's blank
@@ -887,7 +887,7 @@ Nothing in Phase D can place a building until this exists.
       entry setting `houses` to that trade. That is all the planner needs: it then wants
       the workshop as soon as a villager of the trade has no station, and the crafting
       district (D4) appears around the first one.
-- [ ] **E4 · Woodlot:** planted plot, forester replaces lumberjack at tier 2, sapling and
+- [~] **E4 · Woodlot:** planted plot, forester replaces lumberjack at tier 2, sapling and
       seed recoup tuned so renewables trend stable rather than draining.
       *The woodlot lays its own ground.* The blueprint includes a soil base under the
       planting grid, so a village founded on bare rock is not permanently wood-locked: it
@@ -897,6 +897,9 @@ Nothing in Phase D can place a building until this exists.
       not a yield modifier.
       A stone village still has to get its first saplings from somewhere, which means
       trade, and that is a fine thing for it to need.
+      *0.30.0, partly.* Saplings the replanting had no spot for are kept (up to 24) and planted
+      in rows in a woodlot with no tree left; the forester replaces the lumberjack at tier 2
+      (`maxTier` on a trade share). **Not built:** the soil bed for a village on bare rock.
 - [ ] **E5 · Extraction points:** quarry, clay pit, mine head. **Confirmed readable:**
       `GenDeposits.Deposits` in `Vintagestory.ServerMods` exposes the deposit variants the
       prospecting pick uses, so mine-head yields really can be seeded from local geology.
@@ -918,7 +921,7 @@ Nothing in Phase D can place a building until this exists.
       cook, preserver, angler. Each a subclass of B7 plus a workstation.
 - [ ] **E8 · Preservation and winter:** smokehouse, village-only recipes, food buffer.
       *Test:* a village that survives its first winter.
-- [ ] **E9 · Fire tender:** hearths, torches and lamps as *maintained* state that burns down
+- [~] **E9 · Fire tender:** hearths, torches and lamps as *maintained* state that burns down
       and needs refuelling. A failing village goes dark before anything else breaks.
       **Street and building lights (Corey, December 2026).** Towns light their streets and
       buildings so monsters do not spawn among the houses, and the fire tender goes round
@@ -1011,7 +1014,12 @@ Nothing in Phase D can place a building until this exists.
       alarm, which pulls the bold villagers to the fight through the existing reaction
       task. No extra trade, so no hands taken from a village of four that needs every one.
       This is where the garrison grows from (E12).
-- [ ] **E10 · Heat and light coverage:** detect whether a bed has a heat source in range and
+      *0.30.0, torches only* (`VillageRegistry.Lights.cs`, task `fffiretender`). Lights
+      planned 10 apart beside streets (worked out on paper, check with F3), placed and relit
+      by the fire tender, paid as the unlit torch the recipes make, held off in rain or snow
+      under open sky. **Not built:** hearths and lamps as maintained state, lights on
+      buildings, the night watch beyond what E12's guards do.
+- [x] **E10 · Heat and light coverage:** detect whether a bed has a heat source in range and
       how much of a claim is lit. Both are tier gates and both need real queries.
       *From D1:* the exposure need (score 800 in D1's scale) is scored here, once heat
       is measured, and feeds the planner and labour allocator like the other needs.
@@ -1032,6 +1040,11 @@ Nothing in Phase D can place a building until this exists.
       A fire only heats while it burns, which is E9's fire tender keeping it fed from the
       village's firewood. Once this measures something, D1 scores exposure and the D5
       planner wants a heated bed the way it wants a bed: cold sleepers become demand.
+      *0.30.0* (`FFVillager.Warmth.cs`, `VillageRegistry.Warmth.cs`, task `ffwarmup`). The
+      engine's body temperature sum, reproduced for villagers since the engine skips
+      non-players. Cold slows work; a cold villager with a bed in a sealed room goes in to
+      warm up; one with none who freezes 3 hours a day for 3 days leaves. Tier gate from 2:
+      70% of beds in sealed rooms. Light coverage is sampled for the readout only.
 - [x] **E11 · Claim spawn suppression:** lit, enclosed ground suppresses hostile spawns, so
       completing the defensive work visibly changes what nights are like.
       *0.29.0* (`src/Village/VillageRegistry.Spawns.cs`). The engine's own
@@ -1041,7 +1054,7 @@ Nothing in Phase D can place a building until this exists.
       pass through that event, so the storm still brings drifters into the streets. **Walls
       are not in this yet**, because there are none (E2a); when there are, the ground inside
       them joins it. `/ff village info` counts what was kept off today.
-- [ ] **E12 · Guards:** posts, day and night watch, gear made by the smith from real metal.
+- [~] **E12 · Guards:** posts, day and night watch, gear made by the smith from real metal.
       Temporal storms are the recurring test the base game already schedules for us.
       **The garrison (Corey, December 2026).** It grows out of E9's night watch and splits
       into three units, in the order `EnumTrade` already gives them and the materials allow.
@@ -1063,6 +1076,13 @@ Nothing in Phase D can place a building until this exists.
       - **E13 comes first.** Until a killed villager leaves the roster nothing a guard
         prevents is real, and guards are decoration.
       - Light does nothing in a temporal storm (E9), so the storm is the garrison's test.
+      *0.30.0, partly* (`FFVillager.Watch.cs`, task `ffguard`). Spearmen from tier 2 and
+      swordsmen from tier 4, a tenth of the village each. A guard watches every 3 s, awake or
+      asleep, for any kind the game spawns as hostile, inside the claim and within 4 blocks of
+      their height, and takes it on through `ffreact`; one they fail to reach three times is
+      let be for five minutes. By day they walk between the lights. **Not built:** posts,
+      archers (no ranged work), gear from the smith (they fetch a spear off the rack like any
+      tool), a garrison raised after an attack.
 - [x] **E13 · Death and attrition:** a killed villager is removed from the roster, their bed
       and workstation freed, their trade knowledge potentially lost. Feeds decline.
       *0.29.0.* Leaving the roster and the plot rolls on death was already there. Added:
@@ -1070,11 +1090,18 @@ Nothing in Phase D can place a building until this exists.
       death count and the day of the last one on the village, and a day log line naming who
       died, of what trade, killed by what, and whether anyone loaded still knows the trade.
       Decline follows from the roster: fewer people fail the tier gate.
-- [ ] **E14 · Wounds and the healer:** persistent wounds cut work rate; an infirmary turns a
+- [~] **E14 · Wounds and the healer:** persistent wounds cut work rate; an infirmary turns a
       raid that costs eight people into one that costs three.
-- [ ] **E15 · Worldgen village placement:** villages generate, gated on temperature, rainfall
+      *0.30.0, partly* (`FFVillager.Wounds.cs`, task `ffhealer`). A killing blow is survived
+      on 1 hp at 60% with a healer within 64 blocks, once in 3 days; a wound slows work and
+      heals in 6 days, three times faster for a day after tending. **No infirmary building**:
+      the healer walks to the wounded. Odds authored, not measured.
+- [x] **E15 · Worldgen village placement:** villages generate, gated on temperature, rainfall
       and forest density per culture, semi-rare with configurable density. **Until this exists
       every village is one you typed a command to create.**
+      *0.30.0* (`VillageRegistry.Worldgen.cs`). Not a worldgen pass: a main-thread check a
+      cell at a time near players, only on map regions generated since the mod was added, and
+      never near a land claim, a generated structure or a player's block entity.
 - [x] **E16 · Claim growth:** a village annexes adjacent land when it needs a plot and has
       none, up to a cap, so expansion is visible rather than fixed at worldgen.
       *0.29.0* (`src/Village/VillageRegistry.Annex.cs`). Three observed days running with no

@@ -1,0 +1,14 @@
+{
+  "code": "green",
+  "name": "green",
+  "cultures": ["norman"],
+  "weight": 2,
+  "minTier": 1,
+  "yardWidth": 13,
+  "yardDepth": 11,
+  "slots": [
+    { "from": "yard", "side": "west" },
+    { "from": "yard", "side": "east" },
+    { "from": "yard", "side": "north" }
+  ]
+}

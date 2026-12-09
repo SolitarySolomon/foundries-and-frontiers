@@ -10,7 +10,73 @@ and this file wins on what is broken.
 
 ---
 
-## Status at 0.29.0 (newest; read this first)
+## Status at 0.30.0 (newest; read this first)
+
+Most of what was left of Phase E that can be built without measuring in game. Each item's
+entry in `docs/BUILD_ORDER.md` says what was built and what was cut. **Not run in game.**
+
+- **D3a finished: formations.** `config/formations/` (one file each, `_README.txt` documents
+  them): emberkin terrace (rows wall to wall) and court, norse pair, norman green, woodfolk
+  ring; `detached.json` is the weight of no formation, against every culture's formations.
+  `src/Build/Formations.cs` loads them, `src/Village/VillageRegistry.Formations.cs` places
+  them. One formation is open at a time; its yard and next slots are reserved for 20 days
+  (`Formations.HoldDays`). Joined houses, and a formation house whose last upgrade found
+  no ground only because of its formation's yard or houses, do not hold back the tier
+  gate's building standard.
+  The blueprint checker now wants every `blankSides` declared and a door or open gateway on
+  the manifest `front`.
+- **E14, wounds and the healer.** `FFVillager.Wounds.cs`, task `ffhealer`. A blow that would
+  kill is survived on 1 hp at 60% with a healer within 64 blocks (never without), at most once in
+  3 days per villager. Wounds slow work and heal over 6 days, 3 times faster for a day after
+  a healer tends them. Odds and days are authored, not measured.
+- **E10, warmth.** `FFVillager.Warmth.cs` reproduces the engine's body temperature sum for
+  villagers (the engine skips non-players; see `docs/vs-engine/14-...`). Cold slows work.
+  A cold villager with a bed in a sealed room goes in to warm up (`ffwarmup`); one with no
+  such bed who freezes 3 hours a day for 3 days leaves (never the last builder). Freeze
+  damage is off by default. The tier gate from tier 2 wants 70% of beds in sealed rooms.
+- **E15, villages that found themselves.** `VillageRegistry.Worldgen.cs`. 768-block cells,
+  35% a cell, decided once and saved. **Only on ground generated after the mod was added**
+  (map regions noted as they generate), never within reach of a land claim, a generated
+  structure near the surface, or a block entity worldgen does not place
+  (`compat.json` `worldgenBlockEntities`), from 24 below the spot's ground to 64 above.
+  Known gaps: an old region the engine regenerates for a worldgen version change counts
+  as fresh; a player build with no block entity is not seen; superflat may never raise the
+  region event, so no village founds itself there. A player 128 blocks off can still see
+  one appear.
+- **E9, street lights and the fire tender.** `VillageRegistry.Lights.cs`, task
+  `fffiretender`. Torches planned beside streets 10 apart, placed and relit by the fire
+  tender, paid as the unlit torch the recipes make. Not lit in rain or snow under open sky
+  (the game puts them out within seconds); one put out by rain is relit free. A light whose
+  torch goes missing twice in two days is dropped, so a player cannot farm them. Torches
+  replace only the cover in `compat.json` `lightCover`. A basic torch burns 48 hours, so a village with
+  no fire tender goes dark in two days. The spacing is worked out on paper, check with F3.
+- **E4, woodlot.** Saplings the lumberjack's replanting had no spot for are kept (up to 24)
+  and planted in rows when a woodlot has no tree left. The forester takes over at tier 2.
+  The soil bed for a village on bare rock is not built.
+- **E12, guards.** Spearmen from tier 2, swordsmen from tier 4, about one in ten. A guard
+  watches every 3 seconds, awake or asleep, for anything of a kind the game spawns as
+  hostile, inside the claim and within 4 blocks of their height, and fights it through
+  `ffreact`. By day they walk between the lights. **Archers have no work**: no ranged
+  combat yet.
+- **Config.** A config file from an older version now gets the default rows for trades it
+  does not mention (logged), and a row without `maxTier` takes the default's.
+
+Not done in E: E2/E2a walls and defences, E3 infrastructure buildings, E5 tier scaling of
+extraction, E6 craft chain, E7 remaining trades, E8 winter food. E17 and E18 need a village
+running in game to measure.
+
+**In-game checks, in order.** (1) A new world: walk 400 blocks out, and within a few minutes
+`/ff villages` lists one with `FoundedByWorld`; it sits clear of anything built. An old world
+gets none on explored ground. (2) A tier 1 village with streets: `/ff village info` "Lights"
+fills, and a fire tender lights them; in rain they wait. (3) Hit a villager to near death
+with a healer nearby: they live on 1 hp, `/ff village people` shows the wound, the healer
+walks to them. (4) Winter in a cold biome: villagers come in to warm (debug label "warming
+up indoors"), nobody leaves who has a bed in a sealed house. (5) A drifter walks into a tier
+2 village at night: a spearman gets out of bed and fights it. (6) Fell out a woodlot: the
+lumberjack plants rows from kept saplings. (7) Emberkin: a terrace of houses wall to wall;
+woodfolk: houses round a ring.
+
+## Status at 0.29.0
 
 The rest of Phase D, and the first of Phase E. Each item's entry in `docs/BUILD_ORDER.md`
 says what was built and what was cut. In short:
@@ -27,7 +93,7 @@ says what was built and what was cut. In short:
 - **D4.** Buildings near a street score higher and face it.
 - **D3a, party walls.** `blankSides` in the manifest; a house with one stands against
   another's blank wall, facing the same way. Only `hovel-emberkin-c` has blank sides (redrawn
-  to face north, blank east and west). Formation files are not built.
+  to face north, blank east and west). Formation files came in 0.30.0.
 - **D8, churn.** An idle inner field moves out when a house has no room.
 - **E11.** No hostile spawns on a village's buildings, streets and square. Storm spawns are
   untouched (the engine spawns those by another route).

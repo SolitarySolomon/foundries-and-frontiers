@@ -1,4 +1,5 @@
 {
+  "worldgen": {"weight": 1, "minTemp": 4, "maxTemp": 20, "minRain": 0.3, "maxRain": 0.9},
   "displayName": "Norman",
   "maleNames": [
     "Aldric",

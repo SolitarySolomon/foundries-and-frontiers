@@ -51,6 +51,12 @@ namespace FoundriesFrontiers
         /// </summary>
         [JsonProperty] public int MaxTier;
 
+        /// <summary>
+        /// Where villages of this culture found themselves (E15), against the worldgen
+        /// climate at the spot. Left out, the culture never founds itself.
+        /// </summary>
+        [JsonProperty] public CultureWorldgen Worldgen;
+
         /// <summary>Whether this culture refuses to work that kind of ground.</summary>
         public bool RefusesPlot(EnumPlotKind kind)
         {
@@ -135,6 +141,18 @@ namespace FoundriesFrontiers
     /// them eventually, and retrofitting a culture into code that assumed two is how mods
     /// end up with a hardcoded check in forty places.
     /// </summary>
+    /// <summary>The climate a culture's villages found themselves in. Design ranges, not measurements.</summary>
+    public class CultureWorldgen
+    {
+        [JsonProperty] public float Weight = 1f;
+        [JsonProperty] public float MinTemp = -50f;
+        [JsonProperty] public float MaxTemp = 50f;
+        [JsonProperty] public float MinRain = 0f;
+        [JsonProperty] public float MaxRain = 1f;
+        [JsonProperty] public float MinForest = 0f;
+        [JsonProperty] public float MaxForest = 1f;
+    }
+
     public class CultureSystem : ModSystem
     {
         public const string DefaultCulture = "norman";

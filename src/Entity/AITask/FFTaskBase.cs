@@ -64,7 +64,7 @@ namespace FoundriesFrontiers
         /// so a work time divided by it stays finite.
         /// </summary>
         protected float MyPace(Village village)
-            => Math.Max(0.1f, WorkPace(village) * (Villager?.Aptitude ?? 1f));
+            => Math.Max(0.1f, WorkPace(village) * (Villager?.Aptitude ?? 1f) * (Villager?.WoundPace ?? 1f) * (Villager?.ColdPace ?? 1f));
 
         private VillageRegistry registryCache;
 

@@ -89,6 +89,7 @@ namespace FoundriesFrontiers
         public static readonly PerfTimer ClaimPlot = Timer("scan.plot_claim_and_siting");
         public static readonly PerfTimer Save = Timer("save.registry");
         public static readonly PerfTimer BuildSettle = Timer("build.settle_falling");
+        public static readonly PerfTimer Warmth = Timer("villager.warmth");
 
         /// <summary>The timer of this name, made on first ask. Call once and keep it.</summary>
         public static PerfTimer Timer(string name)

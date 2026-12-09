@@ -8,7 +8,7 @@
 // 0.27.1 review: the posts are logs, not plank pillars, and the benches are slabs.
 {
   "code": "hovel-norse-b",
-  "manifest": { "name": "Stave Hall", "need": "Housing", "cultures": ["norse"], "tier": 1, "quality": 1, "maxPerVillage": 0, "upgradesTo": ["house-norse-a", "house-norse-b", "house-norse-c"] },
+  "manifest": { "name": "Stave Hall", "need": "Housing", "cultures": ["norse"], "tier": 1, "quality": 1, "maxPerVillage": 0, "upgradesTo": ["house-norse-a", "house-norse-b", "house-norse-c"], "blankSides": ["east", "south", "west"] },
   "palette": {
     "X": "planks-oak-we",
     "Z": "planks-oak-ns",

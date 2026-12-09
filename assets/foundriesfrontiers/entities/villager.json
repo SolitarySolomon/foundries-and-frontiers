@@ -385,6 +385,12 @@
 						priorityForCancel: 1.78
 					},
 					{
+						// A cold villager goes indoors to warm up (E10). Above work, below sleep.
+						code: "ffwarmup",
+						priority: 1.77,
+						priorityForCancel: 1.77
+					},
+					{
 						// Above the digger, so a builder with a site to work goes and
 						// works it rather than levelling ground for a building nobody has
 						// started yet. Levelling is what they do when there is no site.
@@ -445,6 +451,24 @@
 					{
 						// The clay pit, the potter's until there is a wheel and a kiln.
 						code: "ffclaypit",
+						priority: 1.7,
+						priorityForCancel: 1.7
+					},
+					{
+						// The healer's round of the wounded (E14).
+						code: "ffhealer",
+						priority: 1.7,
+						priorityForCancel: 1.7
+					},
+					{
+						// The fire tender's round of the village's lights (E9).
+						code: "fffiretender",
+						priority: 1.7,
+						priorityForCancel: 1.7
+					},
+					{
+						// A guard's patrol of the lights (E12). The watch itself is on the villager's tick.
+						code: "ffguard",
 						priority: 1.7,
 						priorityForCancel: 1.7
 					},

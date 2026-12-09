@@ -1007,6 +1007,9 @@ namespace FoundriesFrontiers
             sb.AppendLine(VillageRegistry.DescribeFacilities(v));
             sb.AppendLine("Seed       " + DescribeSeed(v));
             sb.AppendLine("Streets    " + reg.DescribeStreets(v));
+            sb.AppendLine("Formations " + reg.DescribeFormations(v));
+            sb.AppendLine("Warmth     " + reg.DescribeWarmth(v));
+            sb.AppendLine("Lights     " + reg.DescribeLights(v));
             sb.AppendLine("Spawns     " + (FFConfig.Current.Spawns.Enabled ? reg.SpawnsRefusedToday(v) + " hostile spawns kept off its ground today" : "suppression is off"));
             sb.AppendLine("Day        " + (int)v.LastSimulatedDay + ", " + v.DaysAtCurrentTier + " day(s) at this tier");
             sb.AppendLine();

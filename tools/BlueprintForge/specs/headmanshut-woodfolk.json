@@ -10,7 +10,7 @@
 // 0.27.1 review: the hip closed with two more rings of sod and a tip, each ring on a bed of cob, in place of a flat cob cap that read as a table top.
 {
   "code": "headmanshut-woodfolk",
-  "manifest": { "name": "Great Round House", "need": "Housing", "cultures": ["woodfolk"], "tier": 1, "quality": 2, "maxPerVillage": 1, "upgradesTo": ["hall-woodfolk"] },
+  "manifest": { "name": "Great Round House", "need": "Housing", "cultures": ["woodfolk"], "tier": 1, "quality": 2, "maxPerVillage": 1, "upgradesTo": ["hall-woodfolk"], "front": "south" },
   "palette": {
     "L": "log-placed-oak-ud",
     "P": "planks-oak-we",

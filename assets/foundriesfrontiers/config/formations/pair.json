@@ -1,0 +1,10 @@
+{
+  "code": "pair",
+  "name": "pair",
+  "cultures": ["norse"],
+  "weight": 2,
+  "minTier": 2,
+  "slots": [
+    { "from": "0", "side": "south", "gap": 0, "turn": 180, "align": "centre" }
+  ]
+}

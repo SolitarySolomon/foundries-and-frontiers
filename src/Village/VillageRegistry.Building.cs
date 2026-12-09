@@ -140,7 +140,7 @@ namespace FoundriesFrontiers
             if (village == null || plan == null) { error = "Nothing to build."; return null; }
 
             BlockPos where = FindBuildSite(village, plan, out int rotation, out EnumDistrict sitedFor);
-            VillageBuildSite joinPartner = lastJoinPartner;
+            FormationPick formationPick = lastFormationPick;
             if (where == null)
             {
                 if (DistrictOf(plan) == EnumDistrict.Housing) housingHadNoRoom = true;
@@ -178,21 +178,20 @@ namespace FoundriesFrontiers
                 LayoutCount = layout.Count,
                 StartedTotalDays = sapi.World.Calendar.TotalDays,
                 District = (int)sitedFor,
+                Front = FrontIndex(plan),
                 Holdup = "waiting on materials"
             };
 
             village.BuildSites.Add(site);
             ForgetStreetsUnder(village, site);
 
-            // D3a: built hard against another house's blank wall. Both remember it, so
-            // neither is offered to a third house and neither is upgraded out of shape.
-            if (joinPartner != null && joinPartner.JoinedTo == 0 && rotation == site.Rotation)
+            // D3a: a place in a formation, or perhaps the first house of a new one. A
+            // rotation that could not be had is no place in anything.
+            if (formationPick != null)
             {
-                site.JoinedTo = joinPartner.Id;
-                joinPartner.JoinedTo = site.Id;
-                FFLog.Village(village, FFLog.Cat.Build, "{0} will build its {1} against the blank wall of its {2} (#{3}).",
-                    village.Name, plan.Name, joinPartner.PlanCode, joinPartner.Id);
+                if (Live(formationPick.Anchor)) FillFormationSlot(village, site, plan, formationPick);
             }
+            else MaybeAnchorFormation(village, site, plan);
             return site;
         }
 
@@ -2092,11 +2091,13 @@ namespace FoundriesFrontiers
             if (site.Placed <= 0 && !(site.Holdup ?? "").StartsWith(UnreachableHoldup)) RestoreStreetsUnder(village, site);
 
             // A join with nothing built is no join: the partner's blank wall is free again.
-            if (site.JoinedTo != 0 && Math.Max(site.Placed, site.PlacedBeforeRestart) <= 0)
+            if (Math.Max(site.Placed, site.PlacedBeforeRestart) <= 0)
             {
-                VillageBuildSite partner = SiteById(village, site.JoinedTo);
-                if (partner != null && partner.JoinedTo == site.Id) partner.JoinedTo = 0;
-                site.JoinedTo = 0;
+                ReleaseJoin(village, site);
+                // And its place in a formation is open again, or the formation goes with it.
+                // An upgrade given up hands its place back to the building it was to replace
+                // (ReplacementGivenUp) rather than letting the formation go.
+                if (site.ReplacesSiteId == 0) ReleaseFormation(village, site);
             }
             site.AbandonedTotalDays = sapi.World.Calendar.TotalDays;
             site.BuilderEntityId = 0;
@@ -2151,57 +2152,17 @@ namespace FoundriesFrontiers
             bool districtHasHome = FFConfig.Current.Districts.Enabled && pull > 0
                                 && district != EnumDistrict.None && districts.Has(district);
 
-            lastJoinPartner = null;
-            VillageBuildSite bestPartner = null;
+            lastFormationPick = null;
+            FormationPick bestPick = null;
 
-            // D3a: a house with a blank wall is first tried against every other blank wall
-            // in the village, front edges flush, with nothing between. The same tests as
-            // any other site decide whether it stands there, except the gap to that one
-            // neighbour, and it is worth a good walk to the square.
-            string[] myBlank = plan.Manifest?.BlankSides ?? Array.Empty<string>();
-            if (myBlank.Length > 0 && FFConfig.Current.Formations.Enabled)
+            // D3a: an open place in one of the village's formations first. The same tests as
+            // any other site decide whether it stands there, except the gap to the one house
+            // it is built against, and it is worth a good walk to the square.
+            foreach (var c in FormationCandidates(village, plan))
             {
-                foreach (VillageBuildSite other in village.BuildSites)
-                {
-                    if (other.JoinedTo != 0) continue;
-                    if (other.State != EnumBuildState.Waiting && other.State != EnumBuildState.Building && other.State != EnumBuildState.Done) continue;
-                    BuildingPlan op = Buildings?.Get(other.PlanCode);
-                    string[] theirBlank = op?.Manifest?.BlankSides;
-                    if (theirBlank == null || theirBlank.Length == 0) continue;
-                    int ow = Math.Max(1, other.SizeX), od = Math.Max(1, other.SizeZ);
-
-                    foreach (string ts in theirBlank)
-                    {
-                        int side = WorldSide(ts, other.Rotation);
-                        if (side < 0) continue;
-                        int facing = (side + 2) % 4;
-                        foreach (string ms in myBlank)
-                        {
-                            int mine = SideIndex(ms);
-                            if (mine < 0) continue;
-                            int turn = ((facing - mine + 4) % 4) * 90;
-                            // A row, not a pair back to back: a join that would turn this
-                            // house away from the one it stands against puts one door on
-                            // the wrong side of the street.
-                            if (turn != ((other.Rotation % 360) + 360) % 360) continue;
-                            if (BuildableTurn(plan, turn) != turn) continue;
-                            int w = Math.Max(1, plan.SizeXFor(sapi.World, turn));
-                            int d = Math.Max(1, plan.SizeZFor(sapi.World, turn));
-                            int x, z;
-                            switch (side)
-                            {
-                                case 0: x = other.X; z = other.Z - d; break;      // their north
-                                case 1: x = other.X + ow; z = other.Z; break;     // their east
-                                case 2: x = other.X; z = other.Z + od; break;     // their south
-                                default: x = other.X - w; z = other.Z; break;     // their west
-                            }
-                            // The claim-edge margin random candidates keep by their reach.
-                            if (Math.Abs(x + w / 2 - village.CentreX) > reach + span / 2
-                                || Math.Abs(z + d / 2 - village.CentreZ) > reach + span / 2) continue;
-                            Consider(x, z, turn, w, d, other, FFConfig.Current.Formations.JoinBonus);
-                        }
-                    }
-                }
+                if (Math.Abs(c.Where.X + c.Where.W / 2 - village.CentreX) > reach + span / 2
+                    || Math.Abs(c.Where.Z + c.Where.D / 2 - village.CentreZ) > reach + span / 2) continue;
+                Consider(c.Where.X, c.Where.Z, c.Turn, c.Where.W, c.Where.D, c.Pick, c.Bonus);
             }
 
             for (int attempt = 0; attempt < cfg.SiteAttempts; attempt++)
@@ -2224,36 +2185,46 @@ namespace FoundriesFrontiers
                 // is placed facing north, and asking CanFace only after siting meant a 5x11
                 // plan passed the overlap test as 11 by 5 and was then built 5 by 11, six
                 // blocks into whatever was next to it.
-                int turn = BuildableTurn(plan, FacingStreet(village, x, z) ?? FacingFrom(village, x, z));
+                int turn = FrontTurn(plan, FacingStreet(village, x, z) ?? FacingFrom(village, x, z));
                 int w = Math.Max(1, plan.SizeXFor(sapi.World, turn));
                 int d = Math.Max(1, plan.SizeZFor(sapi.World, turn));
 
-                turn = BuildableTurn(plan, FacingStreet(village, x + w / 2, z + d / 2) ?? FacingFrom(village, x + w / 2, z + d / 2));
+                turn = FrontTurn(plan, FacingStreet(village, x + w / 2, z + d / 2) ?? FacingFrom(village, x + w / 2, z + d / 2));
                 w = Math.Max(1, plan.SizeXFor(sapi.World, turn));
                 d = Math.Max(1, plan.SizeZFor(sapi.World, turn));
 
                 Consider(x, z, turn, w, d, null, 0f);
             }
 
-            lastJoinPartner = bestPartner;
+            lastFormationPick = bestPick;
             rotation = rotation_;
             return best;
 
-            // Every test a site has to pass, and its score. A partner is the one building
-            // it may stand against with no gap.
-            void Consider(int x, int z, int turn, int w, int d, VillageBuildSite partner, float bonus)
+            // Every test a site has to pass, and its score. A formation pick carries the one
+            // building it may stand against with no gap.
+            void Consider(int x, int z, int turn, int w, int d, FormationPick pick, float bonus)
             {
+                VillageBuildSite partner = pick?.Against;
 
                 // A building that will be upgraded is sited with room for what it becomes,
                 // centred as the upgrade will centre it, so the upgrade keeps the full gap
                 // from its neighbours when the village gets there. The room is tested like
                 // the footprint: clear of plots, buildings, fixtures and claims.
-                var g = GrowthRoom(village, plan, turn, w, d);
+                // A house in a formation holds no room to grow: wall to wall it is never
+                // upgraded, and round a yard it upgrades only where it already fits.
+                var g = pick != null ? (West: 0, North: 0, East: 0, South: 0) : GrowthRoom(village, plan, turn, w, d);
                 int rx = x - g.West, rz = z - g.North;
                 int rw = w + g.West + g.East, rd = d + g.North + g.South;
 
                 if (Overlapping(village, rx, rz, rx + rw - 1, rz + rd - 1) != null) return;
-                if (OverlapsASite(village, rx, rz, rw, rd, except: partner)) return;
+                if (pick == null) { if (OverlapsASite(village, rx, rz, rw, rd)) return; }
+                else
+                {
+                    // Everyone outside the formation by the usual rule; its own houses by the
+                    // bare separation, so a court is as tight as its file draws it.
+                    if (OverlapsASite(village, rx, rz, rw, rd, exceptFormation: pick.Anchor.Id)) return;
+                    if (TooCloseToFormation(village, x, z, w, d, pick.Anchor.Id, partner)) return;
+                }
 
                 // The partner is only excused its gap, not its footprint.
                 if (partner != null && OverlapsASiteOf(village, x, z, w, d, margin: 0, reserve: false)) return;
@@ -2261,6 +2232,12 @@ namespace FoundriesFrontiers
                 // The plots code has always guarded these and this did not, so a village
                 // could put a cottage on top of its own storehouse.
                 if (CoversAFixture(village, rx, rz, rx + rw - 1, rz + rd - 1)) return;
+
+                // Nor on ground a formation holds, unless it is this house's own place in it.
+                // A house of the formation is held to its own footprint: room to grow on a
+                // yard is room into the yard, and a block or two of that is what a court is.
+                if (pick != null ? InFormationReserve(village, x, z, x + w - 1, z + d - 1, pick.Anchor.Id, pick.Slot)
+                                 : InFormationReserve(village, rx, rz, rx + rw - 1, rz + rd - 1)) return;
 
                 // Never on a player's land claim, at any height. Terracing, clearing and
                 // settling all work inside these columns. The canopy clearing reaches
@@ -2353,37 +2330,9 @@ namespace FoundriesFrontiers
                     bestScore = score;
                     best = new BlockPos(x, minY, z, 0);
                     rotation_ = turn;
-                    bestPartner = partner;
+                    bestPick = pick;
                 }
             }
-        }
-
-        /// <summary>Set by FindBuildSite: the house the chosen site stands against, if any (D3a).</summary>
-        private VillageBuildSite lastJoinPartner;
-
-        /// <summary>North 0, east 1, south 2, west 3; -1 for anything else.</summary>
-        private static int SideIndex(string side)
-        {
-            switch ((side ?? "").Trim().ToLowerInvariant())
-            {
-                case "north": return 0;
-                case "east": return 1;
-                case "south": return 2;
-                case "west": return 3;
-                default: return -1;
-            }
-        }
-
-        /// <summary>
-        /// Which world side a blueprint side ends up on at this turn. Schematics are drawn
-        /// facing north and a turn is clockwise, so 90 puts north on the east.
-        /// </summary>
-        private static int WorldSide(string side, int rotation)
-        {
-            int i = SideIndex(side);
-            if (i < 0) return -1;
-            int r = ((rotation % 360) + 360) % 360 / 90;
-            return (i + r) % 4;
         }
 
         /// <summary>
@@ -2560,18 +2509,19 @@ namespace FoundriesFrontiers
         /// </summary>
         private bool OverlapsASite(Village village, int x, int z, int w, int d,
                                    VillageBuildSite except = null, VillageBuildSite alsoExcept = null,
-                                   int margin = -1, bool reserve = true)
+                                   int margin = -1, bool reserve = true, int exceptFormation = 0)
         {
             foreach (Village v in byId.Values)
             {
-                if (OverlapsASiteOf(v, x, z, w, d, except, alsoExcept, margin, reserve)) return true;
+                if (OverlapsASiteOf(v, x, z, w, d, except, alsoExcept, margin, reserve,
+                                    ReferenceEquals(v, village) ? exceptFormation : 0)) return true;
             }
             return false;
         }
 
         private bool OverlapsASiteOf(Village village, int x, int z, int w, int d,
                                      VillageBuildSite except = null, VillageBuildSite alsoExcept = null,
-                                     int margin = -1, bool reserve = true)
+                                     int margin = -1, bool reserve = true, int exceptFormation = 0)
         {
             if (margin < 0) margin = FFConfig.Current.Build.SeparationBlocks;
             if (village.BuildSites == null) return false;
@@ -2580,6 +2530,7 @@ namespace FoundriesFrontiers
                 // The building an upgrade replaces, and the upgrade itself when it is checked
                 // again at payment: the one stands where the other is going.
                 if (ReferenceEquals(s, except) || ReferenceEquals(s, alsoExcept)) continue;
+                if (exceptFormation != 0 && s.FormationAnchor == exceptFormation) continue;
 
                 // A replaced building that has been taken down holds no ground; its
                 // replacement does.

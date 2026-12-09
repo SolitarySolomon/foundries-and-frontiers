@@ -11,7 +11,7 @@
 // 0.27.1 review: board shutter; the stair re-stepped so each tread has headroom under the next; the fire moved out of the doorway into the corner.
 {
   "code": "headmanshut-emberkin",
-  "manifest": { "name": "Courtyard House", "need": "Housing", "cultures": ["emberkin"], "tier": 1, "quality": 2, "maxPerVillage": 1, "upgradesTo": ["hall-emberkin"] },
+  "manifest": { "name": "Courtyard House", "need": "Housing", "cultures": ["emberkin"], "tier": 1, "quality": 2, "maxPerVillage": 1, "upgradesTo": ["hall-emberkin"], "front": "south" },
   "palette": {
     "m": "rammed-light-plain",
     "s": "plankstairs-oak-up-west-free",

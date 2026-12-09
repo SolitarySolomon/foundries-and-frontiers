@@ -9,7 +9,7 @@
 // 0.27.1 review: board shutters each side of the door.
 {
   "code": "hovel-norse-c",
-  "manifest": { "name": "Byre House", "need": "Housing", "cultures": ["norse"], "tier": 1, "quality": 1, "maxPerVillage": 0, "upgradesTo": ["house-norse-a", "house-norse-b", "house-norse-c"] },
+  "manifest": { "name": "Byre House", "need": "Housing", "cultures": ["norse"], "tier": 1, "quality": 1, "maxPerVillage": 0, "upgradesTo": ["house-norse-a", "house-norse-b", "house-norse-c"], "blankSides": ["east", "west"] },
   "palette": {
     "c": "cob-none",
     "L": "log-placed-oak-ud",

@@ -51,6 +51,16 @@ namespace FoundriesFrontiers
         /// </summary>
         public static bool TrustModdedGround { get; private set; }
 
+        /// <summary>
+        /// First code parts of blocks worldgen places with a block entity (wild beehives,
+        /// fruit trees, berry bushes). A village founding itself (E15) treats any other block
+        /// entity in its claim as somebody's. Wild plants and grown trunks count as well.
+        /// </summary>
+        public static HashSet<string> WorldgenBlockEntities { get; private set; }
+
+        /// <summary>First code parts of ground cover a street light may simply replace (E9).</summary>
+        public static HashSet<string> LightCover { get; private set; }
+
         /// <summary>Entity code path prefixes of the animals a herder keeps.</summary>
         public static string[] LivestockPrefixes { get; private set; }
 
@@ -66,6 +76,8 @@ namespace FoundriesFrontiers
             BuiltPrefixes = DefaultBuiltPrefixes;
             TrustModdedGround = false;
             LivestockPrefixes = DefaultLivestockPrefixes;
+            WorldgenBlockEntities = Set(DefaultWorldgenBlockEntities);
+            LightCover = Set(DefaultLightCover);
         }
 
         /// <summary>
@@ -132,6 +144,8 @@ namespace FoundriesFrontiers
             if (file.GrownTrunkPrefixes != null) GrownTrunkPrefixes = Clean(file.GrownTrunkPrefixes);
             if (file.BuiltPrefixes != null) BuiltPrefixes = Clean(file.BuiltPrefixes);
             if (file.LivestockPrefixes != null) LivestockPrefixes = Clean(file.LivestockPrefixes);
+            if (file.WorldgenBlockEntities != null) WorldgenBlockEntities = Set(file.WorldgenBlockEntities);
+            if (file.LightCover != null) LightCover = Set(file.LightCover);
             TrustModdedGround = file.TrustModdedGround;
 
             api.Logger.Notification(
@@ -277,6 +291,16 @@ namespace FoundriesFrontiers
             "logsection-grown-", "lognarrow-grown-", "bamboo-grown-"
         };
 
+        private static readonly string[] DefaultWorldgenBlockEntities =
+        {
+            "wildbeehive", "fruittree", "fruitingbush", "bigberrybush", "smallberrybush", "tallgrass", "mushroom", "locustnest"
+        };
+
+        private static readonly string[] DefaultLightCover =
+        {
+            "snowlayer", "tallgrass", "fern", "tallfern", "flower"
+        };
+
         private static readonly string[] DefaultLivestockPrefixes =
         {
             "chicken", "sheep", "pig", "goat", "cow", "bighorn"
@@ -294,6 +318,8 @@ namespace FoundriesFrontiers
         {
             [JsonProperty("naturalGround")] public string[] NaturalGround { get; set; }
             [JsonProperty("wildPlants")] public string[] WildPlants { get; set; }
+            [JsonProperty("worldgenBlockEntities")] public string[] WorldgenBlockEntities { get; set; }
+            [JsonProperty("lightCover")] public string[] LightCover { get; set; }
             [JsonProperty("grownTrunkPrefixes")] public string[] GrownTrunkPrefixes { get; set; }
             [JsonProperty("builtPrefixes")] public string[] BuiltPrefixes { get; set; }
             [JsonProperty("trustModdedGround")] public bool TrustModdedGround { get; set; }

@@ -84,7 +84,7 @@ namespace FoundriesFrontiers
                    && Registry.WorkablePlotOf(Home, entity.EntityId, EnumPlotKind.ClayPit) == null)
                // A lumberjack with no axe cannot fell anything either, and a stone axe is
                // paid for in stone, which is what foraging brings in.
-               || (trade == EnumTrade.Lumberjack && entity.RightHandItemSlot?.Itemstack?.Collectible is not ItemAxe);
+               || ((trade == EnumTrade.Lumberjack || trade == EnumTrade.Forester) && entity.RightHandItemSlot?.Itemstack?.Collectible is not ItemAxe);
 
         /// <summary>
         /// Whether a block code is one of the loose things worldgen scatters on the

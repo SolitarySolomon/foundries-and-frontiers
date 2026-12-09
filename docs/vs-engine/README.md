@@ -39,6 +39,7 @@ commit message; a wrong reference is worse than none.
 | [11-worldedit-schematics.md](11-worldedit-schematics.md) | `BlockSchematic` format, packing, loading, `TransformWhilePacked`, placement and replace modes, block entity and entity restoration, `rocktypeRemapGroups`, WorldEdit commands and marks |
 | [12-networking-threading-performance.md](12-networking-threading-performance.md) | Watched attributes and block entity sync, network channels, the server tick, threads, simulation range, and the performance traps a village mod walks into |
 | [13-block-shapes.md](13-block-shapes.md) | What decides a placed block's size, the side flags that default to solid, what holds a block up, and the pitfalls (peat brick). Backed by the forge's block catalogue |
+| [14-health-and-body-temperature.md](14-health-and-body-temperature.md) | Health regen for non-players (fast: a wound cannot be health), the `onDamaged` hook, and the body temperature sum, which does nothing for a non-player and is reproduced for villagers (E10) |
 
 ## Corrections to `CLAUDE.md`'s engine notes
 

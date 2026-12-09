@@ -262,6 +262,38 @@ namespace BlueprintForge
                 if (!s.BlockEntities.ContainsKey(idx)) Warn("door at " + x + "," + (y2 / 2) + "," + z + " has no block entity data, so it will not turn with the building");
             }
 
+            // --- blank sides (D3a) -----------------------------------------------------------
+            // A side the manifest calls blank is one another house may be built hard against,
+            // so it must have no way through: no door, shutter, window or hatch as the first thing
+            // seen from that side, at any depth, and no hole that looks into the building. Sides that are blank but
+            // not declared are listed, so a culture's row houses can be found rather than guessed.
+            var declaredBlank = new HashSet<string>(((m?["blankSides"] as JArray)?.Select(x => ((string)x ?? "").ToLowerInvariant())
+                                                     ?? Enumerable.Empty<string>()), StringComparer.Ordinal);
+            var blankFound = new List<string>();
+            foreach (string side in new[] { "north", "east", "south", "west" })
+            {
+                string why = BlankSideProblem(structural, s.SizeX, s.SizeY, s.SizeZ, side);
+                if (declaredBlank.Contains(side))
+                {
+                    if (why != null) Error("manifest calls the " + side + " side blank but " + why);
+                }
+                else if (why == null) blankFound.Add(side);
+            }
+            foreach (string d in declaredBlank)
+                if (d != "north" && d != "east" && d != "south" && d != "west") Error("blankSides '" + d + "' is not north, east, south or west");
+            if (blankFound.Count > 0) Line("  blank but not declared: " + string.Join(", ", blankFound));
+
+            // The front is the side siting turns to the street. A building with a door whose
+            // front side has no way in would be put up with its back to the street.
+            string front = ((string)m?["front"] ?? "north").ToLowerInvariant();
+            if (front != "north" && front != "east" && front != "south" && front != "west")
+                Error("manifest front '" + front + "' is not north, east, south or west");
+            else if (structural.Values.Any(c => GameAssets.StripDomain(c).StartsWith("door-"))
+                     && !FrontHasWayIn(BlankSideProblem(structural, s.SizeX, s.SizeY, s.SizeZ, front)))
+                Error("manifest front is " + front + " but there is no way in on that side; siting would turn its back to the street");
+            // A door seen from that side, or an open way through (a gate into a court). A
+            // shutter on the front is not a way in.
+
             // --- manifest ----------------------------------------------------------------
             string need = (string)m?["need"] ?? "Housing";
             int tier = (int?)m?["tier"] ?? 0;
@@ -307,6 +339,64 @@ namespace BlueprintForge
             summary.Add(string.Format("{0,-16} {1,-9} {2,-5} {3,-9} {4,6} {5,8}  {6}",
                 code, need, tier, s.SizeX + "x" + s.SizeY + "x" + s.SizeZ, solid, unpriced, costLine));
         }
+
+        /// <summary>
+        /// Null if this side of the building has no way through, else what is in the way of
+        /// calling it blank. North is row 0, east the last column.
+        /// </summary>
+        internal static string BlankSideProblem(Dictionary<(int, int, int), string> blocks, int sx, int sy, int sz, string side)
+        {
+            bool alongX = side == "east" || side == "west";
+            int depth = alongX ? sx : sz;     // how far inward a line runs
+            int across = alongX ? sz : sx;    // how many lines per layer
+
+            (int, int, int) At(int line, int y, int p)
+            {
+                switch (side)
+                {
+                    case "north": return (line, y, p);
+                    case "south": return (line, y, sz - 1 - p);
+                    case "west": return (p, y, line);
+                    default: return (sx - 1 - p, y, line);
+                }
+            }
+
+            static bool Opening(string code)
+            {
+                string c = GameAssets.StripDomain(code);
+                return c.Contains("door") || c.Contains("shutter") || c.Contains("window") || c.Contains("glass")
+                    || c.Contains("trapdoor") || c.Contains("gate") || c.Contains("hatch");
+            }
+
+            for (int y = 0; y < sy; y++)
+            {
+                var first = new int[across];
+                int wall = int.MaxValue;
+                for (int line = 0; line < across; line++)
+                {
+                    first[line] = -1;
+                    for (int p = 0; p < depth; p++)
+                    {
+                        if (!blocks.TryGetValue(At(line, y, p), out string code)) continue;
+                        // The first thing a line meets, however deep: a door at the end of a
+                        // passage is still a way in.
+                        if (Opening(code)) return "it has " + GameAssets.StripDomain(code) + " at layer " + y + ", " + p + " in from the face";
+                        first[line] = p;
+                        break;
+                    }
+                    if (first[line] >= 0) wall = Math.Min(wall, first[line]);
+                }
+                if (wall == int.MaxValue) continue;
+                // A line that runs right through is sky beside a roof, not a hole. A line that
+                // gets well past the wall before it meets anything is looking into the room.
+                for (int line = 0; line < across; line++)
+                    if (first[line] > wall + 2) return "there is a hole in it at layer " + y + ", " + (alongX ? "row " : "column ") + line;
+            }
+            return null;
+        }
+
+        private static bool FrontHasWayIn(string problem)
+            => problem != null && (problem.Contains("has door-") || problem.StartsWith("there is a hole"));
 
         public static string CostLine(float[] cost)
         {

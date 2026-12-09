@@ -36,6 +36,7 @@
   // A ceiling is a choice the culture makes, not a punishment: their top tier
   // buildings should look like somewhere a people decided to stop.
   "maxTier": 0,
+  "worldgen": { "weight": 1, "minTemp": -50, "maxTemp": 50, "minRain": 0, "maxRain": 1, "minForest": 0, "maxForest": 1 },
 
   // --- who they are ---------------------------------------------------------
   //
