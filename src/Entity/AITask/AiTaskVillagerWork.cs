@@ -749,6 +749,9 @@ namespace FoundriesFrontiers
                 if (Registry.DepositCarried(Villager, out string outcome))
                 {
                     entity.Api.Logger.VerboseDebug("[F&F] {0} delivered {1}", Label(), outcome);
+                    // At the stores anyway: take a better tool off the rack if the smith made one (E6).
+                    Village home = Registry.Get(Villager.VillageId);
+                    if (home != null && Registry.RackHasBetterToolFor(home, Villager)) Registry.TryCollectTool(home, Villager, out _);
                 }
                 else
                 {

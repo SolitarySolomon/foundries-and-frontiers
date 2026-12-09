@@ -266,7 +266,13 @@ namespace FoundriesFrontiers
                 why = "its manifest names no trade (set \"houses\")";
                 return 0;
             }
-            if (HasStationFor(v, trade)) { why = "there is a " + name + " station already"; return 0; }
+            if (HasStationFor(v, trade) || (trade == EnumTrade.Smith && SmithAnvilStanding(v) != null)) { why = "there is a " + name + " station already"; return 0; }
+            if (trade == EnumTrade.Smith && !CanGetMetal(v))
+            {
+                // The anvil is metal: a smithy wanted before there is any is wanted for ever.
+                why = "the store has never held the anvil's metal";
+                return 0;
+            }
             if (WorkshopGoingUpFor(v, trade, out bool standing))
             {
                 // A finished one whose station the village cannot count is not a reason to

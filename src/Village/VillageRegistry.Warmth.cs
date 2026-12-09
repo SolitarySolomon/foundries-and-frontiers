@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using Vintagestory.API.Common;
 using Vintagestory.API.MathTools;
 
@@ -17,6 +18,36 @@ namespace FoundriesFrontiers
     /// </summary>
     public partial class VillageRegistry
     {
+        /// <summary>
+        /// The foragers' trickle (Population.ForagerTrickle): a little of every material but
+        /// food, per grown loaded forager up to the trade's cap at this tier. Once a day.
+        /// </summary>
+        private void TendForagerTrickle(Village v)
+        {
+            var trickle = FFConfig.Current.Population.ForagerTrickle;
+            if (v == null || trickle == null || trickle.Count == 0) return;
+            int foragers = 0;
+            foreach (FFVillager m in LoadedMembers(v.Id))
+                if (m != null && m.Alive && !m.IsChild && !m.IsLeaving && m.Trade == EnumTrade.Forager) foragers++;
+            var row = FFConfig.Current.Population.Labour?.Find(r => string.Equals(r?.Trade, "Forager", StringComparison.OrdinalIgnoreCase));
+            if (row != null) foragers = Math.Min(foragers, row.MaxCountAt(v.Tier));
+            if (foragers <= 0) return;
+
+            var got = new List<string>();
+            foreach (var kv in trickle)
+            {
+                if (!Enum.TryParse(kv.Key, true, out EnumVillageResource pool) || !Enum.IsDefined(typeof(EnumVillageResource), pool)) continue;
+                if (pool == EnumVillageResource.Food) continue;            // never a living
+                if (!float.IsFinite(kv.Value) || kv.Value <= 0) continue;
+                float amount = Math.Min(kv.Value, 5f) * foragers;
+                v.Ledger.Deposit(pool, amount);
+                got.Add(amount.ToString("0.##") + " " + pool.ToString().ToLowerInvariant());
+            }
+            if (got.Count == 0) return;
+            RefreshStorehouse(v);
+            FFLog.VillageVerbose(v, FFLog.Cat.Ledger, "{0}'s {1} forager(s) brought in {2}.", v.Name, foragers, string.Join(", ", got));
+        }
+
         private void TendWarmth(Village v, bool observed)
         {
             var cfg = FFConfig.Current.Warmth;

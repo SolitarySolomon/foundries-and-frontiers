@@ -51,10 +51,14 @@ namespace FoundriesFrontiers
         protected override bool ShouldRun()
         {
             if (NotAWorker || Villager.VillageId == 0) return false;
-            if (Villager.ToolStack != null) return false;
             if (Now < standDownUntil) return false;
 
-            if (CurrentPhase() != EnumDayPhase.Work) return false;
+            // Bare hands: in working hours. In hand of a tool already, only off duty (Rest),
+            // for a better one the smith made: a hauler swaps at a delivery anyway
+            // (AiTaskVillagerWork), and a builder or a guard, who never delivers, does it
+            // here rather than dropping the work to walk over.
+            EnumDayPhase phase = CurrentPhase();
+            if (phase != (Villager.ToolStack == null ? EnumDayPhase.Work : EnumDayPhase.Rest)) return false;
 
             Village village = Home;
             if (village == null) return false;
@@ -64,7 +68,9 @@ namespace FoundriesFrontiers
             if (!AiTaskVillagerReturnHome.WithinTether(village, entity.Pos.AsBlockPos)) return false;
 
             // Do not set off for something that is not there.
-            return Registry.RackHasToolFor(village, Villager.Trade);
+            return Villager.ToolStack == null
+                ? Registry.RackHasToolFor(village, Villager.Trade)
+                : Registry.RackHasBetterToolFor(village, Villager);
         }
 
         protected override void OnStart()
@@ -82,7 +88,7 @@ namespace FoundriesFrontiers
             if (village == null) return false;
 
             // Somebody else took the last one while this villager was walking.
-            if (!Registry.RackHasToolFor(village, Villager.Trade))
+            if (Villager.ToolStack == null ? !Registry.RackHasToolFor(village, Villager.Trade) : !Registry.RackHasBetterToolFor(village, Villager))
             {
                 Villager.CancelGoto();
                 standDownUntil = Now + StandDownSec;

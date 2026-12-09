@@ -652,6 +652,16 @@
     ]
   },
   {
+    "code": "smithy",
+    "name": "Smithy",
+    "need": "Workshop",
+    "cultures": [],
+    "tier": 2,
+    "quality": 2,
+    "maxPerVillage": 1,
+    "houses": "Smith"
+  },
+  {
     "code": "storeshed",
     "name": "Store Shed",
     "need": "Storage",

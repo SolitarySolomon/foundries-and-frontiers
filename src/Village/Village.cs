@@ -276,6 +276,16 @@ namespace FoundriesFrontiers
         [JsonProperty] public int HearthWoodToday;
         [JsonProperty] public int HearthWoodDay = -1;
 
+        /// <summary>Metal tools the smiths made on SmithDay (E6), against ToolsPerDayPerSmith.</summary>
+        [JsonProperty] public int SmithToolsToday;
+        [JsonProperty] public int SmithDay = -1;
+
+        /// <summary>Whether the store has ever held the smithy anvil's metal: from then on tier 3 wants a smithy.</summary>
+        [JsonProperty] public bool SmithyMetalSeen;
+
+        /// <summary>The last day a smith finished a tool, or -1.</summary>
+        [JsonProperty] public int LastSmithToolDay = -1;
+
         /// <summary>E10, measured daily: loaded villagers who froze for long yesterday, beds in a sealed room, lit open ground. Not saved.</summary>
         [JsonIgnore] public int FrozeYesterday, BedsMeasured, BedsWarm, GroundMeasured, GroundLit;
 

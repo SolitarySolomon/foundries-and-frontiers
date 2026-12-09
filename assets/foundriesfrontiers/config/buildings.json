@@ -641,6 +641,16 @@
       "maxPerVillage": 1
     },
     {
+      "code": "smithy",
+      "name": "Smithy",
+      "need": "Workshop",
+      "houses": "Smith",
+      "cultures": [],
+      "tier": 2,
+      "quality": 2,
+      "maxPerVillage": 1
+    },
+    {
       "code": "villagehearth",
       "name": "Village Hearth",
       "need": "Amenity",

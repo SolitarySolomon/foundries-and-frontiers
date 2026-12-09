@@ -10,7 +10,23 @@ and this file wins on what is broken.
 
 ---
 
-## Status at 0.31.0 (newest; read this first)
+## Status at 0.32.0 (newest; read this first)
+
+The smith works at a smithy's anvil (E6), tier 3 wants a smithy once metal has been held,
+the fire tender works nights, foragers bring a daily trickle of every pool but food and are
+capped by tier. See E6, E9, E18a in BUILD_ORDER. Two review rounds. **Not run in game.**
+- `tools/BlueprintForge/tier2/make-tier2-specs.js` no longer reproduces eight hand-fixed
+  house specs (house-emberkin a-c, norse a-c, woodfolk b-c): rerunning it rewrites them.
+  Restore them from git after a rerun, or fold the fixes back into the generator.
+- An old config keeps its Miner row at Min 0; the shipped default is now 1 at tier 2.
+- Hearths go out in the working day while the fire tender sleeps.
+- Next: E19 caravans and traders, designed in BUILD_ORDER.
+
+In game, check: `/ff village tools` shows smiths, anvil and today's count; a smithy gets
+built at tier 2 once the store holds 20 metal; `/ff village gate` at tier 2 shows the smithy
+line; a fire tender sleeps by day.
+
+## Status at 0.31.0
 
 The four founding gaps closed, E4, E5 done, E6's gate, E9's hearths. Four review rounds.
 **Not run in game.** Worth knowing first:

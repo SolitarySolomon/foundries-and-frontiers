@@ -930,6 +930,20 @@ Nothing in Phase D can place a building until this exists.
       metal, so those come at copper. A smith is a trade from tier 2 (one at least). **Not
       built:** the smith has no job of his own (he stands idle and only unlocks metal),
       the forge, the charcoal burner.
+      *0.32.0: the smith works.* A smithy (tier 2 workshop, every culture: plank shed, forge,
+      copper anvil; 275 wood, 17.5 stone, 20 metal) is the smith's station. A smith with a
+      hammer walks to the anvil, hammers (seraph "smithing", anvilhit sounds) for
+      `Villager.SmithSecPerTool` (45 s) over pace, and one metal tool is paid and racked: bare
+      hands first, then an upgrade to a worker holding a worse tool, keeping
+      `SmithUpgradeMetalReserve` (20) metal back and two rack places free. Upgrades are
+      swapped at a delivery, or off duty (Rest) for those who never deliver; the old tool is
+      racked only unworn. The daily restock is now knapping (stone, or copper for the kinds
+      with no stone tool) and leaves workers to a smith only while one is really working.
+      Tools are ranked by metal (`WorldCatalogue.Rank`: copper 2, bronzes 3, iron 4, steel 5;
+      scrap, gold, silver, ornate never chosen), since most kinds declare no tier. A lost anvil
+      is put back at its recorded spot, paid. **Tier gates take `RequiredWorkshops`**: tier 3
+      and up want a smithy with its anvil, to climb (not to stay), once the store has held the
+      anvil's metal (latched); until then waived, so a village with no metal is not held.
 - [ ] **E7 · Remaining trades:** potter, mason, miller, baker, weaver, clothier, tanner,
       cook, preserver, angler. Each a subclass of B7 plus a workstation.
 - [ ] **E8 · Preservation and winter:** smokehouse, village-only recipes, food buffer.
@@ -1040,7 +1054,9 @@ Nothing in Phase D can place a building until this exists.
       1 wood, so a loaded cold hearth burns about 37 an hour: capped at
       `Lights.HearthWoodPerDay` (24) a day. A pit with something cooking is left alone; one
       whose wood went faster than fire can burn it is left 20 minutes. **Open:** fires go
-      out at night, because the tender sleeps.
+      out at night, because the tender sleeps. *0.32.0:* the fire tender works the night shift
+      (`VillageSchedule.ForTrade`: Work and Sleep swapped), so fires and lights are kept
+      through the night and the pits go out in the working day instead.
 - [x] **E10 · Heat and light coverage:** detect whether a bed has a heat source in range and
       how much of a claim is lit. Both are tier gates and both need real queries.
       *From D1:* the exposure need (score 800 in D1's scale) is scored here, once heat
@@ -1138,6 +1154,40 @@ Nothing in Phase D can place a building until this exists.
       advancement but never survival**. *Test:* `/ff skip 120` on rich and poor geology.
 
 ---
+
+- [x] **E18a · Foragers' trickle (Corey, December 2026):** each grown loaded forager brings in
+      `Population.ForagerTrickle` (0.1) of every pool but food a day, so a village with no ore
+      or clay is slow rather than shut out; foragers are capped by tier with
+      `TradeShare.MaxCountByTier` (4, 4, 3, 2, 2, 1). Authored numbers. Four foragers is 0.4
+      metal a day: about 15 days for a copper pickaxe, 50 for the smithy's anvil.
+- [ ] **E19 · Caravans and traders (Corey, December 2026, pulled forward from 1.1 and G8):**
+      most villages will have no ore or clay under them, and scarcity is only worth having
+      if there is a way to trade across it. Decided:
+      *Travel: walk when seen.* A caravan is real villagers wherever a player has the ground
+      loaded: you can meet it, follow it, rob it. Out of everyone's range it advances along
+      its route on a clock at its walking speed, as a saved record (who, carrying what, how
+      far along). Loading a route to keep it walking would stall chunk loading for everyone,
+      the founding lesson. When the record's position comes into someone's loaded ground
+      the members are put back into the world there; when they leave it they are taken out
+      again and the record carries on. Their identity (name, health, carried goods, home)
+      lives in the record, not in an entity frozen in an unloaded chunk.
+      *Who goes:* one or two traders with the goods, and a guard or two from the village's
+      guards (spearmen, swordsmen) when it has any. They are away from home for the trip,
+      not lost to the roster.
+      *What is traded:* a village short of a pool (metal and clay first, then anything a
+      build or the smith is waiting on) buys from a village within range that has surplus
+      of it, and pays in its own surplus. Prices from scarcity: each pool is worth more
+      where there is less of it per head, so a metal village sells metal dear to a village
+      with none and buys its stone cheap. The goods travel as real stacks in the traders'
+      hands (ingots or ore for metal, clay, planks, cloth), deposited at the far storehouse.
+      *Risk: goods can be lost.* A caravan villager who dies drops what they carried where
+      they fell, and the trade fails; the buyer has already paid, which is the risk of
+      sending one. Robbing a caravan will matter for standing once relations exist (G).
+      *The player's trader:* a stall at each village from some tier, staffed in the day,
+      where the player buys and sells against the village's ledger at the same scarcity
+      prices. Coin or barter decided when it is built.
+      *Open:* the route (a straight line, or along streets and later roads), how a caravan
+      crosses water, what a guard does when the caravan is attacked, the trade range.
 
 ## Phase F: Persistence  *(M4)*
 

@@ -99,9 +99,11 @@ namespace FoundriesFrontiers
                 // Tier 0 has two shelters of one bed each, so two people is all it can house.
                 new TierGate { Tier = 1, MinPopulation = 2, RequiredNeeds = new[] { "Storage", "Amenity" } },
                 new TierGate { Tier = 2, MinPopulation = 8, RequiredNeeds = new[] { "Storage", "Amenity" }, RequiredBuildings = new[] { "headmanshut" } },
-                new TierGate { Tier = 3, MinPopulation = 14, RequiredNeeds = new[] { "Storage", "Amenity" }, RequiredBuildings = new[] { "headmanshut" } },
-                new TierGate { Tier = 4, MinPopulation = 20, RequiredNeeds = new[] { "Storage", "Amenity" }, RequiredBuildings = new[] { "headmanshut" } },
-                new TierGate { Tier = 5, MinPopulation = 28, RequiredNeeds = new[] { "Storage", "Amenity" }, RequiredBuildings = new[] { "headmanshut" } }
+                // From tier 3 a town works metal: a smithy with its anvil standing (E6). Each later
+                // workshop joins its tier's list when the job that works in it exists.
+                new TierGate { Tier = 3, MinPopulation = 14, RequiredNeeds = new[] { "Storage", "Amenity" }, RequiredBuildings = new[] { "headmanshut" }, RequiredWorkshops = new[] { "Smith" } },
+                new TierGate { Tier = 4, MinPopulation = 20, RequiredNeeds = new[] { "Storage", "Amenity" }, RequiredBuildings = new[] { "headmanshut" }, RequiredWorkshops = new[] { "Smith" } },
+                new TierGate { Tier = 5, MinPopulation = 28, RequiredNeeds = new[] { "Storage", "Amenity" }, RequiredBuildings = new[] { "headmanshut" }, RequiredWorkshops = new[] { "Smith" } }
             };
         }
 
@@ -122,6 +124,14 @@ namespace FoundriesFrontiers
             /// no building starting with it, so a missing schematic cannot lock a village out.
             /// </summary>
             [JsonProperty] public string[] RequiredBuildings = System.Array.Empty<string>();
+
+            /// <summary>
+            /// Trades whose workstation must stand in the village: "Smith" is met by a smithy's
+            /// anvil, counted by the facility scan, so a smithy whose anvil was taken does not
+            /// count. Waived for a culture that builds no workshop for the trade. Missing from an
+            /// older config file (null), the shipped gate for the same tier fills it in.
+            /// </summary>
+            [JsonProperty] public string[] RequiredWorkshops;
         }
 
         /// <summary>
@@ -166,6 +176,19 @@ namespace FoundriesFrontiers
         /// </summary>
         public class PopulationConfig
         {
+            /// <summary>
+            /// What each forager brings in a day besides what they carry home: a little of every
+            /// material, never food (Corey, December 2026). A trickle so a village with no ore or
+            /// clay under it is slow rather than shut out, not a living. Counted per grown, loaded
+            /// forager up to the trade's cap for the tier. Authored, not measured. A pool missing
+            /// here gets nothing.
+            /// </summary>
+            [JsonProperty(ObjectCreationHandling = ObjectCreationHandling.Replace)]
+            public Dictionary<string, float> ForagerTrickle = new Dictionary<string, float>
+            {
+                ["Wood"] = 0.1f, ["Stone"] = 0.1f, ["Clay"] = 0.1f, ["Metal"] = 0.1f, ["Cloth"] = 0.1f, ["Earth"] = 0.1f
+            };
+
             /// <summary>
             /// Food each adult eats per day the village is loaded, in food-pool units.
             ///
@@ -245,11 +268,14 @@ namespace FoundriesFrontiers
                 new TradeShare { Trade = "Farmer",     MinTier = 0, Min = 1, Share = 0.30f },
                 new TradeShare { Trade = "Lumberjack", MinTier = 0, MaxTier = 1, Min = 1, Share = 0.15f },
                 new TradeShare { Trade = "Forester",   MinTier = 2, Min = 1, Share = 0.15f },
-                new TradeShare { Trade = "Forager",    MinTier = 0, Min = 0, Share = 0.10f },
+                // Fewer foragers as the village grows (Corey, December 2026): a town lives on
+                // its fields and workshops, not on what its people pick up.
+                new TradeShare { Trade = "Forager",    MinTier = 0, Min = 0, Share = 0.10f, MaxCountByTier = new[] { 4, 4, 3, 2, 2, 1 } },
                 new TradeShare { Trade = "Herder",     MinTier = 1, Min = 0, Share = 0.10f },
                 new TradeShare { Trade = "Quarrier",   MinTier = 1, Min = 0, Share = 0.10f },
                 new TradeShare { Trade = "Potter",     MinTier = 1, Min = 0, Share = 0.05f },
-                new TradeShare { Trade = "Miner",      MinTier = 2, Min = 0, Share = 0.05f },
+                // One at least from tier 2: tier 3 wants a smithy, and its anvil is metal (E6).
+                new TradeShare { Trade = "Miner",      MinTier = 2, Min = 1, Share = 0.05f },
                 new TradeShare { Trade = "Healer",     MinTier = 2, Min = 0, Share = 0.05f },
                 // A metal tool is a smith's work (E6): one from tier 2, when copper comes in.
                 new TradeShare { Trade = "Smith",      MinTier = 2, Min = 1, Share = 0.04f },
@@ -273,6 +299,18 @@ namespace FoundriesFrontiers
             /// null is read as left out.
             /// </summary>
             [JsonProperty(NullValueHandling = NullValueHandling.Ignore)] public int? MaxTier;
+
+            /// <summary>
+            /// The most of this trade a village takes at each tier, 0 to 5 (last entry for any
+            /// higher). Left out, the default row's value; no default, no cap.
+            /// </summary>
+            [JsonProperty(NullValueHandling = NullValueHandling.Ignore)] public int[] MaxCountByTier;
+
+            /// <summary>The cap at a tier, or int.MaxValue for none.</summary>
+            public int MaxCountAt(int tier)
+                => MaxCountByTier == null || MaxCountByTier.Length == 0
+                    ? int.MaxValue
+                    : System.Math.Max(0, MaxCountByTier[System.Math.Clamp(tier, 0, MaxCountByTier.Length - 1)]);
             [JsonProperty] public int Min;
             [JsonProperty] public float Share;
         }
@@ -394,6 +432,16 @@ namespace FoundriesFrontiers
             /// bad week, and every one of those days is work nobody else had to lose.
             /// </summary>
             [JsonProperty] public int ToolsPerDayPerSmith = 4;
+
+            /// <summary>Seconds a smith hammers at the anvil for one tool, before pace. Authored.</summary>
+            [JsonProperty] public float SmithSecPerTool = 45f;
+
+            /// <summary>
+            /// Metal the store keeps back when a smith makes an upgrade (a better tool for
+            /// a worker who has one), so upgrades never take what a building needs. A tool
+            /// for bare hands keeps none back. Authored.
+            /// </summary>
+            [JsonProperty] public float SmithUpgradeMetalReserve = 20f;
 
             /// <summary>
             /// Chance an ordinary villager is bold enough to fight back rather than run.
@@ -1295,6 +1343,7 @@ namespace FoundriesFrontiers
             Lights.MaxLights = System.Math.Clamp(Lights.MaxLights, 0, 500);
             Lights.PlannedPerDay = System.Math.Clamp(Lights.PlannedPerDay, 0, 100);
             Lights.FirewoodPerLoad = System.Math.Clamp(Lights.FirewoodPerLoad, 1, 64);
+            if (!float.IsFinite(Villager.SmithSecPerTool) || Villager.SmithSecPerTool < 1f) Villager.SmithSecPerTool = 45f;
             Lights.HearthWoodPerDay = System.Math.Clamp(Lights.HearthWoodPerDay, 0, 10000);
             if (!float.IsFinite(Lights.HearthsBelowC)) Lights.HearthsBelowC = 10f;
             Worldgen.CellBlocks = System.Math.Clamp(Worldgen.CellBlocks, 128, 8192);
@@ -1340,10 +1389,12 @@ namespace FoundriesFrontiers
             if (Logging.MaxFileMB > 2000) Logging.MaxFileMB = 2000;
             Tiers.Gates ??= new List<TierGate>();
             Tiers.Gates.RemoveAll(g => g == null);
+            var shippedGates = new TierConfig().Gates;
             foreach (TierGate g in Tiers.Gates)
             {
                 g.RequiredNeeds ??= System.Array.Empty<string>();
                 g.RequiredBuildings ??= System.Array.Empty<string>();
+                g.RequiredWorkshops ??= shippedGates.Find(s => s.Tier == g.Tier)?.RequiredWorkshops ?? System.Array.Empty<string>();
             }
             if (!float.IsFinite(Tiers.BuildingStandard)) Tiers.BuildingStandard = 0.7f;
             if (!float.IsFinite(Tiers.WarmBedsShare)) Tiers.WarmBedsShare = 0.7f;
@@ -1375,7 +1426,11 @@ namespace FoundriesFrontiers
                     Population.Labour.Insert(System.Math.Min(di, Population.Labour.Count), d);
                     addedTrades.Add(d.Trade);
                 }
-                else if (have.MaxTier == null) have.MaxTier = d.MaxTier;
+                else
+                {
+                    if (have.MaxTier == null) have.MaxTier = d.MaxTier;
+                    if (have.MaxCountByTier == null) have.MaxCountByTier = d.MaxCountByTier;
+                }
             }
             foreach (TradeShare t in Population.Labour)
                 if (t.MaxTier != null && t.MaxTier < t.MinTier) t.MaxTier = t.MinTier;

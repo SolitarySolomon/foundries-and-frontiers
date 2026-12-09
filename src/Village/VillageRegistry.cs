@@ -1,4 +1,5 @@
 using System;
+using System.Linq;
 using System.Collections.Generic;
 using System.Text;
 using Newtonsoft.Json;
@@ -1378,7 +1379,8 @@ namespace FoundriesFrontiers
             ExpireFormations(v);
             HealWounds(v);
             TendWarmth(v, observed && !forced);
-            if (observed) { PlanLights(v); FindHearths(v); }
+            if (!forced) TendForagerTrickle(v);   // a forced day takes no time, so nobody foraged in it
+            if (observed) { PlanLights(v); FindHearths(v); RepairAnvil(v); }
             LogDaySummary(v, eaten, needed, observed, forced);
             OnNewDay?.Invoke(v);
         }
@@ -1700,6 +1702,16 @@ namespace FoundriesFrontiers
         /// hoes and shovels declare no tier at all, so copper shears cost 4 stone. A
         /// founding village with no metal could never replace its axe.
         /// </summary>
+        /// <summary>What making this tool takes from the ledger.</summary>
+        private static void ToolCost(Item tool, out float metal, out float stone, out float wood)
+        {
+            var cfg = FFConfig.Current.Villager;
+            int row = CostRowFor(tool);
+            metal = At(cfg.ToolMetalCostByTier, row);
+            stone = At(cfg.ToolStoneCostByTier, row);
+            wood = cfg.ToolWoodCost;
+        }
+
         private static int CostRowFor(Item tool)
         {
             string material = tool.Variant?["material"] ?? tool.Variant?["metal"];
@@ -1728,8 +1740,9 @@ namespace FoundriesFrontiers
                     // No material named: the old mapping, shifted so stone (tier 1) is row 0.
                     return Math.Max(0, tool.ToolTier - 1);
                 default:
-                    // Every other material a tool comes in is a rock, flint or obsidian.
-                    return 0;
+                    // A rock, flint or obsidian; or a mod's metal, priced by its rank so a
+                    // smith never makes a metal tool for stone.
+                    return WorldCatalogue.IsMetal(tool) ? Math.Clamp(WorldCatalogue.Rank(tool) - 1, 1, 4) : 0;
             }
         }
 
@@ -1746,29 +1759,24 @@ namespace FoundriesFrontiers
         /// that cannot pay leaves them bare handed, which is a real state with a real cost
         /// rather than a hidden one, and it says so in the log.
         /// </summary>
-        public bool TryMakeTool(Village village, EnumTrade trade, out string outcome)
+        public bool TryMakeTool(Village village, EnumTrade trade, out string outcome, bool bySmith = false)
         {
             outcome = null;
             if (village == null) { outcome = "no village"; return false; }
 
             var catalogue = sapi.ModLoader.GetModSystem<WorldCatalogue>();
-            // E6: a metal head is a smith's work. Without one living here, stone where the
-            // game has a stone one. Pickaxe, shears, chisel and hammer come only in metal
-            // (1.22.7 itemtypes), so those still come at the plainest metal, or the quarry,
-            // the flock and the smith himself could never start.
-            Item tool = catalogue?.ToolFor(trade, village.Tier, metalAllowed: HasSmith(village));
+            // E6: a metal head is a smith's work, made at the anvil (VillageRegistry.Smithing).
+            // The daily restock makes stone where the game has a stone tool. Pickaxe, shears,
+            // chisel and hammer come only in metal (1.22.7 itemtypes), so those come at the
+            // plainest metal, or the quarry, the flock and the smith himself could never start.
+            Item tool = catalogue?.ToolFor(trade, village.Tier, metalAllowed: bySmith);
             if (tool == null)
             {
                 outcome = trade.ToString().ToLowerInvariant() + " works with nothing in hand";
                 return false;
             }
 
-            var cfg = FFConfig.Current.Villager;
-            int tier = CostRowFor(tool);
-
-            float metal = At(cfg.ToolMetalCostByTier, tier);
-            float stone = At(cfg.ToolStoneCostByTier, tier);
-            float wood = cfg.ToolWoodCost;
+            ToolCost(tool, out float metal, out float stone, out float wood);
 
             // CanAfford also refuses a negative or NaN cost, so a bad config value cannot
             // hand the tool out free while every Withdraw below quietly answers no.
@@ -1809,7 +1817,7 @@ namespace FoundriesFrontiers
         {
             outcome = null;
             if (village == null || villager == null) { outcome = "nobody to give it to"; return false; }
-            if (villager.ToolStack != null) { outcome = "already has one"; return false; }
+            if (villager.ToolStack != null) return TrySwapTool(village, villager, out outcome);
 
             var catalogue = sapi.ModLoader.GetModSystem<WorldCatalogue>();
             Item wants = catalogue?.ToolFor(villager.Trade, village.Tier);
@@ -1844,19 +1852,37 @@ namespace FoundriesFrontiers
 
         private string FindOnRack(Village village, EnumTool kind)
         {
-            string found = null;
-            int bestTier = -1;
-
-            foreach (var kv in village.ToolRack)
-            {
-                if (kv.Value <= 0) continue;
-
-                Item onRack = sapi.World.GetItem(new AssetLocation(kv.Key));
-                if (onRack?.Tool != kind) continue;
-
-                if (onRack.ToolTier > bestTier) { bestTier = onRack.ToolTier; found = kv.Key; }
-            }
+            BestOnRack(village, kind, out string found);
             return found;
+        }
+
+        /// <summary>
+        /// A worker with a tool in hand takes a better one of the same kind off the rack (a
+        /// smith's work). The old one goes back on the rack only unworn: the rack keeps codes,
+        /// not wear, so anything worn put back would come out new. Otherwise it is scrap.
+        /// </summary>
+        private bool TrySwapTool(Village village, FFVillager villager, out string outcome)
+        {
+            ItemStack heldStack = villager.ToolStack;
+            Item held = heldStack?.Collectible as Item;
+            if (held?.Tool == null) { outcome = "already has one"; return false; }
+            Item better = BestOnRack(village, held.Tool.Value, out string code);
+            if (!Better(better, held)) { outcome = "nothing better on the rack"; return false; }
+
+            village.ToolRack[code]--;
+            if (village.ToolRack[code] <= 0) village.ToolRack.Remove(code);
+
+            int max = held.GetMaxDurability(heldStack), left = held.GetRemainingDurability(heldStack);
+            string old = held.Code.ToShortString();
+            if ((max <= 0 || left >= max) && village.ToolsInStock < FFConfig.Current.Villager.ToolRackCap)
+            {
+                village.ToolRack.TryGetValue(old, out int had);
+                village.ToolRack[old] = had + 1;
+            }
+            villager.GiveTool(new ItemStack(better));
+            outcome = "swapped a " + held.Code.Path + " for a " + better.Code.Path + " off the rack";
+            FFLog.Village(village, FFLog.Cat.Ledger, "{0} {1}.", villager.LogName, outcome);
+            return true;
         }
 
         /// <summary>Whether a grown smith lives in the village and is loaded (E6).</summary>
@@ -1870,6 +1896,7 @@ namespace FoundriesFrontiers
         /// <summary>Whether it is worth a villager walking over for a tool at all.</summary>
         public bool RackHasToolFor(Village village, EnumTrade trade)
         {
+            // Read as "worth a walk": for a worker in hand of a tool, RackHasBetterToolFor.
             if (village == null || village.ToolsInStock == 0) return false;
 
             var catalogue = sapi.ModLoader.GetModSystem<WorldCatalogue>();
@@ -1921,18 +1948,23 @@ namespace FoundriesFrontiers
 
             foreach (FFVillager v in LoadedMembers(village.Id))
             {
-                if (v.Trade == EnumTrade.Smith) smiths++;
-                if (v.ToolStack != null) continue;
-
                 // A child is filed as a forager and never fetches; a leaver is going.
                 // Counting them made a knife for every child to sit on the rack.
                 if (v.IsChild || v.IsLeaving) continue;
+                if (v.Trade == EnumTrade.Smith) smiths++;
+                if (v.ToolStack != null) continue;
 
                 EnumTool? kind = catalogue?.ToolFor(v.Trade, village.Tier)?.Tool;
                 if (kind != null) wanted.Add((v.Trade, kind.Value));
             }
 
             if (wanted.Count == 0) return;
+
+            // The smith's own hammer last, and not at all while there is no anvil to use it
+            // at: a hammer bought for an idle smith is metal the miner's pickaxe needed.
+            BlockPos anvil = SmithStation(village);
+            wanted.RemoveAll(w => w.Trade == EnumTrade.Smith && anvil == null);
+            wanted = wanted.OrderBy(w => w.Trade == EnumTrade.Smith ? 1 : 0).ToList();
 
             var onRack = new Dictionary<EnumTool, int>();
             foreach (var kv in village.ToolRack)
@@ -1944,7 +1976,11 @@ namespace FoundriesFrontiers
                 onRack[kind.Value] = n + kv.Value;
             }
 
-            int canMake = Math.Max(cfg.ToolsPerDayWithoutSmith, smiths * cfg.ToolsPerDayPerSmith);
+            // The smiths make their metal tools at the anvil, one at a time (Smithing). This is
+            // the village knapping: stone, or the plainest metal for a kind with no stone tool.
+            int canMake = cfg.ToolsPerDayWithoutSmith;
+            bool smithWorking = smiths > 0 && SmithsWorking(village);
+            int leftForSmith = smithWorking ? SmithToolsLeftToday(village) : 0;
             int made = 0;
 
             // Make what is actually wanted, which is the tools of whoever is currently
@@ -1962,6 +1998,16 @@ namespace FoundriesFrontiers
                     continue;
                 }
 
+                // A smith at an anvil who can make this worker a better tool today, and the
+                // village can pay for it: no stopgap, which would be paid for twice. Never
+                // the smith's own hammer, which the smith cannot make without one.
+                if (smithWorking && trade != EnumTrade.Smith)
+                {
+                    Item smithBest = catalogue?.ToolFor(trade, village.Tier, metalAllowed: true);
+                    Item stopgap = catalogue?.ToolFor(trade, village.Tier, metalAllowed: false);
+                    // No more of them than the smiths can make today.
+                    if (leftForSmith > 0 && WorldCatalogue.IsMetal(smithBest) && Better(smithBest, stopgap) && CanAffordTool(village, smithBest)) { leftForSmith--; continue; }
+                }
                 if (TryMakeTool(village, trade, out string why)) made++;
                 else FFLog.VillageVerbose(village, FFLog.Cat.Ledger, "{0} did not make a tool: {1}", village.Name, why);
             }

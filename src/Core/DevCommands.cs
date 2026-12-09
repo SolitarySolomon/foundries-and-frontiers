@@ -499,7 +499,7 @@ namespace FoundriesFrontiers
             sb.AppendLine("Bed        " + BedLabel(sapi, v));
             sb.AppendLine("Plot       " + PlotLabel(sapi, v));
             sb.AppendLine("Schedule   " + VillageSchedule.Describe(
-                              VillageSchedule.PhaseFor(sapi, v.Pos.AsBlockPos))
+                              v.IsChild ? VillageSchedule.PhaseFor(sapi, v.Pos.AsBlockPos) : VillageSchedule.ForTrade(VillageSchedule.PhaseFor(sapi, v.Pos.AsBlockPos), v.Trade))
                           + "  (hour " + sapi.World.Calendar.HourOfDay.ToString("0.0") + ")");
             sb.AppendLine("Position   " + v.Pos.AsBlockPos);
             sb.AppendLine("Health     " + v.WatchedAttributes.GetTreeAttribute("health")?.GetFloat("currenthealth") + " / "
@@ -1350,9 +1350,10 @@ namespace FoundriesFrontiers
 
             sb.AppendLine();
             sb.AppendLine("Bare handed: " + (bare.Count == 0 ? "nobody" : string.Join(", ", bare)));
-            sb.AppendLine("Makes " + Math.Max(cfg.ToolsPerDayWithoutSmith, smiths * cfg.ToolsPerDayPerSmith)
-                          + " a day (" + smiths + " smith(s) here)."
+            sb.AppendLine("Knaps " + cfg.ToolsPerDayWithoutSmith + " a day (stone, or plain copper where there is no stone tool)."
                           + " /ff village day to run one.");
+            sb.AppendLine("Smiths: " + smiths + ", anvil " + (reg.SmithStation(v) != null ? "standing" : "none")
+                          + ", " + reg.SmithToolsLeftToday(v) + " more metal tool(s) today at " + cfg.ToolsPerDayPerSmith + " a smith.");
 
             return TextCommandResult.Success(sb.ToString().TrimEnd());
         }

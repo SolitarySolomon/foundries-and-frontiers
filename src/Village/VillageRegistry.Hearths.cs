@@ -33,7 +33,15 @@ namespace FoundriesFrontiers
 
         private void NoteHearth(Village village, VillageBuildSite site, Block block, BlockPos at)
         {
-            if (block?.Code == null || block.FirstCodePart() != "firepit") return;
+            if (block?.Code == null) return;
+            if (block.FirstCodePart() == "anvil")
+            {
+                // A smithy's station, so a lost anvil can be put back (RepairAnvil).
+                site.StationSpot = new List<int> { at.X, at.Y, at.Z };
+                site.StationCode = block.Code.ToShortString();
+                return;
+            }
+            if (block.FirstCodePart() != "firepit") return;
             if (village != null) village.HearthsFound = false;   // look again now, not tomorrow
             site.HearthSpots ??= new List<int>();
             for (int i = 0; i + 2 < site.HearthSpots.Count; i += 3)

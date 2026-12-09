@@ -77,6 +77,21 @@ namespace FoundriesFrontiers
             return stability.GetTemporalStability(where) < FFConfig.Current.Schedule.ShelterBelowStability;
         }
 
+        /// <summary>
+        /// The same phase seen by somebody on the night shift: the fire tender (E9) works the
+        /// sleep hours, when lights and fires matter, and sleeps through the working day. Rest
+        /// and Shelter are the same for everyone.
+        /// </summary>
+        public static EnumDayPhase ForTrade(EnumDayPhase phase, EnumTrade trade)
+        {
+            if (!NightShift(trade)) return phase;
+            if (phase == EnumDayPhase.Work) return EnumDayPhase.Sleep;
+            if (phase == EnumDayPhase.Sleep) return EnumDayPhase.Work;
+            return phase;
+        }
+
+        public static bool NightShift(EnumTrade trade) => trade == EnumTrade.FireTender;
+
         public static string Describe(EnumDayPhase phase)
         {
             switch (phase)

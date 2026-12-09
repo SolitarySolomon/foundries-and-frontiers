@@ -126,9 +126,12 @@ namespace FoundriesFrontiers
                     // The lowest tier of each kind, because a village starting out should
                     // be swinging the cheapest thing that works, not a steel axe.
                     EnumTool kind = item.Tool.Value;
-                    if (!basicToolByType.TryGetValue(kind, out Item had)
-                        || item.ToolTier < had.ToolTier
-                        || (item.ToolTier == had.ToolTier && NamedFor(item, kind) && !NamedFor(had, kind)))
+                    // By rank, not the declared tier: hoes, shears and the rest declare none, so
+                    // the first registered (scrap, or chert) used to win. Scrap, ruined, gold,
+                    // silver and the ornate ones are never a village's plain tool.
+                    if (Rank(item) >= 0 && (!basicToolByType.TryGetValue(kind, out Item had)
+                        || Rank(item) < Rank(had)
+                        || (Rank(item) == Rank(had) && NamedFor(item, kind) && !NamedFor(had, kind))))
                     {
                         basicToolByType[kind] = item;
                     }
@@ -265,10 +268,11 @@ namespace FoundriesFrontiers
             Item best = null;
             foreach (Item item in list)
             {
-                if (item.ToolTier > maxTier) continue;
+                int rank = Rank(item);
+                if (rank < 0 || rank > maxTier) continue;
                 if (nonMetalOnly && IsMetal(item)) continue;
-                if (best == null || item.ToolTier > best.ToolTier
-                    || (item.ToolTier == best.ToolTier && NamedFor(item, kind) && !NamedFor(best, kind)))
+                if (best == null || rank > Rank(best)
+                    || (rank == Rank(best) && NamedFor(item, kind) && !NamedFor(best, kind)))
                 {
                     best = item;
                 }
@@ -302,6 +306,31 @@ namespace FoundriesFrontiers
             // A kind with no stone tool at all falls back to BasicTool, the plainest metal.
             if (!metalAllowed) return ToolUpToTier(kind, max, nonMetalOnly: true) ?? BasicTool(kind);
             return ToolUpToTier(kind, max) ?? BasicTool(kind);
+        }
+
+        /// <summary>
+        /// A tool's place on the village's ladder, for choosing and comparing tools of one kind:
+        /// the declared tool tier for stone, and for metal the metal's own step (copper 2,
+        /// the bronzes 3, iron 4, steel 5), since most kinds declare no tier at all and every
+        /// variant of them reads 0 (1.22.7 itemtypes). -1 for a tool no village makes: scrap,
+        /// ruined, gold, silver, the ornate ones, admin. A mod's metal takes its declared
+        /// tier, at least copper's.
+        /// </summary>
+        public static int Rank(Item tool)
+        {
+            if (tool == null) return -1;
+            if (!IsMetal(tool)) return tool.ToolTier;
+            switch (tool.Variant?["metal"] ?? tool.Variant?["material"])
+            {
+                case "copper": return 2;
+                case "tinbronze": case "bismuthbronze": case "blackbronze": return 3;
+                case "iron": case "meteoriciron": return 4;
+                case "steel": return 5;
+                case "scrap": case "ruined": case "gold": case "silver": case "ornategold":
+                case "ornatesilver": case "admin": case "brass": case "hacking": case "erel":
+                    return -1;
+                default: return Math.Max(2, tool.ToolTier);
+            }
         }
 
         /// <summary>Whether a tool's head is metal, by its material variant (a smith's work, E6).</summary>

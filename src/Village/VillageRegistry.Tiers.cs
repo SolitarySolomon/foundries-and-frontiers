@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Text;
+using Vintagestory.API.Common;
 
 namespace FoundriesFrontiers
 {
@@ -170,6 +171,36 @@ namespace FoundriesFrontiers
                 check.Add(has, (has ? "has a finished " : "no finished ") + prefix);
             }
 
+            // Working buildings: each trade's station standing (a smithy's anvil for Smith).
+            // Asked to move up, not to stay: a town that lost its smithy rebuilds it rather
+            // than sliding down a tier for it.
+            foreach (string name in toStay ? Array.Empty<string>() : gate.RequiredWorkshops ?? Array.Empty<string>())
+            {
+                if (string.IsNullOrWhiteSpace(name)) continue;
+                if (!Enum.TryParse(name, true, out EnumTrade trade) || !Enum.IsDefined(typeof(EnumTrade), trade))
+                {
+                    if (warnedTierConfig.Add("workshop:" + name))
+                        sapi.Logger.Warning("[F&F] Tiers.Gates names a trade that does not exist: '{0}'. Ignored.", name);
+                    check.Add(true, "'" + name + "' is not a trade, ignored");
+                    continue;
+                }
+                string label = trade.ToString().ToLowerInvariant();
+                if (!CultureBuildsWorkshopFor(v, trade))
+                {
+                    check.Add(true, "no " + label + "'s workshop for this culture in the catalogue, so not required");
+                    continue;
+                }
+                if (trade == EnumTrade.Smith && !CanGetMetal(v))
+                {
+                    // The anvil is metal. A village with no ore under its mine and none in
+                    // store cannot build a smithy, and requiring one would hold it here for good.
+                    check.Add(true, "the store has never held the anvil's metal, so no smithy required yet");
+                    continue;
+                }
+                bool has = trade == EnumTrade.Smith ? SmithStation(v) != null || SmithAnvilStanding(v) != null : HasStationFor(v, trade);
+                check.Add(has, has ? "has a " + label + "'s workshop with its station" : "no " + label + "'s workshop with its station standing");
+            }
+
             // The building standard: 70% of the finished buildings at the tier being left
             // or better. Every finished building counts, a larder as much as a house, except
             // one built wall to wall in a row (D3a): it can never be upgraded, so counting it
@@ -208,6 +239,35 @@ namespace FoundriesFrontiers
             if (old.ReplacedBySiteId == 0) return false;
             VillageBuildSite next = SiteById(v, old.ReplacedBySiteId);
             return next != null && next.IsOpen;
+        }
+
+        /// <summary>
+        /// Whether the village has shown it can get the anvil's metal: it has held the anvil's
+        /// price in store at least once. Latched, so a store dipping below it as tools are
+        /// made does not waive the smithy one day and want it the next. Metal actually banked,
+        /// not metal possible: a mine on ore its pickaxe cannot break promises metal it never
+        /// delivers, and counting it held a village at tier 2 for good.
+        /// </summary>
+        private bool CanGetMetal(Village v)
+        {
+            if (v.SmithyMetalSeen) return true;
+            Block anvil = sapi.World.GetBlock(new AssetLocation("game", "anvil-copper"));
+            if (anvil != null && PriceOfBlock(anvil, out EnumVillageResource pool, out float cost) && v.Ledger.Get(pool) >= cost)
+                v.SmithyMetalSeen = true;
+            return v.SmithyMetalSeen;
+        }
+
+        /// <summary>Whether this village's culture has any listed workshop for the trade.</summary>
+        private bool CultureBuildsWorkshopFor(Village v, EnumTrade trade)
+        {
+            BuildingCatalogue catalogue = Buildings;
+            if (catalogue == null) return false;
+            foreach (BuildingPlan p in catalogue.All)
+            {
+                if (p.Manifest == null || !p.Listed || p.Manifest.Need != EnumBuildingNeed.Workshop) continue;
+                if (p.Manifest.Houses == trade && p.BuiltBy(v.CultureCode)) return true;
+            }
+            return false;
         }
 
         /// <summary>Whether this village's culture has any listed building whose code starts with the prefix.</summary>

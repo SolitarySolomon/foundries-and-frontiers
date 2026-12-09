@@ -434,7 +434,7 @@ namespace FoundriesFrontiers
                     && culture.HasLinesFor("tired")) return "tired";
             }
 
-            EnumDayPhase phase = VillageSchedule.PhaseFor(Api, at);
+            EnumDayPhase phase = IsChild ? VillageSchedule.PhaseFor(Api, at) : VillageSchedule.ForTrade(VillageSchedule.PhaseFor(Api, at), Trade);
             double hour = World.Calendar.HourOfDay;
 
             if (phase == EnumDayPhase.Sleep && culture.HasLinesFor("night")) return "night";
@@ -1059,7 +1059,7 @@ namespace FoundriesFrontiers
             Village home = reg?.Get(VillageId);
             Item tool = home == null
                 ? Api.ModLoader.GetModSystem<WorldCatalogue>()?.ToolFor(Trade)
-                : Api.ModLoader.GetModSystem<WorldCatalogue>()?.ToolFor(Trade, home.Tier, metalAllowed: reg.HasSmith(home));
+                : Api.ModLoader.GetModSystem<WorldCatalogue>()?.ToolFor(Trade, home.Tier, metalAllowed: false);
             if (tool == null) return;
 
             GiveTool(new ItemStack(tool));

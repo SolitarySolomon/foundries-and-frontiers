@@ -245,6 +245,10 @@ namespace FoundriesFrontiers
         /// <summary>Whether a site finished before HearthSpots existed has been searched for its pits once.</summary>
         [JsonProperty] public bool HearthsBackfilled;
 
+        /// <summary>Where this site's builder put its workshop's station (an anvil), and what it was.</summary>
+        [JsonProperty] public List<int> StationSpot;
+        [JsonProperty] public string StationCode;
+
         /// <summary>The blueprint side its entrance is on (manifest front), 0 north.</summary>
         [JsonProperty] public int Front;
 

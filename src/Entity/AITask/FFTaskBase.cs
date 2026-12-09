@@ -90,7 +90,9 @@ namespace FoundriesFrontiers
             phasePos ??= new BlockPos(0, 0, 0, 0);
             phasePos.Set((int)p.X, (int)p.Y, (int)p.Z);
             phasePos.dimension = p.Dimension;
-            return VillageSchedule.PhaseFor(entity.Api, phasePos, ref stabilityCache);
+            EnumDayPhase phase = VillageSchedule.PhaseFor(entity.Api, phasePos, ref stabilityCache);
+            // A child is filed under some trade but keeps a child's hours.
+            return Villager == null || Villager.IsChild ? phase : VillageSchedule.ForTrade(phase, Villager.Trade);
         }
 
         private double lastThoughtAt = double.NegativeInfinity;

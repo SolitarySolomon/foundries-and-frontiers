@@ -36,6 +36,8 @@ const P = {
   c: 'cob-none',
   F: 'firepit-extinct',
   C: 'crate',
+  A: 'anvil-copper',
+  G: 'forge',
   H: 'bed-wood-head-south',
   f: 'bed-wood-feet-south',
   D: { door: 'door-solid-oak', facing: 'north' },
@@ -484,6 +486,16 @@ write({
   W: 7, D: 7, wallH: 3, roof: 'shingle', doorCol: 3,
   windows: [[1, 3, 0], [1, 3, 6]],
   items: [[0, 2, 1, 'C'], [0, 3, 1, 'C'], [0, 4, 1, 'C'], [0, 2, 5, 'C'], [0, 3, 5, 'C'], [0, 4, 5, 'C']]
+});
+// --- shared: the smithy (E6), with the smith's job ------------------------------------
+
+write({
+  code: 'smithy', name: 'Smithy', need: 'Workshop', houses: 'Smith', cultures: [], max: 1,
+  note: ['Every culture. A plank shed under shingles with a forge against the back wall and a copper',
+         'anvil in the middle of the floor, room to stand round it. The anvil is the station.'],
+  W: 7, D: 7, wallH: 3, roof: 'shingle', doorCol: 3,
+  windows: [[1, 3, 0], [1, 3, 6]],
+  items: [[0, 5, 3, 'G'], [0, 3, 3, 'A']]
 });
 write({
   code: 'villagehearth', name: 'Village Hearth', need: 'Amenity', cultures: [], max: 1,

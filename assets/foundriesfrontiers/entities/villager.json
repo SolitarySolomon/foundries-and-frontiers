@@ -461,6 +461,12 @@
 						priorityForCancel: 1.7
 					},
 					{
+						// The smith at the anvil (E6), one tool a stint.
+						code: "ffsmith",
+						priority: 1.7,
+						priorityForCancel: 1.7
+					},
+					{
 						// The fire tender's hearths on a cold day (E9), before the street lights.
 						code: "ffhearth",
 						priority: 1.7,

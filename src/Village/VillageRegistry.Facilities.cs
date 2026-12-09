@@ -614,7 +614,11 @@ namespace FoundriesFrontiers
             if (v == null) return false;
             foreach (VillageFacility f in v.Facilities)
             {
-                if (f.Kind == EnumFacilityKind.Workstation && f.Serves == trade) return true;
+                if (f.Kind != EnumFacilityKind.Workstation || f.Serves != trade) continue;
+                // A smith works only at an anvil (AiTaskVillagerSmith). A forge, mould or
+                // crucible alone, a player's or a ruin's, is not a smithy.
+                if (trade == EnumTrade.Smith && (f.BlockCode == null || !f.BlockCode.Contains("anvil"))) continue;
+                return true;
             }
             return false;
         }

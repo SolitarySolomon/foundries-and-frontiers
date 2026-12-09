@@ -556,6 +556,7 @@ namespace FoundriesFrontiers
 
                 float share = Math.Max(0f, entry.Share);
                 int want = Math.Max(Math.Max(0, entry.Min), (int)Math.Round(share * plan.Adults));
+                want = Math.Min(want, entry.MaxCountAt(v.Tier));
                 want = Math.Min(want, Math.Max(0, left));
                 left -= want;
 
@@ -596,6 +597,9 @@ namespace FoundriesFrontiers
             float bestGap = float.MinValue;
             foreach (EnumTrade t in plan.Order)
             {
+                // Never past a trade's cap for the tier (foragers).
+                var row = PopCfg.Labour.Find(r => r != null && string.Equals(r.Trade, t.ToString(), StringComparison.OrdinalIgnoreCase));
+                if (row != null && plan.CountOf(t) >= row.MaxCountAt(v.Tier)) continue;
                 // Whole people short first, then the fraction of a share unmet.
                 float gap = (plan.TargetOf(t) - plan.CountOf(t)) * 100f
                           + (plan.Share[t] * adultsWith - plan.CountOf(t));
