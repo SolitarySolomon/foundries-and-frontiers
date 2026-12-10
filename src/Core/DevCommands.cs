@@ -1030,6 +1030,13 @@ namespace FoundriesFrontiers
             {
                 sb.AppendLine("Armour     " + v.ArmourStore.Count + " piece(s) in store for the guards");
             }
+            if (FFConfig.Current.Preserving.Spoil)
+            {
+                float risk = reg.FoodAtRisk(v, out float rate);
+                sb.AppendLine("Food keeps " + v.Ledger.SealedFood().ToString("0.#") + " sealed in " + v.Crocks + " crock(s), "
+                    + v.Ledger.SpoiledYesterday.ToString("0.#") + " rotted yesterday, " + risk.ToString("0.#") + " will rot before it is eaten"
+                    + (rate > 0 ? ", spoiling at " + rate.ToString("0.00") + "x" : ", stores not loaded"));
+            }
             if ((v.ClothesStore?.Count ?? 0) > 0)
                 sb.AppendLine("Clothes    " + v.ClothesStore.Count + " garment(s) waiting in store");
             int infirmaryBeds = reg.InfirmaryBeds(v).Count;

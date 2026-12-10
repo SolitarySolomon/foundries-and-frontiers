@@ -24,6 +24,9 @@ namespace FoundriesFrontiers
 
         private readonly List<string> bedCodes = new List<string>();
 
+        /// <summary>Fragments mapped to "none": not a station, though a shorter fragment inside them is (barrelcactus, barrel).</summary>
+        private readonly HashSet<string> notStationCodes = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
         private void LoadFacilityConfig(ICoreServerAPI api)
         {
             pois = api.ModLoader.GetModSystem<POIRegistry>();
@@ -53,7 +56,11 @@ namespace FoundriesFrontiers
                     var work = JsonConvert.DeserializeObject<Dictionary<string, string>>(workRaw.ToString());
                     foreach (var kv in work)
                     {
-                        if (Enum.TryParse(kv.Value, true, out EnumTrade trade))
+                        if (string.Equals(kv.Value, "none", StringComparison.OrdinalIgnoreCase))
+                        {
+                            notStationCodes.Add(kv.Key.ToLowerInvariant());
+                        }
+                        else if (Enum.TryParse(kv.Value, true, out EnumTrade trade))
                         {
                             workstationCodes[kv.Key.ToLowerInvariant()] = trade;
                         }
@@ -191,6 +198,10 @@ namespace FoundriesFrontiers
                 }
             }
 
+            // A longer fragment marked none cancels it.
+            if (bestFragment != null)
+                foreach (string not in notStationCodes)
+                    if (not.Length > bestFragment.Length && code.Contains(not)) { bestFragment = null; break; }
             if (bestFragment != null) { kind = EnumFacilityKind.Workstation; return true; }
             return false;
         }

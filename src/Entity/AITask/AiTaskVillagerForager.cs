@@ -76,7 +76,7 @@ namespace FoundriesFrontiers
 
         /// <summary>Trades that forage the whole basket when their own work has nothing to do: the forager, a trader home, a courier with no pile, a clothier or leatherworker with nothing wanted (E7a).</summary>
         private static bool ForagesWhenIdle(EnumTrade t)
-            => t == EnumTrade.Forager || t == EnumTrade.Trader || t == EnumTrade.Courier || t == EnumTrade.Clothier || t == EnumTrade.Tanner;
+            => t == EnumTrade.Forager || t == EnumTrade.Trader || t == EnumTrade.Courier || t == EnumTrade.Clothier || t == EnumTrade.Tanner || t == EnumTrade.Preserver;
 
         private bool IsStoneWorkerWithoutPick(EnumTrade trade)
             => ((trade == EnumTrade.Quarrier || trade == EnumTrade.Miner

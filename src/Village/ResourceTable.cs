@@ -139,6 +139,7 @@ namespace FoundriesFrontiers
         {
             base.AssetsFinalize(api);
             this.api = api;
+            if (api.Side == EnumAppSide.Server) VillageLedger.FoodLife = PerishHoursOf;
 
             IAsset asset = api.Assets.TryGet(
                 new AssetLocation(FoundriesFrontiersMod.ModId, "config/resources.json"));
@@ -512,6 +513,40 @@ namespace FoundriesFrontiers
             // above its recipe cannot be farmed by crafting from goods drawn out of the
             // crate and handing the result back.
             return DepositPrice(stack, r.Value) * stack.StackSize * life;
+        }
+
+        private readonly Dictionary<string, (float, float)?> perishHours = new Dictionary<string, (float, float)?>();
+
+        /// <summary>
+        /// The game's perish hours for an item code, for the ledger's food lots (E8): the
+        /// average FreshHours and TransitionHours of its Perish transition, fresh -1 if it has
+        /// none, null if the code is unknown or a meal (whose hours are its recipe's, and a
+        /// bare pot has none). Cached by code.
+        /// </summary>
+        public (float fresh, float trans)? PerishHoursOf(string code)
+        {
+            if (string.IsNullOrEmpty(code) || api?.World == null) return null;
+            if (perishHours.TryGetValue(code, out var known)) return known;
+            (float, float)? result = null;
+            try
+            {
+                var loc = new AssetLocation(code);
+                CollectibleObject c = (CollectibleObject)api.World.GetItem(loc) ?? api.World.GetBlock(loc);
+                if (c != null && c.Id != 0 && c is not IBlockMealContainer)
+                {
+                    TransitionableProperties[] props = c.GetTransitionableProperties(api.World, new ItemStack(c), null);
+                    TransitionableProperties p = props == null ? null : Array.Find(props, x => x?.Type == EnumTransitionType.Perish);
+                    if (p == null) result = (-1f, 0f);
+                    else
+                    {
+                        float fresh = p.FreshHours?.avg ?? 36f, trans = p.TransitionHours?.avg ?? 12f;
+                        result = float.IsFinite(fresh) && float.IsFinite(trans) ? (Math.Max(0f, fresh), Math.Max(0f, trans)) : null;
+                    }
+                }
+            }
+            catch (Exception) { result = null; }
+            perishHours[code] = result;
+            return result;
         }
 
         /// <summary>

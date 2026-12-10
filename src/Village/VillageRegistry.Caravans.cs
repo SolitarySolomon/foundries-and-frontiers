@@ -251,8 +251,10 @@ namespace FoundriesFrontiers
                     if (amount * CaravanValue(v, buy) < cost * CaravanValue(v, pay)) continue;
 
                     if (!v.Ledger.Withdraw(pay, cost)) continue;
+                    FoodBatch paidFood = pay == EnumVillageResource.Food ? v.Ledger.LastTakenFood() : null;
                     RefreshStorehouse(v);
                     Caravan c = Depart(v, w, traders, buy, amount, pay, cost);
+                    if (c != null && paidFood != null) c.FoodLot = paidFood;
                     string line = string.Format("{0} sent a caravan to {1} ({2:0} blocks) to buy {3:0.#} {4} for {5:0.#} {6}, with {7}.",
                         v.Name, w.Name, Distance(v, w), amount, Lower(buy), cost, Lower(pay), DescribeMembers(c));
                     FFLog.Village(v, FFLog.Cat.Trade, "{0}", line);
@@ -823,7 +825,10 @@ namespace FoundriesFrontiers
                 else
                 {
                     float paid = Math.Min(carried, got * price);
-                    w.Ledger.Deposit(c.PayPool, paid);
+                    FoodBatch boughtFood = c.BuyPool == EnumVillageResource.Food ? w.Ledger.LastTakenFood() : null;
+                    if (c.PayPool == EnumVillageResource.Food) w.Ledger.DepositFoodLike(paid, c.FoodLot);
+                    else w.Ledger.Deposit(c.PayPool, paid);
+                    if (boughtFood != null) c.FoodLot = boughtFood;
                     RefreshStorehouse(w);
                     var tradersList = c.Members.Where(m => !m.Guard).ToList();
                     if (tradersList.Count == 0) tradersList = c.Members.ToList();
@@ -871,7 +876,8 @@ namespace FoundriesFrontiers
                 foreach (var kv in m.Goods)
                 {
                     if (kv.Value <= 0) continue;
-                    home.Ledger.Deposit(kv.Key, kv.Value);
+                    if (kv.Key == EnumVillageResource.Food) home.Ledger.DepositFoodLike(kv.Value, c.FoodLot);
+                    else home.Ledger.Deposit(kv.Key, kv.Value);
                     got.Add(kv.Value.ToString("0.#") + " " + Lower(kv.Key));
                 }
                 m.Goods.Clear();

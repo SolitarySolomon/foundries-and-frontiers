@@ -973,8 +973,22 @@ Nothing in Phase D can place a building until this exists.
       shares used every adult at tier 2 before the smith's row, so no smithy and no tier 3.
       No tanning yet: leather comes from the store. Norse boots are all leather or fur, so a
       Norse village needs its leatherworker for boots.
-- [ ] **E8 · Preservation and winter:** smokehouse, village-only recipes, food buffer.
+- [~] **E8 · Preservation and winter:** smokehouse, village-only recipes, food buffer.
       *Test:* a village that survives its first winter.
+      **0.40.0, built, not run in game.** Ledger food spoils (`VillageLedger.Food.cs`): the
+      pool is held as lots, each with the game's own fresh and transition hours for the item
+      it came in as (grain about three months, most vegetables ten to thirty days), aged while
+      the storehouse is loaded at the rate the game would spoil food in that storehouse
+      (InWorldContainer.GetPerishRate: room, walls, light, season), times the world's
+      PerishSpeedModifier. Lost evenly over the transition, as the game does. Villages eat what
+      rots first. The preserver (`VillageRegistry.Preserving.cs`, task `ffpreserver`, tier 2,
+      one from eight adults) works at barrels in the `preservinghouse`: makes crocks from
+      clay and seals only food that would rot before it is eaten; sealed food ages at 0.25,
+      the game's sealed crock. Crock size (16 food) and the fat to seal one (1 food) are
+      authored. `Preserving.Spoil` turns it all off. Caravans carry food's age with them.
+      Not done: no smokehouse or village-only recipes, and no planning for winter (the labour
+      plan still only reacts to three days of food left). Old saves: the stock becomes one lot
+      with the life of whatever was last put in.
 - [~] **E9 · Fire tender:** hearths, torches and lamps as *maintained* state that burns down
       and needs refuelling. A failing village goes dark before anything else breaks.
       **Street and building lights (Corey, December 2026).** Towns light their streets and

@@ -396,6 +396,15 @@ namespace FoundriesFrontiers
         /// <summary>The day garments were last made, and how many by each maker's trade that day.</summary>
         [JsonProperty] public int GarmentDay = -1, ClothierMadeToday, TannerMadeToday;
 
+        /// <summary>Crocks the preserver has made (E8). Each holds Preserving.CrockHolds of sealed food.</summary>
+        [JsonProperty] public int Crocks;
+
+        /// <summary>The game hour the food was last aged to. Negative: not yet.</summary>
+        [JsonProperty] public double FoodAgedHour = -1;
+
+        /// <summary>The day crocks were last worked, and how many that day.</summary>
+        [JsonProperty] public int PreserveDay = -1, CrocksToday;
+
         /// <summary>Each player's credit with this village at its trader's stall (E19), by player uid. Never negative.</summary>
         [JsonProperty] public Dictionary<string, float> PlayerTabs = new Dictionary<string, float>();
 

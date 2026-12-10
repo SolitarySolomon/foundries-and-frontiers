@@ -104,7 +104,7 @@ namespace FoundriesFrontiers
             {
                 if (!v.Ledger.Withdraw(kv.Key, kv.Value * want))
                 {
-                    foreach (var t in took) v.Ledger.Deposit(t.Key, t.Value);
+                    foreach (var t in took) v.Ledger.Refund(t.Key, t.Value);
                     return;
                 }
                 took[kv.Key] = kv.Value * want;

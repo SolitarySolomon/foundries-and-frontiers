@@ -16,7 +16,7 @@ namespace FoundriesFrontiers
     /// Stored as arrays indexed by EnumVillageResource. Compact in save data, and adding
     /// a seventh pool later just makes the arrays longer.
     /// </summary>
-    public class VillageLedger
+    public partial class VillageLedger
     {
         /// <summary>How many days of measured history the flow average runs over.</summary>
         public const int HistoryDays = 7;
@@ -219,6 +219,7 @@ namespace FoundriesFrontiers
             if (!IsAmount(amount)) return;
             int i = (int)r;
             Grow();
+            if (r == EnumVillageResource.Food) { SquareFood(); AddFood(amount, itemCode); }
             stock[i] += amount;
             inToday[i] += amount;
             lifetimeIn[i] += amount;
@@ -255,6 +256,7 @@ namespace FoundriesFrontiers
             // Within the tolerance the pool may be a hair under the amount. Take what is
             // there rather than leave a negative residue that no later deposit explains.
             float taken = Math.Min(stock[i], amount);
+            if (r == EnumVillageResource.Food) { SquareFood(); TakeFood(taken); }
             stock[i] -= taken;
             outToday[i] += taken;
             if (taken < amount) forgiven[i] += amount - taken;
@@ -288,6 +290,7 @@ namespace FoundriesFrontiers
             float back = amount - keptBack;
             if (!(back > 0)) return;
 
+            if (r == EnumVillageResource.Food) { SquareFood(); RestoreFood(back); }
             stock[i] += back;
             outToday[i] = Math.Max(0, outToday[i] - back);
         }
@@ -302,6 +305,8 @@ namespace FoundriesFrontiers
             int i = (int)r;
             Grow();
             float taken = Math.Max(0, Math.Min(stock[i], amount));
+            // Consumption is never refunded; forgetting the take keeps a later refund from restoring a meal.
+            if (r == EnumVillageResource.Food) { SquareFood(); TakeFood(taken); lastTaken.Clear(); }
             stock[i] -= taken;
             outToday[i] += taken;
             return taken;
@@ -343,6 +348,7 @@ namespace FoundriesFrontiers
 
             samplesToday = 0;
             observedSamplesToday = 0;
+            RollFoodDay();
 
             if (!observed) return;
 
@@ -360,6 +366,7 @@ namespace FoundriesFrontiers
         {
             Grow();
             stock[(int)r] = float.IsFinite(amount) ? Math.Max(0, amount) : 0;
+            if (r == EnumVillageResource.Food) food?.Clear();   // squared up as a lot of the default life
         }
 
         // --- housekeeping ----------------------------------------------------------

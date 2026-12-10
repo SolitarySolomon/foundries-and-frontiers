@@ -48,6 +48,7 @@ namespace FoundriesFrontiers
         [JsonProperty] public StallConfig Stall = new StallConfig();
         [JsonProperty] public CourierConfig Courier = new CourierConfig();
         [JsonProperty] public ClothesConfig Clothes = new ClothesConfig();
+        [JsonProperty] public PreservingConfig Preserving = new PreservingConfig();
 
         /// <summary>
         /// Tier gates (BUILD_ORDER E1): what a village shows before it moves up a tier on its
@@ -293,6 +294,9 @@ namespace FoundriesFrontiers
                 new TradeShare { Trade = "Trader",     MinTier = 2, Min = 0, Share = 0.05f, MaxCountByTier = new[] { 0, 0, 1, 2, 2, 2 } },
                 // Clothes and leather (E7a, Corey). One of each from FromAdults whatever the
                 // shares say: the rows above take every adult at tier 2.
+                // Food that spoils (E8): one preserver from eight adults at tier 2, when the
+                // preserving house (a tier 2 building) can be had.
+                new TradeShare { Trade = "Preserver",  MinTier = 2, Min = 0, Share = 0.03f, FromAdults = 8, MaxCountByTier = new[] { 0, 0, 1, 1, 2, 2 } },
                 new TradeShare { Trade = "Clothier",   MinTier = 2, Min = 0, Share = 0.03f, FromAdults = 10, MaxCountByTier = new[] { 0, 0, 1, 1, 2, 2 } },
                 new TradeShare { Trade = "Tanner",     MinTier = 2, Min = 0, Share = 0.03f, FromAdults = 12, MaxCountByTier = new[] { 0, 0, 1, 1, 2, 2 } },
             };
@@ -807,6 +811,52 @@ namespace FoundriesFrontiers
                 DropBeyond = System.Math.Clamp(DropBeyond, 8f, 256f);
                 PileReach = System.Math.Clamp(PileReach, 1, 16);
                 MaxPiledItemsPerCourier = System.Math.Clamp(MaxPiledItemsPerCourier, 16, 4096);
+            }
+        }
+
+        /// <summary>Food that spoils, and the preserver (E8, VillageLedger.Food, VillageRegistry.Preserving).</summary>
+        public class PreservingConfig
+        {
+            /// <summary>Food in the ledger spoils, lot by lot, at the game's own rates. Off: it keeps for ever, as before 0.40.0.</summary>
+            [JsonProperty] public bool Spoil = true;
+
+            /// <summary>
+            /// How fast food in a sealed crock ages against the storehouse's own rate. 0.25,
+            /// read from the game: BlockCrock.GetContainingTransitionModifierPlaced gives a
+            /// sealed crock with no meal recipe 0.25.
+            /// </summary>
+            [JsonProperty] public float SealedRate = 0.25f;
+
+            /// <summary>Food one crock holds, in ledger units. Authored: a crock is four servings of a meal.</summary>
+            [JsonProperty] public float CrockHolds = 16f;
+
+            /// <summary>
+            /// Food spent sealing one crock. The game seals a crock with one rendered fat or one
+            /// beeswax, neither of which the ledger keeps; this stands for the fat. Authored.
+            /// </summary>
+            [JsonProperty] public float SealantPerCrock = 1f;
+
+            /// <summary>Crocks (made or sealed) each preserver gets through in a day. Authored.</summary>
+            [JsonProperty] public int CrocksPerDayPerPreserver = 8;
+
+            /// <summary>Most crocks a village keeps. Authored.</summary>
+            [JsonProperty] public int MaxCrocks = 120;
+
+            /// <summary>Seconds of work at the barrel for one crock, before pace. Authored.</summary>
+            [JsonProperty] public float SecPerCrock = 20f;
+
+            public void Normalise()
+            {
+                if (!float.IsFinite(SealedRate)) SealedRate = 0.25f;
+                SealedRate = System.Math.Clamp(SealedRate, 0f, 1f);
+                if (!float.IsFinite(CrockHolds)) CrockHolds = 16f;
+                CrockHolds = System.Math.Clamp(CrockHolds, 0.5f, 1000f);
+                if (!float.IsFinite(SealantPerCrock)) SealantPerCrock = 1f;
+                SealantPerCrock = System.Math.Clamp(SealantPerCrock, 0f, CrockHolds * 0.5f);
+                CrocksPerDayPerPreserver = System.Math.Clamp(CrocksPerDayPerPreserver, 0, 200);
+                MaxCrocks = System.Math.Clamp(MaxCrocks, 0, 10000);
+                if (!float.IsFinite(SecPerCrock)) SecPerCrock = 20f;
+                SecPerCrock = System.Math.Clamp(SecPerCrock, 1f, 3600f);
             }
         }
 
@@ -1626,6 +1676,8 @@ namespace FoundriesFrontiers
             Stall.Normalise();
             if (Courier == null) { Courier = new CourierConfig(); fixedUp.Add(nameof(Courier)); }
             if (Clothes == null) { Clothes = new ClothesConfig(); fixedUp.Add(nameof(Clothes)); }
+            if (Preserving == null) { Preserving = new PreservingConfig(); fixedUp.Add(nameof(Preserving)); }
+            Preserving.Normalise();
             Clothes.Normalise();
             Courier.Normalise();
             Guards.WatchIntervalSec = System.Math.Clamp(Guards.WatchIntervalSec, 0.5f, 60f);

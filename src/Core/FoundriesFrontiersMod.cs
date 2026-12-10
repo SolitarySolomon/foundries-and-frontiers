@@ -107,6 +107,7 @@ namespace FoundriesFrontiers
             Vintagestory.GameContent.AiTaskRegistry.Register<AiTaskVillagerWarmUp>("ffwarmup");
             Vintagestory.GameContent.AiTaskRegistry.Register<AiTaskVillagerConvalesce>("ffconvalesce");
             Vintagestory.GameContent.AiTaskRegistry.Register<AiTaskVillagerTailor>("fftailor");
+            Vintagestory.GameContent.AiTaskRegistry.Register<AiTaskVillagerPreserver>("ffpreserver");
             Vintagestory.GameContent.AiTaskRegistry.Register<AiTaskVillagerFetchTool>("fffetchtool");
         }
 

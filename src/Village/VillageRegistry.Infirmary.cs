@@ -34,7 +34,7 @@ namespace FoundriesFrontiers
         /// the trade counts, for the planner, the tier gate and the work itself.
         /// </summary>
         public static bool StationOnlyInWorkshop(EnumTrade t)
-            => t == EnumTrade.Healer || t == EnumTrade.Clothier || t == EnumTrade.Tanner;
+            => t == EnumTrade.Healer || t == EnumTrade.Clothier || t == EnumTrade.Tanner || t == EnumTrade.Preserver;
 
         /// <summary>The trade's stations standing in its finished workshops, optionally only one block-code fragment.</summary>
         /// <param name="loadedOnly">False for the planner and the tier gate: a workshop in an unloaded chunk still stands.</param>

@@ -10,7 +10,21 @@ and this file wins on what is broken.
 
 ---
 
-## Status at 0.39.0 (newest; read this first)
+## Status at 0.40.0 (newest; read this first)
+
+Food that spoils and the preserver (E8), reviewed twice. **Not run in game.** See E8 in
+BUILD_ORDER. New schematic `preservinghouse` (barrels); task `ffpreserver`; `Preserving`
+config block; facilities.json can now mark a fragment `"none"` to cancel a shorter one
+(barrelcactus). `/ff village` shows a Food line: sealed, crocks, rotted yesterday, at risk,
+and the rate. **This is the riskiest change in a while for balance**: watch for villages
+that go hungry after a harvest because the harvest rotted. If it is too harsh, set
+`Preserving.Spoil` false and tell Claude what you saw.
+
+In game: the Food line's rate in summer near 1, in winter near 0.1-0.2; a storehouse in a
+shaded stone building lower than one in the open; rotted yesterday above zero only when the
+village has more short-lived food than it eats in time.
+
+## Status at 0.39.0
 
 The clothier and the leatherworker (E7a), reviewed twice. **Not run in game.** See E7a in
 BUILD_ORDER. New schematics `tailorshop` and `leatherworks`; task `fftailor`; the

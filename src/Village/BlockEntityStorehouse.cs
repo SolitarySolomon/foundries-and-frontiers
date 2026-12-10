@@ -24,6 +24,26 @@ namespace FoundriesFrontiers
     /// </summary>
     public class BlockEntityStorehouse : BlockEntityOpenableContainer
     {
+        private long roomReadAt = -1;
+
+        /// <summary>
+        /// The rate the game would spoil food at in this storehouse: its room, walls, light and
+        /// the season (InWorldContainer.GetPerishRate). The ledger's food ages at it (E8). The
+        /// room is re-read once a minute, so a cellar built round it counts. Negative while
+        /// part of its room is unloaded, when the game spoils nothing there either.
+        /// </summary>
+        public float PerishRate()
+        {
+            if (container == null || Api == null) return 1f;
+            long now = Api.World.ElapsedMilliseconds;
+            if (roomReadAt < 0 || now - roomReadAt > 60000) { container.ReloadRoom(); roomReadAt = now; }
+            // The game spoils nothing in a room with a chunk unloaded (InWorldContainer.OnTick).
+            Room room = Api.ModLoader.GetModSystem<RoomRegistry>()?.GetRoomForPosition(Pos);
+            if (room != null && room.AnyChunkUnloaded != 0) return -1f;
+            float r = container.GetPerishRate();
+            return float.IsFinite(r) ? r : 1f;
+        }
+
         public long VillageId;
 
         /// <summary>

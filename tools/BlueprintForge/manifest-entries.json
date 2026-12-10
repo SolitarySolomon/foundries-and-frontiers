@@ -608,6 +608,16 @@
     "houses": "Tanner"
   },
   {
+    "code": "preservinghouse",
+    "name": "Preserving House",
+    "need": "Workshop",
+    "cultures": [],
+    "tier": 2,
+    "quality": 2,
+    "maxPerVillage": 1,
+    "houses": "Preserver"
+  },
+  {
     "code": "shelter-emberkin",
     "name": "Earth Screen",
     "need": "Housing",

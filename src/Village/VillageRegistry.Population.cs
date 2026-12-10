@@ -585,6 +585,7 @@ namespace FoundriesFrontiers
                 // The clothier and leatherworker (E7a) the same way, from their rows' FromAdults.
                 int floorFrom = trade == EnumTrade.Healer ? (FFConfig.Current.Wounds.Enabled ? FFConfig.Current.Wounds.HerbalistFromAdults : 0)
                     : (trade == EnumTrade.Clothier || trade == EnumTrade.Tanner) && !FFConfig.Current.Clothes.Enabled ? 0
+                    : trade == EnumTrade.Preserver && (!FFConfig.Current.Preserving.Spoil || Vintagestory.API.Config.GlobalConstants.PerishSpeedModifier <= 0) ? 0
                     // A smith with no metal to work has nothing to do (the tier gate says the same).
                     : trade == EnumTrade.Smith && !CanGetMetal(v) ? 0
                     : entry.FromAdults ?? 0;

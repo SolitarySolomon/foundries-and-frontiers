@@ -73,6 +73,13 @@ namespace FoundriesFrontiers
         /// <summary>Raft kits carried (one raft and one oar each, two people a raft), and what they all cost, by pool.</summary>
         [JsonProperty] public int Rafts;
         [JsonProperty] public int RaftsAtStart;
+
+        /// <summary>
+        /// The life and age of the food it carries, whichever way (E8), so food that changes
+        /// hands keeps its age rather than arriving fresh. It does not age on the road: a
+        /// caravan is out of the world.
+        /// </summary>
+        [JsonProperty] public FoodBatch FoodLot;
         [JsonProperty] public Dictionary<EnumVillageResource, float> KitCost = new Dictionary<EnumVillageResource, float>();
 
         // A crossing in progress. Runtime only: a crossing interrupted by a restart is

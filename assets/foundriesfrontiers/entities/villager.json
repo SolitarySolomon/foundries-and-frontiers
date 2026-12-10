@@ -486,6 +486,12 @@
 						priorityForCancel: 1.7
 					},
 					{
+						// The preserver at the barrel (E8).
+						code: "ffpreserver",
+						priority: 1.7,
+						priorityForCancel: 1.7
+					},
+					{
 						// The fire tender's hearths on a cold day (E9), before the street lights.
 						code: "ffhearth",
 						priority: 1.7,
