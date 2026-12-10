@@ -353,7 +353,7 @@ namespace FoundriesFrontiers
             // growing now, and they may never.
             if (Overlapping(village, x, z, x + w - 1, z + d - 1, UpgradeSeparation) != null) return "it would cover a plot";
             if (OverlapsASite(village, x, z, w, d, old, self, UpgradeSeparation, reserve: false)) return TooCloseReason;
-            if (CoversAFixture(village, x, z, x + w - 1, z + d - 1)) return "it would cover the cairn or the storehouse";
+            if (CoversAFixture(village, x, z, x + w - 1, z + d - 1, old?.Id ?? 0)) return "it would cover the cairn or the storehouse";
             // Nor into ground a formation holds, its own included: a yard is a yard, and the
             // place beside an anchor is for the next house in the row.
             if (InFormationReserve(village, x, z, x + w - 1, z + d - 1)) return FormationGroundReason;
@@ -440,6 +440,9 @@ namespace FoundriesFrontiers
 
                         Block b = ba.GetBlock(pos, BlockLayersAccess.Solid);
                         if (b == null || b.Id == 0) continue;
+                        // The village's own storehouse, housed here: it comes down at payment
+                        // and a crate goes back in its place (VillageRegistry.Market).
+                        if (IsHousedStorehouse(village, old, pos)) continue;
                         if (IsOwn(own, x, y + dy, z, b))
                         {
                             if (HoldsSomething(pos)) return "the " + b.Code?.ToShortString() + " at " + pos + " has things in it";
@@ -811,6 +814,8 @@ namespace FoundriesFrontiers
                 old.ReplacedBySiteId = 0;
                 old.Holdup = "";
                 old.Salvaged = null;
+                // Its storehouse came down at payment: back in, free, as it was.
+                if (!village.HasStorehouse && village.StorehouseInSiteId == old.Id) HouseStorehouse(village);
                 return;
             }
 

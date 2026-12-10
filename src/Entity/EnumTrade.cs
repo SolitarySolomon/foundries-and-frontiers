@@ -40,6 +40,8 @@ namespace FoundriesFrontiers
         Miner = 33,
         Trader = 34,
         Archer = 35,
+        /// <summary>Carries loads left far from the stores home to the storehouse (E19).</summary>
+        Courier = 36,
 
         // Tier 4
         Mason = 40,

@@ -375,6 +375,15 @@ namespace FoundriesFrontiers
         [JsonProperty] public int StorehouseY;
         [JsonProperty] public int StorehouseZ;
 
+        /// <summary>
+        /// The finished storage building the storehouse stands in (VillageRegistry.Market),
+        /// or 0 when it stands in the open. Its trader keeps the stall outside that door.
+        /// </summary>
+        [JsonProperty] public int StorehouseInSiteId;
+
+        /// <summary>Loads left far from the stores for the courier (VillageRegistry.Courier). Not in the ledger.</summary>
+        [JsonProperty] public List<CourierPile> Piles = new List<CourierPile>();
+
         /// <summary>Each player's credit with this village at its trader's stall (E19), by player uid. Never negative.</summary>
         [JsonProperty] public Dictionary<string, float> PlayerTabs = new Dictionary<string, float>();
 

@@ -102,6 +102,7 @@ namespace FoundriesFrontiers
             Vintagestory.GameContent.AiTaskRegistry.Register<AiTaskVillagerSmith>("ffsmith");
             Vintagestory.GameContent.AiTaskRegistry.Register<AiTaskVillagerCaravan>("ffcaravan");
             Vintagestory.GameContent.AiTaskRegistry.Register<AiTaskVillagerStall>("ffstall");
+            Vintagestory.GameContent.AiTaskRegistry.Register<AiTaskVillagerCourier>("ffcourier");
             Vintagestory.GameContent.AiTaskRegistry.Register<AiTaskVillagerGuard>("ffguard");
             Vintagestory.GameContent.AiTaskRegistry.Register<AiTaskVillagerWarmUp>("ffwarmup");
             Vintagestory.GameContent.AiTaskRegistry.Register<AiTaskVillagerFetchTool>("fffetchtool");

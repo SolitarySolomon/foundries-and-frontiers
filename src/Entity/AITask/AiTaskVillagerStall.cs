@@ -32,7 +32,7 @@ namespace FoundriesFrontiers
             if (Villager.IsCarrying) return false;
             Village v = Home;
             if (v == null || !v.HasStorehouse) return false;
-            spot = StallSpot(v);
+            spot = CachedRegistry?.StallSpotAtStore(v) ?? StallSpot(v);
             if (spot == null) { standDownUntil = Now + 300; return false; }
             return true;
         }

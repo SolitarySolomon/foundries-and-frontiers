@@ -46,6 +46,7 @@ namespace FoundriesFrontiers
         [JsonProperty] public GuardConfig Guards = new GuardConfig();
         [JsonProperty] public CaravanConfig Caravans = new CaravanConfig();
         [JsonProperty] public StallConfig Stall = new StallConfig();
+        [JsonProperty] public CourierConfig Courier = new CourierConfig();
 
         /// <summary>
         /// Tier gates (BUILD_ORDER E1): what a village shows before it moves up a tier on its
@@ -285,6 +286,8 @@ namespace FoundriesFrontiers
                 // About one guard in ten people (E12). Spearmen until the smith can make swords.
                 new TradeShare { Trade = "Spearman",   MinTier = 2, MaxTier = 3, Min = 0, Share = 0.1f },
                 new TradeShare { Trade = "Swordsman",  MinTier = 4, Min = 0, Share = 0.1f },
+                // Wanted only while work lies far from the stores or loads wait on piles (E19).
+                new TradeShare { Trade = "Courier",    MinTier = 0, Min = 1, Share = 0.05f, MaxCountByTier = new[] { 1, 1, 1, 2, 2, 3 } },
                 // Caravans (E19). Without one the caravan takes a forager or a spare hand.
                 new TradeShare { Trade = "Trader",     MinTier = 2, Min = 0, Share = 0.05f, MaxCountByTier = new[] { 0, 0, 1, 2, 2, 2 } },
             };
@@ -748,6 +751,36 @@ namespace FoundriesFrontiers
             [JsonProperty] public bool FreezeDamage = false;
         }
 
+        /// <summary>The courier (E19). Authored numbers.</summary>
+        public class CourierConfig
+        {
+            [JsonProperty] public bool Enabled = true;
+
+            /// <summary>
+            /// A worker further than this from the storehouse (blocks, flat) leaves the load on
+            /// a pile for the courier, when the village has one. Authored: about the claim of a
+            /// small village, so only the outlying plots use it.
+            /// </summary>
+            [JsonProperty] public float DropBeyond = 32f;
+
+            /// <summary>A load joins a pile within this many blocks rather than starting a new one.</summary>
+            [JsonProperty] public int PileReach = 6;
+
+            /// <summary>
+            /// Past this many items on piles for each courier, workers walk loads home
+            /// themselves. Authored: about eight courier trips' worth.
+            /// </summary>
+            [JsonProperty] public int MaxPiledItemsPerCourier = 128;
+
+            public void Normalise()
+            {
+                if (!float.IsFinite(DropBeyond)) DropBeyond = 32f;
+                DropBeyond = System.Math.Clamp(DropBeyond, 8f, 256f);
+                PileReach = System.Math.Clamp(PileReach, 1, 16);
+                MaxPiledItemsPerCourier = System.Math.Clamp(MaxPiledItemsPerCourier, 16, 4096);
+            }
+        }
+
         /// <summary>The player's trader stall (E19).</summary>
         public class StallConfig
         {
@@ -772,6 +805,9 @@ namespace FoundriesFrontiers
 
             /// <summary>Whether players (other than in creative) are kept out of a living village's storehouse and trade at its stall instead.</summary>
             [JsonProperty] public bool StorehouseClosedToPlayers = true;
+
+            /// <summary>Whether the storehouse moves into a finished storage building (the larder, the store shed), with the stall outside its door.</summary>
+            [JsonProperty] public bool StorehouseInStore = true;
 
             /// <summary>
             /// The village stops buying a pool at the stall once it holds this many times what
@@ -1499,6 +1535,8 @@ namespace FoundriesFrontiers
             Caravans.Normalise();
             if (Stall == null) { Stall = new StallConfig(); fixedUp.Add(nameof(Stall)); }
             Stall.Normalise();
+            if (Courier == null) { Courier = new CourierConfig(); fixedUp.Add(nameof(Courier)); }
+            Courier.Normalise();
             Guards.WatchIntervalSec = System.Math.Clamp(Guards.WatchIntervalSec, 0.5f, 60f);
             Guards.WatchRangeBlocks = System.Math.Clamp(Guards.WatchRangeBlocks, 4f, 64f);
             Lights.Spacing = System.Math.Clamp(Lights.Spacing, 2, 64);

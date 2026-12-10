@@ -1176,8 +1176,8 @@ Nothing in Phase D can place a building until this exists.
       it. `/ff village caravans [send [id]]`. Rafts (0.34.0, `VillageRegistry.Crossing.cs`): one kit
       per two people paid at departure from recipe prices, launched, boarded, paddled and
       landed in sight, two Harmony patches on caravan-tagged rafts only. The player's trader stall (0.35.0, `VillageRegistry.Stall.cs`): a Trader at the
-      storehouse by day, credit tab per player, coin at towns. *Not built yet:* the storehouse
-      in its own building with the stall outside, a courier, the
+      storehouse by day, credit tab per player, coin at towns. The storehouse in its own storage building with the stall
+      outside, and the courier (0.36.0). *Not built yet:* the
       player's trader stall's tab for work done with barter and coin, guards guarding on the road
       (they fight back when attacked), lit tunnels.
       most villages will have no ore or clay under them, and scarcity is only worth having

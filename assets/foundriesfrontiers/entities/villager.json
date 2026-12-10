@@ -20,7 +20,7 @@
 			"forester", "weaver", "clothier", "tanner", "charcoalburner",
 			"spearman", "quarrier", "potter", "smith", "miner",
 			"trader", "archer", "mason", "miller", "baker",
-			"healer", "swordsman"
+			"healer", "swordsman", "courier"
 		] }
 	],
 	attributes: {
@@ -490,6 +490,12 @@
 						code: "ffguard",
 						priority: 1.7,
 						priorityForCancel: 1.7
+					},
+					{
+						// The courier fetches loads workers left far from the stores (E19).
+						code: "ffcourier",
+						priority: 1.69,
+						priorityForCancel: 1.69
 					},
 					{
 						// A trader at home keeps the stall by the storehouse through the

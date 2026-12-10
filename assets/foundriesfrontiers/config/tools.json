@@ -52,5 +52,5 @@
   "Archer":         "Bow"
 
   // No entry, and none wanted: Headman, FireTender, Miller, Baker, Healer,
-  // Trader. Their work is a workstation or a conversation rather than something held.
+  // Trader, Courier. Their work is a workstation or a conversation rather than something held.
 }

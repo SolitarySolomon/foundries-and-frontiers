@@ -566,7 +566,16 @@ namespace FoundriesFrontiers
                 float share = Math.Max(0f, entry.Share);
                 int want = Math.Max(Math.Max(0, entry.Min), (int)Math.Round(share * plan.Adults));
                 want = Math.Min(want, entry.MaxCountAt(v.Tier));
+                bool courierNeeded = false;
+                if (trade == EnumTrade.Courier)
+                {
+                    if (!CourierWanted(v)) want = 0;
+                    // Loads already on piles are the village's only once someone fetches
+                    // them: keep one courier even when earlier rows have taken everyone.
+                    else courierNeeded = PilesWaiting(v) && plan.Adults > 0;
+                }
                 want = Math.Min(want, Math.Max(0, left));
+                if (courierNeeded) want = Math.Max(want, 1);
                 left -= want;
 
                 plan.Order.Add(trade);
@@ -660,8 +669,15 @@ namespace FoundriesFrontiers
                     // A village of one or two does not take its food grower off food when it
                     // is fed again, or a lone villager went builder, farmer, builder with
                     // every turn of the stores, dropping a plot and a tool each time.
+                    // Loads waiting on piles with no courier are outside the ledger until
+                    // fetched, and a village whose every trade is at target has nobody spare:
+                    // then anyone not on food may be taken, once, until the piles are clear.
+                    bool fetchPiles = under.Value == EnumTrade.Courier && PilesWaiting(v);
                     who = PickMovable(v, plan, to: under.Value, aptitudeFirst: false, fromOk:
-                        t => plan.CountOf(t) - plan.TargetOf(t) >= 1 && !(plan.Adults <= 2 && IsFoodTrade(t)),
+                        t => (fetchPiles
+                                ? t != EnumTrade.Courier && !IsFoodTrade(t) && plan.CountOf(t) - plan.TargetOf(t) >= 0
+                                : plan.CountOf(t) - plan.TargetOf(t) >= 1)
+                             && !(plan.Adults <= 2 && IsFoodTrade(t)),
                         allowLastBuilder: false);
                 }
             }

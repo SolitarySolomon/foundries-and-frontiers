@@ -499,6 +499,21 @@ namespace FoundriesFrontiers
                 }
             }
 
+            // A storehouse in the old building comes down now, after every check and just
+            // before the money moves, so nothing can refuse the upgrade with it already out
+            // (VillageRegistry.Market). Put back if the money then falls through.
+            bool storehouseDown = false;
+            if (site.ReplacesSiteId != 0 && village.HasStorehouse && village.StorehouseInSiteId == site.ReplacesSiteId)
+            {
+                string why = TakeStorehouseDownForRebuild(village);
+                if (why != null)
+                {
+                    site.Holdup = "the storehouse cannot come out of the old building yet: " + why;
+                    return false;
+                }
+                storehouseDown = true;
+            }
+
             // Everything or nothing. Withdrawing pool by pool and failing partway would
             // charge a village for a building it never gets.
             foreach (EnumVillageResource r in VillageResources.All)
@@ -515,6 +530,7 @@ namespace FoundriesFrontiers
                         if (back == r) break;
                         if (total[(int)back] > 0) village.Ledger.Refund(back, total[(int)back]);
                     }
+                    if (storehouseDown) PutStorehouseBack(village, SiteById(village, site.ReplacesSiteId));
                     site.Holdup = "short " + ShortfallOf(village, total);
                     return false;
                 }
@@ -1906,6 +1922,9 @@ namespace FoundriesFrontiers
             // A new building almost certainly contains beds or a workstation, and the
             // facility scan is the only thing that knows about them.
             ScanFacilities(village);
+
+            // A finished store takes the storehouse in (VillageRegistry.Market).
+            if (plan.Manifest?.Need == EnumBuildingNeed.Storage) HouseStorehouse(village);
         }
 
         /// <summary>

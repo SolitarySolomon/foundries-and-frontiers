@@ -136,7 +136,12 @@ namespace FoundriesFrontiers
 
         /// <summary>Where streets head for when there are none: the storehouse, else the centre.</summary>
         private (int X, int Z) SquareOf(Village v)
-            => v.HasStorehouse ? (v.StorehouseX, v.StorehouseZ) : (v.CentreX, v.CentreZ);
+        {
+            // In its own building, the street goes to that building's door, not into it.
+            VillageBuildSite housed = v.HasStorehouse && v.StorehouseInSiteId != 0 ? SiteById(v, v.StorehouseInSiteId) : null;
+            if (housed != null && housed.State == EnumBuildState.Done) return FrontOf(housed);
+            return v.HasStorehouse ? (v.StorehouseX, v.StorehouseZ) : (v.CentreX, v.CentreZ);
+        }
 
         /// <summary>
         /// The cheapest way from (x, z) to a paved column, or to within two blocks of the

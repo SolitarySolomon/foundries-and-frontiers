@@ -1018,7 +1018,14 @@ namespace FoundriesFrontiers
                 : "(gone, /ff village mark puts it back)"));
             sb.AppendLine("Storehouse " + (v.HasStorehouse
                 ? new BlockPos(v.StorehouseX, v.StorehouseY, v.StorehouseZ, 0).ToString()
-                : "(gone, /ff village storehouse puts it back)"));
+                : "(gone, /ff village storehouse puts it back)")
+                + (v.StorehouseInSiteId != 0 ? ", in site #" + v.StorehouseInSiteId : ""));
+            if ((v.Piles?.Count ?? 0) > 0)
+            {
+                int stacks = 0;
+                foreach (CourierPile p in v.Piles) stacks += p.Stacks?.Count ?? 0;
+                sb.AppendLine("Piles      " + v.Piles.Count + " waiting for the courier, " + stacks + " stack(s)");
+            }
             sb.AppendLine("Roster     " + v.MemberIds.Count + " total, "
                           + reg.LoadedMembers(v.Id).Count + " loaded");
 

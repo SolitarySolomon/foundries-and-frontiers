@@ -10,7 +10,41 @@ and this file wins on what is broken.
 
 ---
 
-## Status at 0.35.0 (newest; read this first)
+## Status at 0.36.0 (newest; read this first)
+
+Two of Corey's asks after the stall, each reviewed twice. **Not run in game.**
+
+**The storehouse in its own building** (`src/Village/VillageRegistry.Market.cs`, switch
+`Stall.StorehouseInStore`). When a Storage building (camp larder, store shed) finishes, the
+storehouse replaces the empty crate the plan put nearest its door; a village that already
+has one moves in on the next observed day. `Village.StorehouseInSiteId` names the building.
+The trader stands one step beside its door (`StallSpotAtStore`), and streets lead to the door.
+Upgrading that building: the upgrade check treats the housed storehouse as the village's own
+(`IsHousedStorehouse` in `OldFootprintProblem`); at payment, after every check and just
+before the money moves, it comes down and a plain crate goes back (`TakeStorehouseDownForRebuild`),
+so the old building is the old plan again. Deliveries go to the centre meanwhile, the repair
+leaves it alone (`StorehouseDownForRebuild`), and `Finish` puts it in the new building. A
+payment that falls through, or an upgrade given up before demolition, puts it straight back.
+A lost storehouse is rebuilt (wood) into a standing store before the ring by the centre.
+
+**The courier** (trade 36, `src/Village/VillageRegistry.Courier.cs`, task `ffcourier`,
+`Courier` config). A worker more than `DropBeyond` (32, authored) from the delivery point,
+in a village with a courier, leaves the load on a pile and goes back to work. Piles are a
+record on the village (`Village.Piles`, whole ItemStack bytes), **not in the ledger and not
+visible in the world**. Never food. Capped at 128 items per courier. The courier fetches and
+deposits through `DepositCarried`; idle couriers forage. A village wants a courier only while
+it has plots that far out or piles waiting, and keeps one while piles wait (taking someone
+from a full non-food trade if it must). `/ff village` shows the piles.
+
+Known and left: workers who pile never pass the tool rack; the smith's better tools reach
+them through `fffetchtool` only. A village dying with its storehouse down for a rebuild
+leaves its ruin without a crate, as any village without one does.
+
+In game: a tier 0 village with a camp larder (storehouse moves in, trader by it); upgrade to a
+store shed (storehouse down at payment, back in at finish); a far field with a courier
+(`/ff village` shows piles, the courier fetches them).
+
+## Status at 0.35.0
 
 The player's trader stall (E19, `src/Village/VillageRegistry.Stall.cs`, `GuiDialogStall.cs`,
 task `ffstall`). Two review rounds. **Not run in game.** Corey's calls: a separate Trader

@@ -1260,15 +1260,18 @@ namespace FoundriesFrontiers
         private const int StorehouseReach = 4;
 
         /// <summary>Keeps plots off the cairn and the storehouse.</summary>
-        private static bool CoversAFixture(Village village, int minX, int minZ, int maxX, int maxZ)
+        private static bool CoversAFixture(Village village, int minX, int minZ, int maxX, int maxZ, int housingSite = 0)
         {
+            // A storehouse inside the very building being replaced is moved out before the
+            // money moves (VillageRegistry.Market), so it does not stand in that upgrade's way.
+            bool storehouseMoves = housingSite != 0 && village.StorehouseInSiteId == housingSite;
             if (village.HasMarker
                 && village.MarkerX >= minX && village.MarkerX <= maxX
                 && village.MarkerZ >= minZ && village.MarkerZ <= maxZ) return true;
 
             // The crate and a step around it. A house wall flush against the crate left
             // the haulers nowhere to stand.
-            if (village.HasStorehouse
+            if (village.HasStorehouse && !storehouseMoves
                 && Overlaps(minX, minZ, maxX, maxZ,
                             village.StorehouseX - StorehouseClearance, village.StorehouseZ - StorehouseClearance,
                             village.StorehouseX + StorehouseClearance, village.StorehouseZ + StorehouseClearance)) return true;
@@ -1293,7 +1296,8 @@ namespace FoundriesFrontiers
             // of either axis crosses an arm), and still did not keep a crate out of a
             // house that predated it. PlaceStorehouse now refuses any spot inside a
             // building site or a plot itself, which covers both.
-            if (!village.HasStorehouse)
+            // Nor while it is down for the rebuild of the building now being sited or paid for.
+            if (!village.HasStorehouse && !storehouseMoves)
             {
                 int cx = village.CentreX, cz = village.CentreZ;
                 int side = StorehouseClearance, reach = StorehouseReach + side;

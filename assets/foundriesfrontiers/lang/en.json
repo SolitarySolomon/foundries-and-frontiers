@@ -63,5 +63,7 @@
   "foundriesfrontiers:item-creature-villager-male-healer": "Healer",
   "foundriesfrontiers:item-creature-villager-female-healer": "Healer",
   "foundriesfrontiers:item-creature-villager-male-swordsman": "Swordsman",
-  "foundriesfrontiers:item-creature-villager-female-swordsman": "Swordsman"
+  "foundriesfrontiers:item-creature-villager-female-swordsman": "Swordsman",
+  "foundriesfrontiers:item-creature-villager-male-courier": "Courier",
+  "foundriesfrontiers:item-creature-villager-female-courier": "Courier"
 }

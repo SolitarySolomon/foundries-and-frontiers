@@ -743,6 +743,17 @@ namespace FoundriesFrontiers
                 return false;
             }
 
+            // Far from the stores, with a courier to fetch it: put it down and get back to work.
+            if (!WithinReach(drop, 3.0) && Registry.ShouldPile(village, Villager, drop)
+                && Registry.PileCarried(village, Villager, out string piled))
+            {
+                Villager.CancelGoto();
+                Note(piled);
+                Step = EnumWorkStep.Choosing;
+                stepStartedAt = Now;
+                return true;
+            }
+
             if (WithinReach(drop, 3.0))
             {
                 Villager.CancelGoto();

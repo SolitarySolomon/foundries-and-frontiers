@@ -385,6 +385,8 @@ namespace FoundriesFrontiers
             if ((v.PlayerTabs?.Count ?? 0) > 0 || v.CoinPurse > 0)
                 FFLog.Info(FFLog.Cat.Trade, "{0} is gone, and with it {1} gears in its purse and the stall credit of {2} player(s).",
                     v.Name, v.CoinPurse, v.PlayerTabs?.Count ?? 0);
+            if ((v.Piles?.Count ?? 0) > 0)
+                FFLog.Info(FFLog.Cat.Work, "{0} is gone, and with it {1} pile(s) left for its courier.", v.Name, v.Piles.Count);
             UnregisterFacilities(v);
             HideClaimEverywhere(v.Id);
             HidePlotsEverywhere(v.Id);
@@ -1401,7 +1403,7 @@ namespace FoundriesFrontiers
             TendWarmth(v, observed && !forced);
             if (!forced) TendForagerTrickle(v);   // a forced day takes no time, so nobody foraged in it
             if (observed && !forced) ConsiderCaravan(v);
-            if (observed) { PlanLights(v); FindHearths(v); RepairAnvil(v); }
+            if (observed) { PlanLights(v); FindHearths(v); RepairAnvil(v); HouseStorehouse(v); }
             LogDaySummary(v, eaten, needed, observed, forced);
             OnNewDay?.Invoke(v);
         }
@@ -1479,6 +1481,9 @@ namespace FoundriesFrontiers
             }
 
             if (v.HasStorehouse) repairRefusals.Remove((v.Id, RepairStorehouse));
+            else if (StorehouseDownForRebuild(v)) { /* taken down on purpose; goes into the new building */ }
+            // Taken down by the village itself and a store stands for it: back in, at no charge.
+            else if (v.StorehouseInSiteId != 0 && HouseStorehouse(v)) repairRefusals.Remove((v.Id, RepairStorehouse));
             else if (!RepairWaiting(v, RepairStorehouse) && StorehouseGroundLoaded(v))
             {
                 if (!Spend(v, EnumVillageResource.Wood, cfg.StorehouseRepairWood))
@@ -1486,7 +1491,7 @@ namespace FoundriesFrontiers
                     FFLog.VillageVerbose(v, FFLog.Cat.Ledger, 
                         "{0} wants its storehouse back and is short of wood.", v.Name);
                 }
-                else if (PlaceStorehouse(v, out string storeRefusal) != null)
+                else if (HouseStorehouse(v, repair: true) || PlaceStorehouse(v, out string storeRefusal) != null)
                 {
                     repairRefusals.Remove((v.Id, RepairStorehouse));
                     FFLog.Village(v, FFLog.Cat.Ledger, 
@@ -1638,6 +1643,8 @@ namespace FoundriesFrontiers
                 if (!(ba.GetBlockEntity(pos) is BlockEntityStorehouse crate && crate.VillageId == v.Id && !crate.Abandoned))
                 {
                     v.HasStorehouse = false;
+                    // Lost, not taken down for a rebuild: the repair puts it back, at its price.
+                    v.StorehouseInSiteId = 0;
                     FFLog.Village(v, FFLog.Cat.General, "{0}'s storehouse at {1} is gone.", v.Name, pos);
                 }
             }
@@ -2411,6 +2418,7 @@ namespace FoundriesFrontiers
         {
             refusal = null;
             if (village == null) return null;
+            int ringX = village.CentreX, ringY = village.CentreY, ringZ = village.CentreZ;
 
             Block crate = sapi.World.GetBlock(new AssetLocation(FoundriesFrontiersMod.ModId, "storehouse"));
             if (crate == null)
@@ -2431,7 +2439,7 @@ namespace FoundriesFrontiers
             // Before anything is cleared: if every spot in the ring is claimed land, the new
             // crate would be refused everywhere, and taking the old one out first would leave
             // the village with none. Keep what stands.
-            if (!AnyStorehouseSpotUnclaimed(village))
+            if (!AnyStorehouseSpotUnclaimed(village, ringX, ringZ))
             {
                 refusal = "every spot two to four blocks out from the centre is on claimed land";
                 return null;
@@ -2476,9 +2484,9 @@ namespace FoundriesFrontiers
                 for (int dist = 2; dist <= StorehouseReach; dist++)
                 {
                     var pos = new BlockPos(
-                        village.CentreX + facing.Normali.X * dist,
-                        village.CentreY,
-                        village.CentreZ + facing.Normali.Z * dist, 0);
+                        ringX + facing.Normali.X * dist,
+                        ringY,
+                        ringZ + facing.Normali.Z * dist, 0);
 
                     // **Not inside anything already laid out.** IsFree reads the air in a
                     // house's room as free, so a spot under a building put the crate on
@@ -2518,6 +2526,7 @@ namespace FoundriesFrontiers
                     village.StorehouseY = pos.Y;
                     village.StorehouseZ = pos.Z;
                     village.HasStorehouse = true;
+                    village.StorehouseInSiteId = 0;   // out in the open
 
                     // Filled after it is on record: a crate that is not the recorded one
                     // shows nothing (see BlockEntityStorehouse.RebuildFromLedger).
@@ -2556,14 +2565,14 @@ namespace FoundriesFrontiers
         /// added the building separation on top of it and refused spots that siting had
         /// left clear for the crate.
         /// </summary>
-        private bool AnyStorehouseSpotUnclaimed(Village village)
+        private bool AnyStorehouseSpotUnclaimed(Village village, int ringX, int ringZ)
         {
             foreach (BlockFacing facing in BlockFacing.HORIZONTALS)
             {
                 for (int dist = 2; dist <= StorehouseReach; dist++)
                 {
-                    int x = village.CentreX + facing.Normali.X * dist;
-                    int z = village.CentreZ + facing.Normali.Z * dist;
+                    int x = ringX + facing.Normali.X * dist;
+                    int z = ringZ + facing.Normali.Z * dist;
                     if (LandClaims.AreaAllows(village, x, z, x, z)) return true;
                 }
             }
