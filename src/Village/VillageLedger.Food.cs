@@ -91,6 +91,21 @@ namespace FoundriesFrontiers
         /// <summary>The lots, oldest first. Read only.</summary>
         [JsonIgnore] public IReadOnlyList<FoodBatch> FoodBatches { get { SquareFood(); return food; } }
 
+        /// <summary>For the self-check: the lots' total and count as they stand, without squaring them up, and any lot that is not a sane number.</summary>
+        public float FoodLotsRaw(out int count, out int bad)
+        {
+            count = food?.Count ?? 0;
+            bad = 0;
+            float s = 0;
+            if (food == null) return 0;
+            foreach (FoodBatch b in food)
+            {
+                if (b == null || !float.IsFinite(b.Amount) || b.Amount < 0 || !float.IsFinite(b.Age) || b.Age < 0) { bad++; continue; }
+                s += b.Amount;
+            }
+            return s;
+        }
+
         /// <summary>How much of the food is sealed in crocks.</summary>
         public float SealedFood()
         {

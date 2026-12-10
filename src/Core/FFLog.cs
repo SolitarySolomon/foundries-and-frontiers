@@ -141,6 +141,7 @@ namespace FoundriesFrontiers
                 writer = null;
                 repeats.Clear();
                 lastState.Clear();
+                auditOpen.Clear();
             }
             sapi = null;
             path = null;
@@ -194,6 +195,10 @@ namespace FoundriesFrontiers
         private static Level[] ReadLevels(ICoreServerAPI api, FFConfig.LoggingConfig cfg)
         {
             var a = DefaultLevels();
+            // The test build: the decisions and the books in full, unless Levels says otherwise below.
+            if (cfg != null && cfg.TestBuild)
+                foreach (Cat c in new[] { Cat.Work, Cat.Ledger, Cat.Labour, Cat.Plan, Cat.Build, Cat.Trade, Cat.People })
+                    a[(int)c] = Level.Verbose;
             if (cfg?.Levels == null) return a;
             foreach (var kv in cfg.Levels)
             {
@@ -279,6 +284,50 @@ namespace FoundriesFrontiers
             // there at Info, because the reasons are what the day log is for.
             if (v != null && levels[(int)c] != Level.Off) AppendDayLog(v, c, msg);
             Write(c, l, msg);
+        }
+
+        private static readonly Dictionary<string, (string key, string text)> auditOpen = new Dictionary<string, (string, string)>();
+
+        /// <summary>
+        /// A self-check result for a test build (VillageRegistry.Audit). A problem is written
+        /// once when it appears or changes, always, as a warning starting AUDIT, and once more
+        /// when it clears (pass null). The day log gets it too.
+        /// </summary>
+        /// <param name="key">
+        /// What identifies the problem, compared instead of the text: which sites, which
+        /// trades. Text with a day count or an amount in it changes every hour, and compared
+        /// whole would be written every hour. Defaults to the text.
+        /// </param>
+        public static void Audit(Village v, string check, string problem, string key = null)
+        {
+            if (v == null || check == null) return;
+            string k = v.Id + "|" + check;
+            key = problem == null ? null : key ?? problem;
+            string was;
+            lock (gate)
+            {
+                bool open = auditOpen.TryGetValue(k, out var had);
+                was = open ? had.text : null;
+                if ((open ? had.key : null) == key) return;
+                if (problem == null) auditOpen.Remove(k); else auditOpen[k] = (key, problem);
+            }
+            string msg = problem != null
+                ? "AUDIT " + v.Name + " (#" + v.Id + ") " + check + ": " + problem
+                : "AUDIT " + v.Name + " (#" + v.Id + ") " + check + " cleared (was: " + was + ")";
+            gameDays = sapi?.World?.Calendar?.TotalDays ?? gameDays;
+            if (problem != null) ToGameLog(EnumLogType.Warning, msg);
+            AppendDayLog(v, Cat.General, msg);
+            Write(Cat.General, Level.Info, problem != null ? "WARNING " + msg : msg, force: true);
+        }
+
+        /// <summary>Open audit problems for a village, for the heartbeat.</summary>
+        public static int AuditOpenCount(Village v)
+        {
+            if (v == null) return 0;
+            string pre = v.Id + "|";
+            int n = 0;
+            lock (gate) { foreach (string k in auditOpen.Keys) if (k.StartsWith(pre, StringComparison.Ordinal)) n++; }
+            return n;
         }
 
         /// <summary>A note the player drops into the log, for "something odd happened here".</summary>

@@ -1405,7 +1405,8 @@ Nothing in Phase D can place a building until this exists.
         edge, negative coordinates, a save from every old version.
       Each part is its own commit, and nothing ships from it without the build, a zip grep
       and a review of the fixes.
-- [ ] **H10 · Release engineering:** semantic versioning, changelog, the mod's ModDB entry,
+- [ ] **H10 · Release engineering:** turn `Logging.TestBuild`'s default off (0.40.1 has it on
+      for playtesting, and old configs pick up the default). semantic versioning, changelog, the mod's ModDB entry,
       install and config documentation for players, and a compatibility statement naming
       the Vintage Story versions supported. Then **v1.0**.
 

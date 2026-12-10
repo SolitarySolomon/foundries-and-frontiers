@@ -1207,6 +1207,23 @@ namespace FoundriesFrontiers
 
             /// <summary>Real seconds a villager may stand on one task in one spot before it is logged as possibly stuck.</summary>
             [JsonProperty] public float StuckSeconds = 120f;
+
+            /// <summary>
+            /// The test build's extra logging (on while the mod is being played to find bugs;
+            /// **turn the default off before a public release**, H10):
+            /// Work, Ledger, Labour, Plan, Build, Trade and People at Verbose unless Levels names
+            /// them, and the village self-check (VillageRegistry.Audit) every game hour.
+            /// </summary>
+            [JsonProperty] public bool TestBuild = true;
+
+            /// <summary>Short runs of one task inside LoopWindowSeconds that are written as a LOOP. 0 turns it off.</summary>
+            [JsonProperty] public int LoopRuns = 12;
+
+            /// <summary>A run that ends itself under this many real seconds counts as short.</summary>
+            [JsonProperty] public float LoopShortSeconds = 2f;
+
+            /// <summary>Real seconds the short runs are counted over.</summary>
+            [JsonProperty] public float LoopWindowSeconds = 600f;
         }
 
         public class PerformanceConfig
@@ -1736,6 +1753,9 @@ namespace FoundriesFrontiers
             if (Logging.DayLogLines < 20) Logging.DayLogLines = 300;
             if (Logging.DayLogLines > 5000) Logging.DayLogLines = 5000;
             if (Logging.HeartbeatSeconds < 0) Logging.HeartbeatSeconds = 0;
+            if (Logging.LoopRuns < 0) Logging.LoopRuns = 0;
+            if (!float.IsFinite(Logging.LoopShortSeconds) || Logging.LoopShortSeconds < 0.5f) Logging.LoopShortSeconds = 2f;
+            if (!float.IsFinite(Logging.LoopWindowSeconds) || Logging.LoopWindowSeconds < 30) Logging.LoopWindowSeconds = 600f;
             if (Logging.HeartbeatSeconds > 86400) Logging.HeartbeatSeconds = 86400;
             if (Logging.MaxFileMB > 2000) Logging.MaxFileMB = 2000;
             Tiers.Gates ??= new List<TierGate>();

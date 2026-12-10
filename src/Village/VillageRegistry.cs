@@ -1254,6 +1254,7 @@ namespace FoundriesFrontiers
                 v.Ledger.NoteObservation(observed);
                 if (observed) NoteMembersSeen(v);
                 AgeVillageFood(v, observed);   // E8: before the day rolls, so the day's rot is the day's
+                AuditVillage(v, observed);     // test build: the self-check, once a game hour
 
                 // A day counts as measured only if the village was running for enough of
                 // it. Below the threshold the day is left out of the history entirely and

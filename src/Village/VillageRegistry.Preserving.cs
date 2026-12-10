@@ -78,7 +78,8 @@ namespace FoundriesFrontiers
             if (lost > 0.01f)
             {
                 RefreshStorehouse(v);
-                FFLog.VillageVerbose(v, FFLog.Cat.Ledger, "{0}: {1:0.#} food rotted over {2:0.#} h at rate {3:0.00}.", v.Name, lost, hours, rate);
+                // To the file only: every quarter hour would push the real events out of the day log.
+                FFLog.Verbose(FFLog.Cat.Ledger, "{0}: {1:0.#} food rotted over {2:0.#} h at rate {3:0.00}.", v.Name, lost, hours, rate);
             }
         }
 

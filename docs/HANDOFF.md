@@ -10,7 +10,30 @@ and this file wins on what is broken.
 
 ---
 
-## Status at 0.40.0 (newest; read this first)
+## Status at 0.40.1 (newest; read this first)
+
+The test build's logging, for finding bugs by playing (Corey, December 2026). Reviewed once.
+`Logging.TestBuild` (on by default; **turn the default off before release, H10**) raises
+Work, Ledger, Labour, Plan, Build, Trade and People to Verbose. Three new kinds of line in
+`Logs/foundriesfrontiers.log`, all always written:
+- `ERROR in <task>`: an exception in a villager's AI task (FFTaskBase), with who, where,
+  what it was doing and the stack; the task rests 60 s. The same error across villagers is
+  written in full once, then as a count every five minutes.
+- `LOOP:`: one task ending itself in under 2 s, 12 times in 10 minutes (walking and
+  reacting are exempt). Once per villager and task per half hour.
+- `AUDIT`: the village self-check (`VillageRegistry.Audit.cs`), once a game hour per loaded
+  village, each problem written when it appears and when it clears: a pool negative or
+  NaN, food lots not adding up or over the crocks, undecodable clothes or armour store
+  entries, dead or misfiled members, a missing storehouse, a tier over the culture's cap,
+  hungry with a day's food in the store, a build in progress unmoved for two days, a
+  smith/herbalist/clothier/leatherworker/preserver with no station for three days. The
+  heartbeat line counts a village's open problems.
+
+**How Corey reports a bug now:** play; when something looks wrong type `/ff mark <what you
+saw>`; send `foundriesfrontiers.log` (and `.prev.log` for the session before). Start by
+reading every `ERROR`, `LOOP`, `AUDIT` and `MARK` line.
+
+## Status at 0.40.0
 
 Food that spoils and the preserver (E8), reviewed twice. **Not run in game.** See E8 in
 BUILD_ORDER. New schematic `preservinghouse` (barrels); task `ffpreserver`; `Preserving`

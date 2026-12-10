@@ -21,6 +21,9 @@ namespace FoundriesFrontiers
     /// </summary>
     public class AiTaskVillagerReact : FFTaskBase
     {
+        /// <summary>Short and frequent by design: not a loop (FFTaskBase.WatchForLoop).</summary>
+        protected override bool CountsForLoops => false;
+
         private bool fighting;
         private double nextSwingAt;
         private double retreatUntil;

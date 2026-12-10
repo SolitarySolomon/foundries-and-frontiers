@@ -30,6 +30,9 @@ namespace FoundriesFrontiers
     /// </summary>
     public class AiTaskVillagerGoto : FFTaskBase
     {
+        /// <summary>Short and frequent by design: not a loop (FFTaskBase.WatchForLoop).</summary>
+        protected override bool CountsForLoops => false;
+
         // A journey in progress must be ticked properly, so this is the one task that
         // wants asking often. It is still gated behind having a target at all.
         protected override float ThinkIntervalSec => 0.25f;

@@ -97,8 +97,10 @@ namespace FoundriesFrontiers
             {
                 if (!IsLoaded(v)) continue;
                 shown++;
-                FFLog.Info(FFLog.Cat.Heartbeat, "{0} (#{1}, {2}, tier {3}): {4} people, stores {5}. {6}.",
-                    v.Name, v.Id, v.CultureCode, v.Tier, v.MemberIds.Count, Stores(v), Sites(v));
+                int audits = FFLog.AuditOpenCount(v);
+                FFLog.Info(FFLog.Cat.Heartbeat, "{0} (#{1}, {2}, tier {3}): {4} people, stores {5}. {6}.{7}",
+                    v.Name, v.Id, v.CultureCode, v.Tier, v.MemberIds.Count, Stores(v), Sites(v),
+                    audits > 0 ? " " + audits + " AUDIT problem(s) open." : "");
                 foreach (FFVillager m in LoadedMembers(v.Id))
                 {
                     BlockPos p = m.Pos.AsBlockPos;

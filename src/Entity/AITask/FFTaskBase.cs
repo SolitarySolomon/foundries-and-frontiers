@@ -175,9 +175,98 @@ namespace FoundriesFrontiers
             // Not counted here. ShouldExecute is a bid: the engine can still refuse it
             // (an OnShouldExecuteTask veto) and, with the list out of priority order, a
             // task could start and be cancelled the same tick. StartExecute is the start.
+            if (now < brokenUntil) return false;
             long t0 = thinkTimer.Begin();
             try { return ShouldRun(); }
+            catch (Exception e) { Broken(e, "deciding whether to start"); return false; }
             finally { thinkTimer.End(t0); }
+        }
+
+        // --- test build: errors and loops (Logging) ------------------------------------
+
+        /// <summary>Real seconds until this task may be offered again after it threw.</summary>
+        private double brokenUntil;
+        private bool failedThisRun;
+
+        /// <summary>
+        /// An exception in one of this task's own methods: written with who, which task,
+        /// where, and the stack, and the task rested for a minute so one bad state is not
+        /// thousands of identical errors. The engine would otherwise log it bare, or not at all.
+        /// </summary>
+        private sealed class ErrorSeen { public double WrittenAt; public int Since; }
+
+        /// <summary>
+        /// Errors by task, exception and top stack frame, across every villager: one bug hits
+        /// all thirty, and thirty stacks a minute would bury it. The first is written in full;
+        /// after that a count every five minutes. Main thread only, like the AI.
+        /// </summary>
+        private static readonly System.Collections.Generic.Dictionary<string, ErrorSeen> errorsSeen = new System.Collections.Generic.Dictionary<string, ErrorSeen>();
+
+        private void Broken(Exception e, string doing)
+        {
+            double now = entity.World.ElapsedMilliseconds / 1000.0;
+            brokenUntil = now + 60;
+            failedThisRun = true;
+            // A walk left set would hold the villager for its give-up time with nothing walking it.
+            if (this is AiTaskVillagerGoto) { try { Villager?.OnGotoFailed("the walking task threw"); } catch (Exception) { } }
+            string top = (e.StackTrace ?? "").Split('\n')[0].Trim();
+            string ek = GetType().Name + "|" + e.GetType().Name + "|" + top;
+            if (errorsSeen.TryGetValue(ek, out ErrorSeen seen))
+            {
+                seen.Since++;
+                if (now - seen.WrittenAt < 300 && now >= seen.WrittenAt) return;
+                FFLog.Warn(FFLog.Cat.Ai, "ERROR again in {0} while {1}: {2}: {3}, {4} more time(s) in the last {5:0} s across all villagers, latest {6} (village #{7}).",
+                    GetType().Name, doing, e.GetType().Name, e.Message, seen.Since, now - seen.WrittenAt,
+                    Villager?.LogName ?? "#" + entity.EntityId, Villager?.VillageId ?? 0);
+                seen.WrittenAt = now;
+                seen.Since = 0;
+                return;
+            }
+            errorsSeen[ek] = new ErrorSeen { WrittenAt = now };
+            BlockPos p = entity.Pos.AsBlockPos;
+            string stack = e.StackTrace ?? "";
+            string[] lines = stack.Split('\n');
+            if (lines.Length > 14) stack = string.Join("\n", lines, 0, 14) + "\n   ...";
+            FFLog.Warn(FFLog.Cat.Ai, "ERROR in {0} while {1}, for {2} at {3},{4},{5} (village #{6}, trade {7}): {8}: {9}\n{10}",
+                GetType().Name, doing, Villager?.LogName ?? "#" + entity.EntityId, p.X, p.Y, p.Z,
+                Villager?.VillageId ?? 0, Villager?.Trade.ToString() ?? "?", e.GetType().Name, e.Message, stack);
+        }
+
+        private readonly System.Collections.Generic.Queue<double> shortRuns = new System.Collections.Generic.Queue<double>();
+        private double loopReportedAt = double.NegativeInfinity;
+
+        /// <summary>
+        /// Bug class 2, caught as it happens: a task that keeps starting and ending in seconds.
+        /// Logging.LoopRuns short runs (under Logging.LoopShortSeconds) inside
+        /// Logging.LoopWindowSeconds is written once, as a warning starting LOOP, and not
+        /// again for half an hour for this villager and task.
+        /// </summary>
+        /// <summary>
+        /// False for tasks that are short and frequent by design (walking one leg, reacting in
+        /// a fight), which would otherwise be written as loops all day.
+        /// </summary>
+        protected virtual bool CountsForLoops => true;
+
+        private void WatchForLoop(double secs, bool cancelled)
+        {
+            var cfg = FFConfig.Current.Logging;
+            if (cfg.LoopRuns <= 0 || !cfg.TestBuild || !CountsForLoops) return;
+            // Pulled off by something more urgent is the AI manager working, not a loop: only
+            // a task that ends itself almost as soon as it starts, again and again, is one.
+            if (cancelled) return;
+            double now = entity.World.ElapsedMilliseconds / 1000.0;
+            if (secs >= cfg.LoopShortSeconds) { shortRuns.Clear(); return; }
+            shortRuns.Enqueue(now);
+            while (shortRuns.Count > 0 && now - shortRuns.Peek() > cfg.LoopWindowSeconds) shortRuns.Dequeue();
+            if (shortRuns.Count < cfg.LoopRuns || now - loopReportedAt < 1800) return;
+            loopReportedAt = now;
+            BlockPos p = entity.Pos.AsBlockPos;
+            string label;
+            try { label = DebugLabel(); } catch (Exception) { label = "?"; }
+            FFLog.Warn(FFLog.Cat.Ai, "LOOP: {0} ({1}, village #{2}) started {3} {4} times in {5:0} s, each over in under {6:0} s; last {7}, at {8},{9},{10}, label '{11}', last goto result {12}.",
+                Villager?.LogName ?? "#" + entity.EntityId, Villager?.Trade.ToString() ?? "?", Villager?.VillageId ?? 0,
+                GetType().Name.Replace("AiTaskVillager", "").ToLowerInvariant(), shortRuns.Count, cfg.LoopWindowSeconds,
+                cfg.LoopShortSeconds, cancelled ? "pulled off" : "finished", p.X, p.Y, p.Z, label, Villager?.LastGotoResult ?? "none");
         }
 
         /// <summary>Cheap check for whether any player is close enough for this to matter.</summary>
@@ -198,9 +287,11 @@ namespace FoundriesFrontiers
         {
             DevStats.Bump(DevStats.TasksStarted);
             startedAtMs = entity.World.ElapsedMilliseconds;
+            failedThisRun = false;
             base.StartExecute();
             long t0 = startTimer.Begin();
             try { OnStart(); }
+            catch (Exception e) { Broken(e, "starting"); }
             finally { startTimer.End(t0); }
         }
 
@@ -213,8 +304,10 @@ namespace FoundriesFrontiers
 
         public sealed override bool ContinueExecute(float dt)
         {
+            if (failedThisRun) return false;
             long t0 = tickTimer.Begin();
             try { return OnTick(dt); }
+            catch (Exception e) { Broken(e, "working"); return false; }
             finally { tickTimer.End(t0); }
         }
 
@@ -234,7 +327,11 @@ namespace FoundriesFrontiers
                     Villager?.LogName ?? "#" + entity.EntityId, cancelled ? "was pulled off" : "finished",
                     GetType().Name.Replace("AiTaskVillager", "").ToLowerInvariant(), took);
             }
-            OnStop(cancelled);
+            // A run that threw did not finish: tasks that book a completion on !cancelled must not book this one.
+            try { OnStop(cancelled || failedThisRun); }
+            catch (Exception e) { Broken(e, "stopping"); }
+            try { WatchForLoop((entity.World.ElapsedMilliseconds - startedAtMs) / 1000.0, cancelled); }
+            catch (Exception) { }
             base.FinishExecute(cancelled);
         }
 
