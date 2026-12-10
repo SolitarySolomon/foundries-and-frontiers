@@ -511,12 +511,42 @@ namespace FoundriesFrontiers
         // --- opening it -------------------------------------------------------------
 
         /// <summary>
+        /// Who may open a living village's stores (E19): anyone in creative, or everyone when
+        /// Stall.StorehouseClosedToPlayers is off. Everyone else trades at the stall; standing
+        /// with a village (G) is what will open it later. Not even the founder: a free take
+        /// sold straight back at the stall was credit, and in multiplayer other players' gears.
+        /// Sent to the client as <see cref="openTo"/>, since the client has no
+        /// registry; "" is open to all, "-" to nobody.
+        /// </summary>
+        private string openTo = "";
+
+        private string ComputeOpenTo()
+        {
+            Village v = Village;
+            if (Abandoned || VillageId == 0 || v == null || !FFConfig.Current.Stall.StorehouseClosedToPlayers) return "";
+            return "-";
+        }
+
+        private bool PlayerMayOpen(IPlayer p, string rule)
+        {
+            if (p == null) return false;
+            if (string.IsNullOrEmpty(rule) || p.WorldData?.CurrentGameMode == EnumGameMode.Creative) return true;
+            return false;   // "-": kept out
+        }
+
+        /// <summary>
         /// Client side opens the dialog, which asks the server to open the inventory for
         /// real. The base class handles that exchange; all this has to do is name the
         /// window and say how wide the grid is.
         /// </summary>
         public override bool OnPlayerRightClick(IPlayer byPlayer, BlockSelection blockSel)
         {
+            if (Api.Side == EnumAppSide.Client && !PlayerMayOpen(byPlayer, openTo))
+            {
+                (Api as ICoreClientAPI)?.TriggerIngameError(this, "ffstoreclosed",
+                    "These are " + (VillageName == "" ? "the village" : VillageName) + "'s stores. Trade with its trader.");
+                return true;
+            }
             if (Api.Side == EnumAppSide.Client)
             {
                 toggleInventoryDialogClient(byPlayer, () => new GuiDialogStorehouse(
@@ -538,6 +568,15 @@ namespace FoundriesFrontiers
         {
             if (packetid == (int)EnumBlockEntityPacketId.Open && Api?.Side == EnumAppSide.Server)
             {
+                // Kept out (E19): the inventory is never opened for them, so the server
+                // drops anything they try to move.
+                if (!PlayerMayOpen(player, ComputeOpenTo()))
+                {
+                    (player as IServerPlayer)?.SendMessage(GlobalConstants.GeneralChatGroup,
+                        "These are " + (Village?.Name ?? "the village") + "'s stores. Trade with its trader.", EnumChatType.Notification);
+                    return;
+                }
+
                 // An orphan is settled before anybody gets a look inside, not after.
                 // Settling a removed village's crate takes it out of the world, and then
                 // there is nothing left to open.
@@ -757,6 +796,8 @@ namespace FoundriesFrontiers
             }
             tree.SetString("ffRuinedName", RuinedName ?? "");
             tree.SetString("ffVillageName", VillageName ?? "");
+            if (Api?.Side == EnumAppSide.Server) openTo = ComputeOpenTo();
+            tree.SetString("ffOpenTo", openTo ?? "");
         }
 
         public override void FromTreeAttributes(ITreeAttribute tree, IWorldAccessor worldForResolve)
@@ -770,6 +811,7 @@ namespace FoundriesFrontiers
             }
             RuinedName = tree.GetString("ffRuinedName", "");
             VillageName = tree.GetString("ffVillageName", "");
+            openTo = tree.GetString("ffOpenTo", "");
         }
 
         /// <summary>

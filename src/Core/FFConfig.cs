@@ -45,6 +45,7 @@ namespace FoundriesFrontiers
         [JsonProperty] public LightConfig Lights = new LightConfig();
         [JsonProperty] public GuardConfig Guards = new GuardConfig();
         [JsonProperty] public CaravanConfig Caravans = new CaravanConfig();
+        [JsonProperty] public StallConfig Stall = new StallConfig();
 
         /// <summary>
         /// Tier gates (BUILD_ORDER E1): what a village shows before it moves up a tier on its
@@ -747,6 +748,51 @@ namespace FoundriesFrontiers
             [JsonProperty] public bool FreezeDamage = false;
         }
 
+        /// <summary>The player's trader stall (E19).</summary>
+        public class StallConfig
+        {
+            [JsonProperty] public bool Enabled = true;
+
+            /// <summary>Tier from which a village deals in rusty gears as well as goods. Authored: "a town".</summary>
+            [JsonProperty] public int CoinFromTier = 3;
+
+            /// <summary>
+            /// The village sells at its scarcity price times this and buys at it times
+            /// BuyMarkdown. Authored. The gap has to stay wide enough that buying and selling
+            /// back at one stall loses: SellMarkup above 1 and BuyMarkdown below 1.
+            /// </summary>
+            [JsonProperty] public float SellMarkup = 1.25f;
+            [JsonProperty] public float BuyMarkdown = 0.8f;
+
+            /// <summary>
+            /// Credit per rusty gear if the game's trade lists cannot be read (fewer than five
+            /// entries priced). Normally the value is the median read from them. Authored.
+            /// </summary>
+            [JsonProperty] public float FallbackGearCredit = 1f;
+
+            /// <summary>Whether players (other than in creative) are kept out of a living village's storehouse and trade at its stall instead.</summary>
+            [JsonProperty] public bool StorehouseClosedToPlayers = true;
+
+            /// <summary>
+            /// The village stops buying a pool at the stall once it holds this many times what
+            /// it wants of it. Authored: 4 is where the scarcity price stops falling, so past it
+            /// the stall was a bottomless sink for dirt and stone at a floor price.
+            /// </summary>
+            [JsonProperty] public float StopBuyingAtWantTimes = 4f;
+
+            public void Normalise()
+            {
+                CoinFromTier = System.Math.Clamp(CoinFromTier, 0, 6);
+                if (!float.IsFinite(SellMarkup)) SellMarkup = 1.25f;
+                if (!float.IsFinite(BuyMarkdown)) BuyMarkdown = 0.8f;
+                SellMarkup = System.Math.Clamp(SellMarkup, 1.01f, 10f);
+                BuyMarkdown = System.Math.Clamp(BuyMarkdown, 0.05f, 0.99f);
+                if (!float.IsFinite(FallbackGearCredit) || FallbackGearCredit <= 0) FallbackGearCredit = 1f;
+                if (!float.IsFinite(StopBuyingAtWantTimes)) StopBuyingAtWantTimes = 4f;
+                StopBuyingAtWantTimes = System.Math.Clamp(StopBuyingAtWantTimes, 1.5f, 100f);
+            }
+        }
+
         /// <summary>
         /// Caravans between villages (BUILD_ORDER E19). Every number here is authored, not
         /// measured, except the walking pace, which each caravan measures for itself while
@@ -838,6 +884,9 @@ namespace FoundriesFrontiers
                 SeenRangeBlocks = System.Math.Clamp(SeenRangeBlocks, 32, 256);
                 WantPerHead ??= new CaravanConfig().WantPerHead;
                 BaseValue ??= new CaravanConfig().BaseValue;
+                // A price of nothing or less made stall goods free, or buying them paid.
+                foreach (string k in new List<string>(BaseValue.Keys))
+                    if (!float.IsFinite(BaseValue[k]) || BaseValue[k] < 0.01f) BaseValue[k] = 0.01f;
             }
 
             public float Want(EnumVillageResource r) => Read(WantPerHead, r, 0f);
@@ -1448,6 +1497,8 @@ namespace FoundriesFrontiers
             if (Guards == null) { Guards = new GuardConfig(); fixedUp.Add(nameof(Guards)); }
             if (Caravans == null) { Caravans = new CaravanConfig(); fixedUp.Add(nameof(Caravans)); }
             Caravans.Normalise();
+            if (Stall == null) { Stall = new StallConfig(); fixedUp.Add(nameof(Stall)); }
+            Stall.Normalise();
             Guards.WatchIntervalSec = System.Math.Clamp(Guards.WatchIntervalSec, 0.5f, 60f);
             Guards.WatchRangeBlocks = System.Math.Clamp(Guards.WatchRangeBlocks, 4f, 64f);
             Lights.Spacing = System.Math.Clamp(Lights.Spacing, 2, 64);

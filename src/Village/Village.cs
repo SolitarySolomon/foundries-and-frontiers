@@ -375,6 +375,12 @@ namespace FoundriesFrontiers
         [JsonProperty] public int StorehouseY;
         [JsonProperty] public int StorehouseZ;
 
+        /// <summary>Each player's credit with this village at its trader's stall (E19), by player uid. Never negative.</summary>
+        [JsonProperty] public Dictionary<string, float> PlayerTabs = new Dictionary<string, float>();
+
+        /// <summary>Rusty gears players have paid in at the stall. The only coin a village ever pays out.</summary>
+        [JsonProperty] public int CoinPurse;
+
         /// <summary>
         /// Standing per player, keyed by player UID.
         ///

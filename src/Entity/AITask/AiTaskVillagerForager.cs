@@ -66,7 +66,9 @@ namespace FoundriesFrontiers
         /// </summary>
         protected override bool ServesTrade(EnumTrade trade)
         {
-            // A trader home between caravans forages (E19): they have no other work.
+            // A trader home between caravans forages (E19) when not at the stall, which
+            // outranks this through the working day (ffstall), so in practice in the hours
+            // either side of it and when the village has no storehouse.
             if (trade == EnumTrade.Forager || trade == EnumTrade.Trader) return true;
             return IsStoneWorkerWithoutPick(trade);
         }

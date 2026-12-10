@@ -296,6 +296,17 @@ namespace FoundriesFrontiers
                                   sapi.ChatCommands.Parsers.OptionalInt("id", 0))
                         .HandleWith(args => OnVillageNewcomer(sapi, args))
                     .EndSubCommand()
+                    .BeginSubCommand("tabs")
+                        .WithDescription("Every player's credit at the village's stall, and its purse of gears. /ff village tabs [id]")
+                        .RequiresPlayer()
+                        .WithArgs(sapi.ChatCommands.Parsers.OptionalInt("id", 0))
+                        .HandleWith(args =>
+                        {
+                            Village v = LedgerTarget(sapi, args, (int)args[0], out string error);
+                            if (v == null) return TextCommandResult.Error(error);
+                            return TextCommandResult.Success(Registry(sapi).DescribeTabs(v));
+                        })
+                    .EndSubCommand()
                     .BeginSubCommand("storehouse")
                         .WithDescription("Put the storehouse crate back if it was broken. /ff village storehouse [id]")
                         .RequiresPlayer()

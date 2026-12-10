@@ -492,6 +492,13 @@
 						priorityForCancel: 1.7
 					},
 					{
+						// A trader at home keeps the stall by the storehouse through the
+						// working day (E19), instead of foraging.
+						code: "ffstall",
+						priority: 1.68,
+						priorityForCancel: 1.68
+					},
+					{
 						// Below the rest: foraging is what a villager does when their real
 						// trade has nothing for them, and it is the one job that always
 						// has somewhere to go.

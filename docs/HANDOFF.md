@@ -10,7 +10,38 @@ and this file wins on what is broken.
 
 ---
 
-## Status at 0.34.1 (newest; read this first)
+## Status at 0.35.0 (newest; read this first)
+
+The player's trader stall (E19, `src/Village/VillageRegistry.Stall.cs`, `GuiDialogStall.cs`,
+task `ffstall`). Two review rounds. **Not run in game.** Corey's calls: a separate Trader
+villager to trade with; the storehouse closed to players until standing with a village
+exists (G); credit only.
+
+- Right-click a home, awake Trader within 6 blocks (open it with an empty hand: holding food
+  eats it instead, an engine rule). By day they stand beside the storehouse.
+- Sell what is in the active hotbar slot onto a per-player tab (`Village.PlayerTabs`); buy
+  what the village can spare (its surplus) with it. Prices are the caravans' scarcity prices,
+  each unit at the midpoint of its own step, the village selling at x1.25 and buying at x0.8
+  (`Stall` config, authored). The village stops buying a pool at 4x what it wants of it.
+  "Sell held" is refused if the hand no longer matches the quote; the quote follows the hand.
+- Towns (tier 3+) take rusty gears onto the tab and pay them out of `Village.CoinPurse`,
+  which only ever holds gears players paid in. Coin can be taken out at any tier. A gear's
+  worth is the median over the game's own `config/tradelists`, logged once.
+- The storehouse is closed to every player not in creative (`Stall.StorehouseClosedToPlayers`).
+  The founder exception was dropped: a free take sold back at the stall was credit.
+- `/ff village tabs` lists credit and the purse.
+
+Known and left:
+- Player sales count as the village's production (`Ledger.Deposit`), so a player can push a
+  village toward a tier gate with bought food. The open storehouse already allowed this.
+- Meals in bowls and pots cannot be sold (they count as containers).
+- A village's purse and tabs go with it when it dies (logged).
+- Traders no longer forage through the working day.
+
+In game, check: a tier 2 village's trader by the storehouse; sell a stack, buy something back;
+at a tier 3 village pay in gears and take them back; try to open the storehouse (refused).
+
+## Status at 0.34.1
 
 **Rafts are off by default** (`Caravans.RaftsInSight`, false). Corey's call after 0.34.0:
 the raft code leans on two engine patches and has never been seen working, so by default a

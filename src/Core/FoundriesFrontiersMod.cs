@@ -2,6 +2,7 @@ using System;
 using Vintagestory.API.Common;
 using Vintagestory.API.Config;
 using Vintagestory.API.Server;
+using Vintagestory.API.Client;
 
 namespace FoundriesFrontiers
 {
@@ -43,6 +44,11 @@ namespace FoundriesFrontiers
 
             // Before anything else - other systems read config during their own startup.
             FFConfig.Load(api);
+
+            // The trader stall's messages (E19). Both sides, same order.
+            api.Network.RegisterChannel(VillageRegistry.StallChannel)
+                .RegisterMessageType<StallOffer>()
+                .RegisterMessageType<StallAction>();
 
             // Caravan members into their own raft's seats (E19). Both sides.
             // Once per process: single player runs both sides in one, and Dispose unpatches by id.
@@ -95,6 +101,7 @@ namespace FoundriesFrontiers
             Vintagestory.GameContent.AiTaskRegistry.Register<AiTaskVillagerHearthTender>("ffhearth");
             Vintagestory.GameContent.AiTaskRegistry.Register<AiTaskVillagerSmith>("ffsmith");
             Vintagestory.GameContent.AiTaskRegistry.Register<AiTaskVillagerCaravan>("ffcaravan");
+            Vintagestory.GameContent.AiTaskRegistry.Register<AiTaskVillagerStall>("ffstall");
             Vintagestory.GameContent.AiTaskRegistry.Register<AiTaskVillagerGuard>("ffguard");
             Vintagestory.GameContent.AiTaskRegistry.Register<AiTaskVillagerWarmUp>("ffwarmup");
             Vintagestory.GameContent.AiTaskRegistry.Register<AiTaskVillagerFetchTool>("fffetchtool");
@@ -133,6 +140,27 @@ namespace FoundriesFrontiers
             }
 
             api.RegisterBlockEntityClass(ModId + "." + legacyName, type);
+        }
+
+        private GuiDialogStall stallDialog;
+
+        public override void StartClientSide(ICoreClientAPI capi)
+        {
+            base.StartClientSide(capi);
+            IClientNetworkChannel channel = capi.Network.GetChannel(VillageRegistry.StallChannel);
+            channel?.SetMessageHandler<StallOffer>(offer =>
+            {
+                if (offer.Closed)
+                {
+                    if (stallDialog?.IsOpened() == true && stallDialog.TraderId == offer.TraderId) stallDialog.TryClose();
+                    if (!string.IsNullOrEmpty(offer.Message)) capi.TriggerIngameError(this, "ffstall", offer.Message);
+                    return;
+                }
+                if (stallDialog?.IsOpened() == true && stallDialog.TraderId == offer.TraderId) { stallDialog.Update(offer); return; }
+                stallDialog?.TryClose();
+                stallDialog = new GuiDialogStall(capi, channel, offer);
+                stallDialog.TryOpen();
+            });
         }
 
         public override void StartServerSide(ICoreServerAPI sapi)

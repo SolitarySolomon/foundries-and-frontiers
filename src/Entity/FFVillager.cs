@@ -985,6 +985,18 @@ namespace FoundriesFrontiers
             }
         }
 
+        /// <summary>A Trader right-clicked by a player opens the stall (E19). Server side; the client is sent the screen.</summary>
+        public override void OnInteract(EntityAgent byEntity, ItemSlot itemslot, Vec3d hitPosition, EnumInteractMode mode)
+        {
+            if (mode == EnumInteractMode.Interact && Api?.Side == EnumAppSide.Server && Trade == EnumTrade.Trader
+                && byEntity is EntityPlayer ep && ep.Player is IServerPlayer sp)
+            {
+                VillageRegistry reg = Api.ModLoader.GetModSystem<VillageRegistry>();
+                if (reg != null && reg.OpenStall(this, sp)) return;
+            }
+            base.OnInteract(byEntity, itemslot, hitPosition, mode);
+        }
+
         /// <summary>
         /// Appearance is applied here rather than in Initialize, and the ordering is the
         /// whole point.

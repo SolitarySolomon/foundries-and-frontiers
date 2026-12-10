@@ -84,6 +84,7 @@ namespace FoundriesFrontiers
             HookSpawns();
             StartCaravans(api);
             StartRoads(api);
+            StartStall(api);
         }
 
         // --- the collection --------------------------------------------------------
@@ -381,6 +382,9 @@ namespace FoundriesFrontiers
         /// <summary>Drops the record and everything in memory that hangs off it.</summary>
         private void Forget(Village v)
         {
+            if ((v.PlayerTabs?.Count ?? 0) > 0 || v.CoinPurse > 0)
+                FFLog.Info(FFLog.Cat.Trade, "{0} is gone, and with it {1} gears in its purse and the stall credit of {2} player(s).",
+                    v.Name, v.CoinPurse, v.PlayerTabs?.Count ?? 0);
             UnregisterFacilities(v);
             HideClaimEverywhere(v.Id);
             HidePlotsEverywhere(v.Id);
