@@ -61,7 +61,9 @@ namespace FoundriesFrontiers
             bool toolPhase = phase == (Villager.ToolStack == null ? EnumDayPhase.Work : EnumDayPhase.Rest);
             // A guard's armour (VillageRegistry.Armour): any waking hour, since guarding makes nothing.
             bool armourPhase = phase != EnumDayPhase.Sleep && FFVillager.IsGuard(Villager.Trade);
-            if (!toolPhase && !armourPhase) return false;
+            // New clothes (E7a): off duty, like a better tool.
+            bool clothesPhase = phase == EnumDayPhase.Rest;
+            if (!toolPhase && !armourPhase && !clothesPhase) return false;
 
             Village village = Home;
             if (village == null) return false;
@@ -71,7 +73,8 @@ namespace FoundriesFrontiers
             if (!AiTaskVillagerReturnHome.WithinTether(village, entity.Pos.AsBlockPos)) return false;
 
             // Do not set off for something that is not there.
-            return (toolPhase && ToolWaiting(village)) || (armourPhase && Registry.ArmourWaitingFor(village, Villager));
+            return (toolPhase && ToolWaiting(village)) || (armourPhase && Registry.ArmourWaitingFor(village, Villager))
+                || (clothesPhase && Registry.GarmentWaitingFor(village, Villager));
         }
 
         private bool ToolWaiting(Village village)
@@ -98,7 +101,8 @@ namespace FoundriesFrontiers
             EnumDayPhase phase = CurrentPhase();
             bool toolPhase = phase == (Villager.ToolStack == null ? EnumDayPhase.Work : EnumDayPhase.Rest);
             bool tool = toolPhase && ToolWaiting(village), armour = Registry.ArmourWaitingFor(village, Villager);
-            if (!tool && !armour)
+            bool clothes = Registry.GarmentWaitingFor(village, Villager);
+            if (!tool && !armour && !clothes)
             {
                 Villager.CancelGoto();
                 standDownUntil = Now + StandDownSec;
@@ -140,6 +144,7 @@ namespace FoundriesFrontiers
             if (tool) got |= Registry.TryCollectTool(village, Villager, out outcome);
             if (armour && Registry.TryDonArmour(village, Villager, out string worn)) got = true;
             else if (armour && outcome == "") outcome = "no armour for them";
+            if (clothes && Registry.TryChangeClothes(village, Villager, out _)) got = true;
             if (!got)
             {
                 Note("found nothing on the rack: " + outcome);
@@ -175,6 +180,6 @@ namespace FoundriesFrontiers
                 "[F&F] {0} {1}.",
                 Villager.GivenName == "" ? "#" + entity.EntityId : Villager.GivenName, what);
 
-        public override string DebugLabel() => FFVillager.IsGuard(Villager?.Trade ?? EnumTrade.Forager) ? "fetching a tool or armour" : "fetching a tool";
+        public override string DebugLabel() => "fetching from the stores";
     }
 }

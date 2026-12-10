@@ -480,6 +480,12 @@
 						priorityForCancel: 1.7
 					},
 					{
+						// The clothier and the leatherworker at their stations (E7a).
+						code: "fftailor",
+						priority: 1.7,
+						priorityForCancel: 1.7
+					},
+					{
 						// The fire tender's hearths on a cold day (E9), before the street lights.
 						code: "ffhearth",
 						priority: 1.7,

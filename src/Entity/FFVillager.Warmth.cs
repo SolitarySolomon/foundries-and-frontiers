@@ -132,6 +132,7 @@ namespace FoundriesFrontiers
             if (hours <= 0.01f) return;
             warmthUpdatedHours = nowHours;
             hours = Math.Min(hours, 24f);
+            WearClothes(hours);
 
             if (change < -0.5f || change > 0f)
             {
@@ -183,6 +184,42 @@ namespace FoundriesFrontiers
                 strength += source.GetHeatStrength(world, tmp, pos) * near;
             });
             return strength;
+        }
+
+        /// <summary>
+        /// Clothes wear as a player's do (EntityBehaviorBodyTemperature): hours / 1296 off each
+        /// garment that is not armour, while its wearer is moving. The engine asks whether the
+        /// player moved in the last three seconds; a villager walking or trying to is the same.
+        /// Not written to the watched attributes: condition shows only in a tooltip, and the
+        /// save writes the inventory anyway.
+        /// </summary>
+        private void WearClothes(float hours)
+        {
+            var cfg = FFConfig.Current.Clothes;
+            if (!cfg.Enabled || !cfg.Wear || hours <= 0) return;
+            if (GotoTarget == null && !Controls.TriesToMove) return;
+            var inv = GetBehavior<EntityBehaviorSeraphInventory>()?.Inventory;
+            if (inv == null) return;
+            float change = -hours / 1296f;
+            VillageRegistry reg = Api?.ModLoader?.GetModSystem<VillageRegistry>();
+            for (int i = 0; i < inv.Count; i++)
+            {
+                ItemSlot slot = inv[i];
+                if (slot == null || slot.Empty) continue;
+                IWearable w = slot.Itemstack.Collectible.GetCollectibleInterface<IWearable>();
+                IWearableStatsSupplier stats = slot.Itemstack.Collectible.GetCollectibleInterface<IWearableStatsSupplier>();
+                if (w == null || stats == null || stats.IsArmorType(slot)) continue;
+                // Never worn past the point of replacing where nobody can make a new one.
+                float cond = slot.Itemstack.Attributes.GetFloat("condition", 1f);
+                float step = change;
+                int gs = VillageRegistry.GarmentSlotOfIndex(i);
+                if (gs < 0 || reg == null || VillageId == 0 || !reg.CanReplaceGarment(VillageId, gs))
+                {
+                    if (cond <= cfg.ReplaceBelow) continue;
+                    step = Math.Max(change, cfg.ReplaceBelow - cond);
+                }
+                w.ChangeCondition(slot, step);
+            }
         }
 
         /// <summary>The warmth of what they wear, the way the game sums a player's: wearables that are not armour.</summary>

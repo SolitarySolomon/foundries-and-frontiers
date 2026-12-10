@@ -348,6 +348,8 @@ namespace FoundriesFrontiers
             {
                 case "chert": case "granite": case "andesite": case "basalt": case "obsidian":
                 case "peridotite": case "flint": case "wood": case "stone":
+                // Armour materials that are not metal: a leather jerkin is the leatherworker's (E7a).
+                case "leather": case "linen":
                     return false;
                 default:
                     // Unknown: taken as metal, the safe way. A mod stone tool is left to the smith.

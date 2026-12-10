@@ -946,7 +946,7 @@ Nothing in Phase D can place a building until this exists.
       anvil's metal (latched); until then waived, so a village with no metal is not held.
 - [ ] **E7 · Remaining trades:** potter, mason, miller, baker, weaver, clothier, tanner,
       cook, preserver, angler. Each a subclass of B7 plus a workstation.
-- [ ] **E7a · Clothier and leatherworker (Corey, December 2026):** a town needs the trades
+- [x] **E7a · Clothier and leatherworker (Corey, December 2026):** a town needs the trades
       that handle the rest of the game, not only food, stone and metal: a clothier making
       the game's clothes, and a leatherworker (tanning hides to leather, and the leather
       jerkin and other leather armour) so villagers are dressed for winter rather than in
@@ -955,6 +955,24 @@ Nothing in Phase D can place a building until this exists.
       in the cold. Real items from the store, worn down and replaced, like tools and the
       guards' armour (0.37.0), priced from the game's own recipes. Each with its workshop
       (tanning rack, loom or sewing table) in the same version as the job.
+      **0.39.0, built, not run in game.** `VillageRegistry.Clothes.cs`, task `fftailor`.
+      Each maker makes the warmest garment of the culture's wardrobe per slot (upper body,
+      lower body, feet) that a grid recipe can price; a recipe with leather, hide, pelt or fur
+      is the leatherworker's (the Tanner trade), the rest the clothier's. Two a day each, at
+      most two waiting per slot, 10 cloth kept back. Villagers change off duty at the store.
+      Clothes wear as a player's do (hours / 1296 while moving), but stop at half condition
+      wherever nobody can make a replacement (no maker, no shop or no cloth), so villages
+      below tier 2 never freeze in rags. New garments and spawn clothes are made at full
+      condition: before this the game gave every spawn garment a random 0 to 0.4 the first
+      time its warmth was read, so every villager has been in worn clothes since 0.30.
+      The leatherworker also makes leather jerkins (body, legs) for a bare guard where chain
+      cannot be had; chain replaces them. Workshops `tailorshop` (a reed mannequin) and
+      `leatherworks` (a tool rack), tier 2; those stations count only inside their workshop,
+      like the infirmary's beds. Labour: rows can carry `fromAdults`, a one-person floor:
+      Smith 8 (with metal), Herbalist 8, Clothier 10, Tanner 12, Miner 14. Before this the
+      shares used every adult at tier 2 before the smith's row, so no smithy and no tier 3.
+      No tanning yet: leather comes from the store. Norse boots are all leather or fur, so a
+      Norse village needs its leatherworker for boots.
 - [ ] **E8 · Preservation and winter:** smokehouse, village-only recipes, food buffer.
       *Test:* a village that survives its first winter.
 - [~] **E9 · Fire tender:** hearths, torches and lamps as *maintained* state that burns down

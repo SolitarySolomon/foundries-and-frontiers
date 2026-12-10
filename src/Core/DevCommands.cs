@@ -1030,6 +1030,8 @@ namespace FoundriesFrontiers
             {
                 sb.AppendLine("Armour     " + v.ArmourStore.Count + " piece(s) in store for the guards");
             }
+            if ((v.ClothesStore?.Count ?? 0) > 0)
+                sb.AppendLine("Clothes    " + v.ClothesStore.Count + " garment(s) waiting in store");
             int infirmaryBeds = reg.InfirmaryBeds(v).Count;
             if (infirmaryBeds > 0)
             {

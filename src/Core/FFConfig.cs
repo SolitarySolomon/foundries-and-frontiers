@@ -47,6 +47,7 @@ namespace FoundriesFrontiers
         [JsonProperty] public CaravanConfig Caravans = new CaravanConfig();
         [JsonProperty] public StallConfig Stall = new StallConfig();
         [JsonProperty] public CourierConfig Courier = new CourierConfig();
+        [JsonProperty] public ClothesConfig Clothes = new ClothesConfig();
 
         /// <summary>
         /// Tier gates (BUILD_ORDER E1): what a village shows before it moves up a tier on its
@@ -278,10 +279,10 @@ namespace FoundriesFrontiers
                 new TradeShare { Trade = "Quarrier",   MinTier = 1, Min = 0, Share = 0.10f },
                 new TradeShare { Trade = "Potter",     MinTier = 1, Min = 0, Share = 0.05f },
                 // One at least from tier 2: tier 3 wants a smithy, and its anvil is metal (E6).
-                new TradeShare { Trade = "Miner",      MinTier = 2, Min = 1, Share = 0.05f },
+                new TradeShare { Trade = "Miner",      MinTier = 2, Min = 1, Share = 0.05f, FromAdults = 14 },
                 new TradeShare { Trade = "Healer",     MinTier = 2, Min = 0, Share = 0.05f },
                 // A metal tool is a smith's work (E6): one from tier 2, when copper comes in.
-                new TradeShare { Trade = "Smith",      MinTier = 2, Min = 1, Share = 0.04f },
+                new TradeShare { Trade = "Smith",      MinTier = 2, Min = 1, Share = 0.04f, FromAdults = 8 },
                 new TradeShare { Trade = "FireTender", MinTier = 1, Min = 0, Share = 0.08f },
                 // About one guard in ten people (E12). Spearmen until the smith can make swords.
                 new TradeShare { Trade = "Spearman",   MinTier = 2, MaxTier = 3, Min = 0, Share = 0.1f },
@@ -290,6 +291,10 @@ namespace FoundriesFrontiers
                 new TradeShare { Trade = "Courier",    MinTier = 0, Min = 1, Share = 0.05f, MaxCountByTier = new[] { 1, 1, 1, 2, 2, 3 } },
                 // Caravans (E19). Without one the caravan takes a forager or a spare hand.
                 new TradeShare { Trade = "Trader",     MinTier = 2, Min = 0, Share = 0.05f, MaxCountByTier = new[] { 0, 0, 1, 2, 2, 2 } },
+                // Clothes and leather (E7a, Corey). One of each from FromAdults whatever the
+                // shares say: the rows above take every adult at tier 2.
+                new TradeShare { Trade = "Clothier",   MinTier = 2, Min = 0, Share = 0.03f, FromAdults = 10, MaxCountByTier = new[] { 0, 0, 1, 1, 2, 2 } },
+                new TradeShare { Trade = "Tanner",     MinTier = 2, Min = 0, Share = 0.03f, FromAdults = 12, MaxCountByTier = new[] { 0, 0, 1, 1, 2, 2 } },
             };
         }
 
@@ -320,6 +325,13 @@ namespace FoundriesFrontiers
                     : System.Math.Max(0, MaxCountByTier[System.Math.Clamp(tier, 0, MaxCountByTier.Length - 1)]);
             [JsonProperty] public int Min;
             [JsonProperty] public float Share;
+
+            /// <summary>
+            /// From this many adults the village keeps one of the trade even when the rows above
+            /// have taken everyone, kept down to two fewer once it has one. 0: no such floor.
+            /// Left out, the default row's value.
+            /// </summary>
+            [JsonProperty(NullValueHandling = NullValueHandling.Ignore)] public int? FromAdults;
         }
 
         public class MovementConfig
@@ -795,6 +807,50 @@ namespace FoundriesFrontiers
                 DropBeyond = System.Math.Clamp(DropBeyond, 8f, 256f);
                 PileReach = System.Math.Clamp(PileReach, 1, 16);
                 MaxPiledItemsPerCourier = System.Math.Clamp(MaxPiledItemsPerCourier, 16, 4096);
+            }
+        }
+
+        /// <summary>The clothier and the leatherworker (E7a, VillageRegistry.Clothes).</summary>
+        public class ClothesConfig
+        {
+            [JsonProperty] public bool Enabled = true;
+
+            /// <summary>
+            /// A villager's clothes wear as a player's do: the engine takes hours / 1296 off a
+            /// garment's condition each update while its wearer is moving
+            /// (EntityBehaviorBodyTemperature). Off, they never wear.
+            /// </summary>
+            [JsonProperty] public bool Wear = true;
+
+            /// <summary>
+            /// A garment below this condition is replaced. 0.5, read from the game: warmth is
+            /// min(max, condition x 2 x max) (CollectibleBehaviorWearable.GetWarmth), so it is
+            /// full down to half condition and falls from there.
+            /// </summary>
+            [JsonProperty] public float ReplaceBelow = 0.5f;
+
+            /// <summary>Garments each clothier or leatherworker makes in a day. Authored.</summary>
+            [JsonProperty] public int PiecesPerDayPerMaker = 2;
+
+            /// <summary>Most finished garments waiting in the store for each body slot. Authored.</summary>
+            [JsonProperty] public int PerSlotInStore = 2;
+
+            /// <summary>Seconds of work at the station for one piece, before pace. Authored.</summary>
+            [JsonProperty] public float SecPerPiece = 45f;
+
+            /// <summary>Cloth kept back from clothes, for whatever else needs it. Authored.</summary>
+            [JsonProperty] public float ClothReserve = 10f;
+
+            public void Normalise()
+            {
+                if (!float.IsFinite(ReplaceBelow)) ReplaceBelow = 0.5f;
+                ReplaceBelow = System.Math.Clamp(ReplaceBelow, 0.05f, 0.95f);
+                PiecesPerDayPerMaker = System.Math.Clamp(PiecesPerDayPerMaker, 0, 50);
+                PerSlotInStore = System.Math.Clamp(PerSlotInStore, 0, 20);
+                if (!float.IsFinite(SecPerPiece)) SecPerPiece = 45f;
+                SecPerPiece = System.Math.Clamp(SecPerPiece, 1f, 3600f);
+                if (!float.IsFinite(ClothReserve)) ClothReserve = 10f;
+                ClothReserve = System.Math.Clamp(ClothReserve, 0f, 10000f);
             }
         }
 
@@ -1569,6 +1625,8 @@ namespace FoundriesFrontiers
             if (Stall == null) { Stall = new StallConfig(); fixedUp.Add(nameof(Stall)); }
             Stall.Normalise();
             if (Courier == null) { Courier = new CourierConfig(); fixedUp.Add(nameof(Courier)); }
+            if (Clothes == null) { Clothes = new ClothesConfig(); fixedUp.Add(nameof(Clothes)); }
+            Clothes.Normalise();
             Courier.Normalise();
             Guards.WatchIntervalSec = System.Math.Clamp(Guards.WatchIntervalSec, 0.5f, 60f);
             Guards.WatchRangeBlocks = System.Math.Clamp(Guards.WatchRangeBlocks, 4f, 64f);
@@ -1671,6 +1729,7 @@ namespace FoundriesFrontiers
                 {
                     if (have.MaxTier == null) have.MaxTier = d.MaxTier;
                     if (have.MaxCountByTier == null) have.MaxCountByTier = d.MaxCountByTier;
+                    if (have.FromAdults == null) have.FromAdults = d.FromAdults;
                 }
             }
             foreach (TradeShare t in Population.Labour)

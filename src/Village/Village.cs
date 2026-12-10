@@ -390,6 +390,12 @@ namespace FoundriesFrontiers
         /// <summary>The day the smith last made armour, and how many pieces that day (Guards.ArmourPiecesPerDay).</summary>
         [JsonProperty] public int ArmourDay = -1, ArmourMadeToday;
 
+        /// <summary>Garments made and waiting for whoever needs one, whole ItemStack bytes (VillageRegistry.Clothes).</summary>
+        [JsonProperty] public List<string> ClothesStore = new List<string>();
+
+        /// <summary>The day garments were last made, and how many by each maker's trade that day.</summary>
+        [JsonProperty] public int GarmentDay = -1, ClothierMadeToday, TannerMadeToday;
+
         /// <summary>Each player's credit with this village at its trader's stall (E19), by player uid. Never negative.</summary>
         [JsonProperty] public Dictionary<string, float> PlayerTabs = new Dictionary<string, float>();
 

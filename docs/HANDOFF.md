@@ -10,7 +10,20 @@ and this file wins on what is broken.
 
 ---
 
-## Status at 0.38.0 (newest; read this first)
+## Status at 0.39.0 (newest; read this first)
+
+The clothier and the leatherworker (E7a), reviewed twice. **Not run in game.** See E7a in
+BUILD_ORDER. New schematics `tailorshop` and `leatherworks`; task `fftailor`; the
+`Clothes` config block; labour rows take `fromAdults` (a floor of one), now set on Smith,
+Miner, Clothier and Tanner as well as the herbalist. An empty floor is filled before any
+ordinary shortfall, from someone over target (food trades included) or one of two or more.
+
+In game, in order: a tier 2 village of 10+ adults gets a clothier and builds a tailor's
+shop; `/ff village` shows a Clothes line once garments are made; a villager with a worn
+shirt changes at the store in the evening; a tier 1 village's clothes stop at 50%; a
+village of 8+ with metal now gets a smith. Watch the labour log for moves back and forth.
+
+## Status at 0.38.0
 
 The infirmary and the herbalist (E14), reviewed twice. **Not run in game.** See E14 in
 BUILD_ORDER. New schematic `infirmary` (tier 2 workshop, houses Healer, four straw beds,

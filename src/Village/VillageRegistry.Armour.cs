@@ -121,7 +121,10 @@ namespace FoundriesFrontiers
             float reserve = Math.Max(0f, FFConfig.Current.Villager.SmithUpgradeMetalReserve);
             for (int i = 0; i < cost.Length; i++)
             {
-                float need = cost[i] + (i == (int)EnumVillageResource.Metal ? reserve : 0f);
+                // Cloth kept back as clothes keep it (E7a): a jerkin or chain's leather must not
+                // take the last of it and leave nobody's clothes replaceable.
+                float need = cost[i] + (i == (int)EnumVillageResource.Metal ? reserve : 0f)
+                    + (i == (int)EnumVillageResource.Cloth && FFConfig.Current.Clothes.Enabled ? FFConfig.Current.Clothes.ClothReserve : 0f);
                 if (cost[i] > 0 && !v.Ledger.CanAfford((EnumVillageResource)i, need)) return false;
             }
             return true;
@@ -159,12 +162,14 @@ namespace FoundriesFrontiers
         /// has nothing on that part and nothing waiting in the store, then a better metal for
         /// one wearing a worse. Never past <c>Guards.ArmourStoreCap</c> pieces in the store.
         /// </summary>
-        public Item NextArmourJob(Village v)
+        /// <param name="maker">Smith for chain; Tanner, the leatherworker, for a leather jerkin on a bare body or legs when chain cannot be had (E7a).</param>
+        public Item NextArmourJob(Village v, EnumTrade maker = EnumTrade.Smith)
         {
             if (v == null) return null;
             var cfg = FFConfig.Current.Guards;
             if (!cfg.Enabled || !cfg.ArmourFromSmith) return null;
             if (ArmourLeftToday(v) <= 0) return null;
+            if (maker == EnumTrade.Tanner && GarmentsLeftToday(v, EnumTrade.Tanner) <= 0) return null;
             List<ItemStack> store = ArmourInStore(v);
             if (store.Count >= cfg.ArmourStoreCap && ScrapCandidate(v, store) < 0) return null;
 
@@ -176,9 +181,10 @@ namespace FoundriesFrontiers
                 for (int part = 0; part < FFVillager.ArmourParts.Length; part++)
                 {
                     if (m.ArmourSlot(part) == null) continue;
-                    Item want = ArmourFor(v, part);
+                    Item want = maker == EnumTrade.Tanner ? JerkinFor(v, part) : ArmourFor(v, part);
                     if (want == null) continue;
                     Item on = m.ArmourOn(part);
+                    if (maker == EnumTrade.Tanner && on != null) continue;   // a jerkin is for a bare part only
                     if (on != null && !Better(want, on)) continue;
                     // Covered by a piece in the store at least as good as what they have on.
                     int cover = -1;
@@ -194,6 +200,20 @@ namespace FoundriesFrontiers
                 }
             }
             return upgrade;
+        }
+
+        /// <summary>
+        /// A leather jerkin for a body or legs (the game has no jerkin helmet), when the village
+        /// cannot have chain there: no metal at its tier, no smith at work, or chain it cannot pay
+        /// for. Chain replaces it later through the smith's upgrade, since leather ranks below metal.
+        /// </summary>
+        public Item JerkinFor(Village v, int part)
+        {
+            if (part == 0 || !FFConfig.Current.Clothes.Enabled) return null;
+            Item chain = ArmourFor(v, part);
+            if (chain != null && SmithAtWork(v) && CanAffordArmour(v, chain, out _)) return null;
+            if (!FFConfig.Current.Guards.Enabled || !FFConfig.Current.Guards.ArmourFromSmith) return null;
+            return ItemFor("game:armor-" + FFVillager.ArmourParts[part] + "-jerkin-leather");
         }
 
         /// <summary>Pieces the smiths may still make today.</summary>
@@ -239,10 +259,12 @@ namespace FoundriesFrontiers
         }
 
         /// <summary>A smith's finished piece, paid for and put in the armour store.</summary>
-        public bool SmithMakeArmour(Village v, Item piece, out string outcome)
+        public bool SmithMakeArmour(Village v, Item piece, out string outcome, EnumTrade maker = EnumTrade.Smith)
         {
             outcome = null;
-            if (SmithToolsLeftToday(v) <= 0 || ArmourLeftToday(v) <= 0) { outcome = "the smiths have done their work for today"; return false; }
+            bool tanner = maker == EnumTrade.Tanner;
+            if ((tanner ? GarmentsLeftToday(v, EnumTrade.Tanner) : SmithToolsLeftToday(v)) <= 0 || ArmourLeftToday(v) <= 0)
+            { outcome = "has done their work for today"; return false; }
             if (piece == null) { outcome = "nothing to make"; return false; }
             List<ItemStack> store = ArmourInStore(v);
             int scrap = -1;
@@ -267,10 +289,14 @@ namespace FoundriesFrontiers
             }
             v.ArmourStore.Add(Encode(new ItemStack(piece)));
             v.ArmourMadeToday++;
-            v.SmithToolsToday++;
-            v.LastSmithToolDay = (int)sapi.World.Calendar.TotalDays;
+            if (tanner) v.TannerMadeToday++;
+            else
+            {
+                v.SmithToolsToday++;
+                v.LastSmithToolDay = (int)sapi.World.Calendar.TotalDays;
+            }
             outcome = "made a " + piece.Code.Path + " for " + DescribeCost(cost);
-            FFLog.Village(v, FFLog.Cat.Ledger, "{0}'s smith {1}. The armour store holds {2}.", v.Name, outcome, v.ArmourStore.Count);
+            FFLog.Village(v, FFLog.Cat.Ledger, "{0}'s {1} {2}. The armour store holds {3}.", v.Name, FFVillager.TradeLabel(maker), outcome, v.ArmourStore.Count);
             return true;
         }
 

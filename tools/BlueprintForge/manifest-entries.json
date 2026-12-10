@@ -598,6 +598,16 @@
     "houses": "Healer"
   },
   {
+    "code": "leatherworks",
+    "name": "Leatherworks",
+    "need": "Workshop",
+    "cultures": [],
+    "tier": 2,
+    "quality": 2,
+    "maxPerVillage": 1,
+    "houses": "Tanner"
+  },
+  {
     "code": "shelter-emberkin",
     "name": "Earth Screen",
     "need": "Housing",
@@ -679,6 +689,16 @@
     "tier": 2,
     "quality": 2,
     "maxPerVillage": 1
+  },
+  {
+    "code": "tailorshop",
+    "name": "Tailor's Shop",
+    "need": "Workshop",
+    "cultures": [],
+    "tier": 2,
+    "quality": 2,
+    "maxPerVillage": 1,
+    "houses": "Clothier"
   },
   {
     "code": "villagehearth",

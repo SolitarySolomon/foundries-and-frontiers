@@ -70,9 +70,13 @@ namespace FoundriesFrontiers
             // outranks this through the working day (ffstall), so in practice in the hours
             // either side of it and when the village has no storehouse.
             // So does a courier with nothing to fetch (ffcourier outranks this when there is).
-            if (trade == EnumTrade.Forager || trade == EnumTrade.Trader || trade == EnumTrade.Courier) return true;
+            if (ForagesWhenIdle(trade)) return true;
             return IsStoneWorkerWithoutPick(trade);
         }
+
+        /// <summary>Trades that forage the whole basket when their own work has nothing to do: the forager, a trader home, a courier with no pile, a clothier or leatherworker with nothing wanted (E7a).</summary>
+        private static bool ForagesWhenIdle(EnumTrade t)
+            => t == EnumTrade.Forager || t == EnumTrade.Trader || t == EnumTrade.Courier || t == EnumTrade.Clothier || t == EnumTrade.Tanner;
 
         private bool IsStoneWorkerWithoutPick(EnumTrade trade)
             => ((trade == EnumTrade.Quarrier || trade == EnumTrade.Miner
@@ -160,7 +164,7 @@ namespace FoundriesFrontiers
 
             // A stone worker standing in only gathers stone and ore. Berries and reeds
             // are the forager's, and a quarrier picking mushrooms is not the bootstrap.
-            if (Villager != null && Villager.Trade != EnumTrade.Forager && Villager.Trade != EnumTrade.Trader && Villager.Trade != EnumTrade.Courier)
+            if (Villager != null && !ForagesWhenIdle(Villager.Trade))
             {
                 return loose && !InPlayerClaim(pos) && WorthTaking(block, pos);
             }
@@ -289,7 +293,7 @@ namespace FoundriesFrontiers
         /// </summary>
         private bool GrassWanted()
         {
-            if (Villager == null || (Villager.Trade != EnumTrade.Forager && Villager.Trade != EnumTrade.Trader && Villager.Trade != EnumTrade.Courier)) return false;
+            if (Villager == null || (!ForagesWhenIdle(Villager.Trade))) return false;
             if (entity.RightHandItemSlot?.Itemstack?.Collectible?.Tool != EnumTool.Knife) return false;
             if (Villager.IsCarrying && Villager.CarriedStack.Collectible?.Code?.Path != "drygrass") return false;
 

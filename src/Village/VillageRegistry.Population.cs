@@ -465,6 +465,9 @@ namespace FoundriesFrontiers
             public readonly Dictionary<EnumTrade, float> Share = new Dictionary<EnumTrade, float>();
             public readonly Dictionary<EnumTrade, int> Count = new Dictionary<EnumTrade, int>();
             public readonly HashSet<FFVillager> Workers = new HashSet<FFVillager>();
+
+            /// <summary>Trades kept at one by a FromAdults floor whatever the shares say.</summary>
+            public readonly HashSet<EnumTrade> Floored = new HashSet<EnumTrade>();
             public int Adults;
 
             public int TargetOf(EnumTrade t) => Target.TryGetValue(t, out int n) ? n : 0;
@@ -579,13 +582,20 @@ namespace FoundriesFrontiers
                 // One herbalist from Wounds.HerbalistFromAdults adults (E14): the rows above take
                 // every adult at tier 2 and the share alone almost never came out above zero, so
                 // no village wanted an infirmary and one that had built it lost its herbalist.
-                bool herbalistNeeded = trade == EnumTrade.Healer && FFConfig.Current.Wounds.Enabled
+                // The clothier and leatherworker (E7a) the same way, from their rows' FromAdults.
+                int floorFrom = trade == EnumTrade.Healer ? (FFConfig.Current.Wounds.Enabled ? FFConfig.Current.Wounds.HerbalistFromAdults : 0)
+                    : (trade == EnumTrade.Clothier || trade == EnumTrade.Tanner) && !FFConfig.Current.Clothes.Enabled ? 0
+                    // A smith with no metal to work has nothing to do (the tier gate says the same).
+                    : trade == EnumTrade.Smith && !CanGetMetal(v) ? 0
+                    : entry.FromAdults ?? 0;
+                bool floorNeeded = floorFrom > 0
                     && entry.MaxCountAt(v.Tier) > 0
                     // Kept down to two fewer, so a death or a caravan's return does not move the
                     // herbalist out and back again around the line.
-                    && plan.Adults >= FFConfig.Current.Wounds.HerbalistFromAdults - (plan.CountOf(EnumTrade.Healer) > 0 ? 2 : 0);
+                    && plan.Adults >= floorFrom - (plan.CountOf(trade) > 0 ? 2 : 0);
+                if (floorNeeded) plan.Floored.Add(trade);
                 want = Math.Min(want, Math.Max(0, left));
-                if (courierNeeded || herbalistNeeded) want = Math.Max(want, 1);
+                if (courierNeeded || floorNeeded) want = Math.Max(want, 1);
                 left -= want;
 
                 plan.Order.Add(trade);
@@ -660,20 +670,43 @@ namespace FoundriesFrontiers
                 {
                     to = EnumTrade.Farmer;
                     // In a famine whoever farms best goes, not whoever is most spare.
-                    who = PickMovable(v, plan, t => !IsFoodTrade(t), allowLastBuilder: plan.Adults <= 2,
+                    // Not from a floored trade: the floor would take someone back the day the
+                    // village is fed, and a farmer would follow out a day later.
+                    who = PickMovable(v, plan, t => !IsFoodTrade(t) && !plan.Floored.Contains(t), allowLastBuilder: plan.Adults <= 2,
                                       to: EnumTrade.Farmer, aptitudeFirst: true);
                 }
             }
             else
             {
-                EnumTrade? under = null;
-                int deficit = 0;
+                // A floored trade with nobody in it first. Floors run the targets past the
+                // adults, so once one is staffed the trade it was taken from is short and,
+                // with nobody spare anywhere, the rest of the floors would never be reached.
+                // Each empty floor in turn; one nobody can be moved to does not block the rest,
+                // nor the ordinary moves below. A donor is someone over target, food trades
+                // included, or one of at least two in a trade at target: never the last
+                // woodcutter while a farmer stands spare.
                 foreach (EnumTrade t in plan.Order)
                 {
-                    int d = plan.TargetOf(t) - plan.CountOf(t);
-                    if (d > deficit) { deficit = d; under = t; }
+                    if (!plan.Floored.Contains(t) || plan.CountOf(t) != 0) continue;
+                    EnumTrade floor = t;
+                    FFVillager pick = PickMovable(v, plan, to: floor, aptitudeFirst: false, allowLastBuilder: false, fromOk:
+                        f => f != floor && f != EnumTrade.Courier && !plan.Floored.Contains(f)
+                             && (plan.CountOf(f) - plan.TargetOf(f) >= 1
+                                 || (!IsFoodTrade(f) && plan.CountOf(f) >= 2 && plan.CountOf(f) - plan.TargetOf(f) >= 0))
+                             && !(plan.Adults <= 2 && IsFoodTrade(f)));
+                    if (pick != null) { to = floor; who = pick; break; }
                 }
-                if (under != null)
+
+                EnumTrade? under = null;
+                int deficit = 0;
+                if (to == null)
+                    foreach (EnumTrade t in plan.Order)
+                    {
+                        if (plan.Floored.Contains(t) && plan.CountOf(t) == 0) continue;   // tried above
+                        int d = plan.TargetOf(t) - plan.CountOf(t);
+                        if (d > deficit) { deficit = d; under = t; }
+                    }
+                if (to == null && under != null)
                 {
                     to = under;
                     // A village of one or two does not take its food grower off food when it
@@ -682,11 +715,10 @@ namespace FoundriesFrontiers
                     // Loads waiting on piles with no courier are outside the ledger until
                     // fetched, and a village whose every trade is at target has nobody spare:
                     // then anyone not on food may be taken, once, until the piles are clear.
-                    bool fetchPiles = (under.Value == EnumTrade.Courier && PilesWaiting(v))
-                        || (under.Value == EnumTrade.Healer && plan.CountOf(EnumTrade.Healer) == 0);
+                    bool fetchPiles = under.Value == EnumTrade.Courier && PilesWaiting(v);
                     who = PickMovable(v, plan, to: under.Value, aptitudeFirst: false, fromOk:
                         t => (fetchPiles
-                                ? t != under.Value && t != EnumTrade.Courier && !IsFoodTrade(t) && plan.CountOf(t) - plan.TargetOf(t) >= 0
+                                ? t != under.Value && t != EnumTrade.Courier && !IsFoodTrade(t) && !plan.Floored.Contains(t) && plan.CountOf(t) - plan.TargetOf(t) >= 0
                                 : plan.CountOf(t) - plan.TargetOf(t) >= 1)
                              && !(plan.Adults <= 2 && IsFoodTrade(t)),
                         allowLastBuilder: false);

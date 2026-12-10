@@ -26,29 +26,45 @@ namespace FoundriesFrontiers
         /// <summary>The straw beds standing in the village's finished infirmaries, loaded.</summary>
         /// <param name="loadedOnly">False for the planner and the tier gate: an infirmary in an unloaded chunk still stands.</param>
         public List<BlockPos> InfirmaryBeds(Village v, bool loadedOnly = true)
+            => WorkshopStations(v, EnumTrade.Healer, "strawbedding", loadedOnly);
+
+        /// <summary>
+        /// Trades whose station is a common block a player may well have in a house (straw
+        /// bedding, a mannequin, a tool rack), so only one standing in a finished workshop of
+        /// the trade counts, for the planner, the tier gate and the work itself.
+        /// </summary>
+        public static bool StationOnlyInWorkshop(EnumTrade t)
+            => t == EnumTrade.Healer || t == EnumTrade.Clothier || t == EnumTrade.Tanner;
+
+        /// <summary>The trade's stations standing in its finished workshops, optionally only one block-code fragment.</summary>
+        /// <param name="loadedOnly">False for the planner and the tier gate: a workshop in an unloaded chunk still stands.</param>
+        public List<BlockPos> WorkshopStations(Village v, EnumTrade trade, string fragment = null, bool loadedOnly = true)
         {
-            var beds = new List<BlockPos>();
-            if (v?.Facilities == null) return beds;
+            var found = new List<BlockPos>();
+            if (v?.Facilities == null) return found;
             BuildingCatalogue catalogue = Buildings;
             var ba = sapi.World.BlockAccessor;
             foreach (VillageFacility f in v.Facilities)
             {
-                if (f.Kind != EnumFacilityKind.Workstation || f.Serves != EnumTrade.Healer) continue;
-                if (f.BlockCode == null || !f.BlockCode.Contains("strawbedding")) continue;
-                bool inInfirmary = false;
+                if (f.Kind != EnumFacilityKind.Workstation || f.Serves != trade || f.BlockCode == null) continue;
+                if (fragment != null && !f.BlockCode.Contains(fragment)) continue;
+                bool inWorkshop = false;
                 foreach (VillageBuildSite s in v.BuildSites)
                 {
                     if (s.State != EnumBuildState.Done || !Inside(s, f.X, f.Z)) continue;
                     BuildingManifest m = catalogue?.Get(s.PlanCode)?.Manifest;
-                    if (m != null && m.Need == EnumBuildingNeed.Workshop && m.Houses == EnumTrade.Healer) { inInfirmary = true; break; }
+                    if (m != null && m.Need == EnumBuildingNeed.Workshop && m.Houses == trade) { inWorkshop = true; break; }
                 }
-                if (!inInfirmary) continue;
+                if (!inWorkshop) continue;
                 var pos = new BlockPos(f.X, f.Y, f.Z, 0);
-                if (ba.GetChunkAtBlockPos(pos) == null) { if (!loadedOnly) beds.Add(pos); continue; }
-                if (ba.GetBlock(pos)?.Code?.Path?.Contains("strawbedding") != true) continue;
-                beds.Add(pos);
+                if (ba.GetChunkAtBlockPos(pos) == null) { if (!loadedOnly) found.Add(pos); continue; }
+                // Still the block the facility was: by its first code part, so a turned rack still counts.
+                string first = f.BlockCode.Contains(":") ? f.BlockCode.Substring(f.BlockCode.IndexOf(':') + 1) : f.BlockCode;
+                first = first.Split('-')[0];
+                if (ba.GetBlock(pos)?.Code?.Path?.StartsWith(first) != true) continue;
+                found.Add(pos);
             }
-            return beds;
+            return found;
         }
 
         /// <summary>Whether the village has an infirmary standing with a grown, loaded herbalist (Healer) who is not leaving.</summary>

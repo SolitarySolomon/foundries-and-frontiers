@@ -518,7 +518,8 @@ namespace FoundriesFrontiers
         /// A trade as people read it. The enum name stays the save format (entity codes end in
         /// it), so a trade renamed for players is renamed here: the Healer is the herbalist.
         /// </summary>
-        public static string TradeLabel(EnumTrade t) => t == EnumTrade.Healer ? "herbalist" : t.ToString().ToLowerInvariant();
+        public static string TradeLabel(EnumTrade t)
+            => t == EnumTrade.Healer ? "herbalist" : t == EnumTrade.Tanner ? "leatherworker" : t.ToString().ToLowerInvariant();
 
         /// <summary>Personal name, shown on the nametag and used in the village event log.</summary>
         public string GivenName
@@ -1168,6 +1169,10 @@ namespace FoundriesFrontiers
                 }
 
                 var stack = new ItemStack(item);
+                // New clothes. A garment with no condition is given a random 0 to 0.4 by the game
+                // the first time its warmth is read in a real slot (CollectibleBehaviorWearable.
+                // ensureConditionExists), as if found worn out.
+                stack.Attributes.SetFloat("condition", 1f);
                 var source = new DummySlot(stack);
 
                 // Let the gear inventory decide which slot a garment belongs in rather than

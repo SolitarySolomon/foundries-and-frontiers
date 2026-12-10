@@ -268,7 +268,7 @@ namespace FoundriesFrontiers
             }
             // A herbalist's station is a straw bed in an infirmary: straw bedding a player laid
             // on a barn floor is not one, and counting it meant the infirmary was never built.
-            bool station = trade == EnumTrade.Healer ? InfirmaryBeds(v, loadedOnly: false).Count > 0 : HasStationFor(v, trade);
+            bool station = StationOnlyInWorkshop(trade) ? WorkshopStations(v, trade, loadedOnly: false).Count > 0 : HasStationFor(v, trade);
             if (station || (trade == EnumTrade.Smith && SmithAnvilStanding(v) != null)) { why = "there is a " + name + " station already"; return 0; }
             if (trade == EnumTrade.Smith && !CanGetMetal(v))
             {

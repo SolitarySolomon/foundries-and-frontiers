@@ -661,6 +661,26 @@
       "maxPerVillage": 1
     },
     {
+      "code": "tailorshop",
+      "name": "Tailor's Shop",
+      "need": "Workshop",
+      "houses": "Clothier",
+      "cultures": [],
+      "tier": 2,
+      "quality": 2,
+      "maxPerVillage": 1
+    },
+    {
+      "code": "leatherworks",
+      "name": "Leatherworks",
+      "need": "Workshop",
+      "houses": "Tanner",
+      "cultures": [],
+      "tier": 2,
+      "quality": 2,
+      "maxPerVillage": 1
+    },
+    {
       "code": "villagehearth",
       "name": "Village Hearth",
       "need": "Amenity",
