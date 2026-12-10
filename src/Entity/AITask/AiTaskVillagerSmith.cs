@@ -9,7 +9,8 @@ namespace FoundriesFrontiers
     /// The smith at work (E6): walk to the village's anvil, hammer at it, and finish one metal
     /// tool, which is paid for from the ledger and put on the rack. Ends after each tool, so
     /// the AI manager can offer something more urgent between them. Only for a tool somebody
-    /// needs (VillageRegistry.NextSmithJob): bare hands first, then an upgrade.
+    /// needs (VillageRegistry.NextSmithJob): bare hands first, then an upgrade. With no tool
+    /// wanted, a piece of a guard's armour (VillageRegistry.Armour), into the armour store.
     /// The time at the anvil is authored (Villager.SmithSecPerTool), scaled by the smith's pace.
     /// </summary>
     public class AiTaskVillagerSmith : FFTaskBase
@@ -18,7 +19,7 @@ namespace FoundriesFrontiers
         protected override float ObservedRangeBlocks => -1f;
 
         private BlockPos anvil;
-        private EnumTrade? job;
+        private bool job;
         private double startedAt, arrivedAt, nextHit, standDownUntil;
 
         public AiTaskVillagerSmith(EntityAgent entity, JsonObject taskConfig, JsonObject aiConfig)
@@ -36,22 +37,26 @@ namespace FoundriesFrontiers
             if (!VillageRegistry.HasHammer(Villager)) return false;
             if (CachedRegistry.SmithToolsLeftToday(v) <= 0) return false;
             if (CachedRegistry.SmithStation(v) == null) return false;
-            return CachedRegistry.NextSmithJob(v, out _) != null;
+            return HasWork(v);
         }
 
         protected override void OnStart()
         {
             Village v = Home;
             anvil = v == null ? null : CachedRegistry.SmithStation(v);
-            job = v == null ? null : CachedRegistry.NextSmithJob(v, out _);
+            job = v != null && HasWork(v);
             startedAt = Now;
             arrivedAt = -1;
-            if (anvil == null || job == null) { standDownUntil = Now + 60; anvil = null; return; }
+            if (anvil == null || !job) { standDownUntil = Now + 60; anvil = null; return; }
 
             BlockPos stand = Beside(anvil);
             if (stand == null) { standDownUntil = Now + 300; anvil = null; return; }
             Villager.OrderGoto(stand, MoveSpeeds.Walk);
         }
+
+        /// <summary>A tool somebody needs, or else a guard's armour (VillageRegistry.Armour): tools first.</summary>
+        private bool HasWork(Village v)
+            => CachedRegistry.NextSmithJob(v, out _) != null || CachedRegistry.NextArmourJob(v) != null;
 
         /// <summary>A spot beside the anvil a person can stand on, on its own floor.</summary>
         private BlockPos Beside(BlockPos at)
@@ -68,7 +73,7 @@ namespace FoundriesFrontiers
         protected override bool OnTick(float dt)
         {
             Village v = Home;
-            if (v == null || anvil == null || job == null) return false;
+            if (v == null || anvil == null || !job) return false;
             if (CurrentPhase() != EnumDayPhase.Work) return false;
 
             double dx = entity.Pos.X - (anvil.X + 0.5), dz = entity.Pos.Z - (anvil.Z + 0.5);
@@ -119,6 +124,19 @@ namespace FoundriesFrontiers
                     standDownUntil = Now + 300;
                 }
             }
+            else if (CachedRegistry.NextArmourJob(v) is Item piece)
+            {
+                if (CachedRegistry.SmithMakeArmour(v, piece, out string outcome))
+                {
+                    WearHammer();
+                    FFLog.VillageVerbose(v, FFLog.Cat.Work, "{0} at the anvil: {1}.", Villager.LogName, outcome);
+                }
+                else
+                {
+                    FFLog.VillageOnChange(v, FFLog.Cat.Work, "smith", outcome, "{0}'s smith cannot work: {1}.", v.Name, outcome);
+                    standDownUntil = Now + 300;
+                }
+            }
             return false;
         }
 
@@ -135,7 +153,7 @@ namespace FoundriesFrontiers
         {
             entity.AnimManager?.StopAnimation("smith");
             anvil = null;
-            job = null;
+            job = false;
         }
 
         public override string DebugLabel() => anvil == null ? "smith" : "smith: at the anvil";

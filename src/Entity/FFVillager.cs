@@ -485,6 +485,7 @@ namespace FoundriesFrontiers
         public override void Die(EnumDespawnReason reason = EnumDespawnReason.Death, DamageSource damageSourceForDeath = null)
         {
             if (MountedOn != null && World?.Side == EnumAppSide.Server) TryUnmount();
+            if (reason == EnumDespawnReason.Death && Alive && World?.Side == EnumAppSide.Server) DropArmour();
             base.Die(reason, damageSourceForDeath);
         }
 

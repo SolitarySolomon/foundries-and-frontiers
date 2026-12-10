@@ -1119,8 +1119,17 @@ Nothing in Phase D can place a building until this exists.
       asleep, for any kind the game spawns as hostile, inside the claim and within 4 blocks of
       their height, and takes it on through `ffreact`; one they fail to reach three times is
       let be for five minutes. By day they walk between the lights. **Not built:** posts,
-      archers (no ranged work), gear from the smith (they fetch a spear off the rack like any
-      tool), a garrison raised after an attack.
+      archers (no ranged work), a garrison raised after an attack.
+      *0.37.0: armour from the smith* (`VillageRegistry.Armour.cs`, `FFVillager.Armour.cs`).
+      With no worker needing a tool, the smith makes chain armour (head, body, legs) in the
+      metal the tier allows a guard's spear, priced from the game's grid recipe in two pools
+      (chain in metal, the leather jerkin in cloth; a copper body is about 88 metal and 42
+      cloth by the recipe, not measured in game), one piece a day (`Guards.ArmourPiecesPerDay`,
+      authored), into an armour store of whole stacks. Guards walk to the storehouse to put
+      it on. The game applies armour to players only, so its reduction
+      (`ModSystemWearableStats.handleDamaged`) is reproduced on the villager's health
+      `onDamaged`, without shields, clothing tear or the walk speed penalty. A guard who
+      changes trade or leaves hands the armour back; one who dies drops it.
 - [x] **E13 · Death and attrition:** a killed villager is removed from the roster, their bed
       and workstation freed, their trade knowledge potentially lost. Feeds decline.
       *0.29.0.* Leaving the roster and the plot rolls on death was already there. Added:

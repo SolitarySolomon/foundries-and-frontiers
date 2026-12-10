@@ -1026,6 +1026,10 @@ namespace FoundriesFrontiers
                 foreach (CourierPile p in v.Piles) stacks += p.Stacks?.Count ?? 0;
                 sb.AppendLine("Piles      " + v.Piles.Count + " waiting for the courier, " + stacks + " stack(s)");
             }
+            if ((v.ArmourStore?.Count ?? 0) > 0)
+            {
+                sb.AppendLine("Armour     " + v.ArmourStore.Count + " piece(s) in store for the guards");
+            }
             sb.AppendLine("Roster     " + v.MemberIds.Count + " total, "
                           + reg.LoadedMembers(v.Id).Count + " loaded");
 

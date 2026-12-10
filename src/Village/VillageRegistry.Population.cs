@@ -197,6 +197,8 @@ namespace FoundriesFrontiers
             who.CancelGoto();
             AiTaskVillagerDepart.SetDestination(who, x, z);
             who.IsLeaving = true;
+            string armourNote = ReturnArmour(v, who);
+            if (armourNote != "") FFLog.Village(v, FFLog.Cat.People, "{0} left their armour behind{1}.", NameOf(who), armourNote.Replace(", and handed back", ":"));
             Leave(who);
 
             FFLog.Village(v, FFLog.Cat.People, "{0} ({1}) is leaving {2}: {3}.",
@@ -776,6 +778,7 @@ namespace FoundriesFrontiers
                 }
                 who.GiveTool(null);
             }
+            if (FFVillager.IsGuard(from) && !FFVillager.IsGuard(to)) toolNote += ReturnArmour(v, who);
 
             // D6: what they are trained in stays with them, and practice starts today.
             EnumTrade trained = who.TrainedTrade;

@@ -384,6 +384,12 @@ namespace FoundriesFrontiers
         /// <summary>Loads left far from the stores for the courier (VillageRegistry.Courier). Not in the ledger.</summary>
         [JsonProperty] public List<CourierPile> Piles = new List<CourierPile>();
 
+        /// <summary>Guard armour the smith has made and nobody wears yet, as whole ItemStack bytes, wear kept (VillageRegistry.Armour).</summary>
+        [JsonProperty] public List<string> ArmourStore = new List<string>();
+
+        /// <summary>The day the smith last made armour, and how many pieces that day (Guards.ArmourPiecesPerDay).</summary>
+        [JsonProperty] public int ArmourDay = -1, ArmourMadeToday;
+
         /// <summary>Each player's credit with this village at its trader's stall (E19), by player uid. Never negative.</summary>
         [JsonProperty] public Dictionary<string, float> PlayerTabs = new Dictionary<string, float>();
 

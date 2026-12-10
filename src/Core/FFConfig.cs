@@ -944,6 +944,22 @@ namespace FoundriesFrontiers
             [JsonProperty] public bool Enabled = true;
             [JsonProperty] public float WatchIntervalSec = 3f;
             [JsonProperty] public float WatchRangeBlocks = 24f;
+
+            /// <summary>The smith makes armour for guards, and guards wear it (VillageRegistry.Armour).</summary>
+            [JsonProperty] public bool ArmourFromSmith = true;
+
+            /// <summary>The armour construction made, as the game's item code has it: armor-{part}-{construction}-{metal}. Chain comes in every working metal.</summary>
+            [JsonProperty] public string ArmourConstruction = "chain";
+
+            /// <summary>Most pieces the armour store holds before the smith stops making them. Authored.</summary>
+            [JsonProperty] public int ArmourStoreCap = 6;
+
+            /// <summary>
+            /// Most armour pieces a village's smiths make in a day. Authored. A copper chain body
+            /// is about 88 metal by the recipe, and without a cap the smith could empty the store
+            /// of metal a building is waiting for in one day.
+            /// </summary>
+            [JsonProperty] public int ArmourPiecesPerDay = 1;
         }
 
         /// <summary>Street lights and the fire tender (BUILD_ORDER E9).</summary>
@@ -1539,6 +1555,10 @@ namespace FoundriesFrontiers
             Courier.Normalise();
             Guards.WatchIntervalSec = System.Math.Clamp(Guards.WatchIntervalSec, 0.5f, 60f);
             Guards.WatchRangeBlocks = System.Math.Clamp(Guards.WatchRangeBlocks, 4f, 64f);
+            if (string.IsNullOrWhiteSpace(Guards.ArmourConstruction)) Guards.ArmourConstruction = "chain";
+            Guards.ArmourConstruction = Guards.ArmourConstruction.Trim().ToLowerInvariant();
+            Guards.ArmourStoreCap = System.Math.Clamp(Guards.ArmourStoreCap, 0, 60);
+            Guards.ArmourPiecesPerDay = System.Math.Clamp(Guards.ArmourPiecesPerDay, 0, 20);
             Lights.Spacing = System.Math.Clamp(Lights.Spacing, 2, 64);
             Lights.MaxLights = System.Math.Clamp(Lights.MaxLights, 0, 500);
             Lights.PlannedPerDay = System.Math.Clamp(Lights.PlannedPerDay, 0, 100);

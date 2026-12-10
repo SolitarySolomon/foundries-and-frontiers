@@ -77,6 +77,10 @@ namespace FoundriesFrontiers
             if (woundsHooked || World?.Side != EnumAppSide.Server) return;
             var health = GetBehavior<EntityBehaviorHealth>();
             if (health == null) return;
+            // Armour first, where the engine applies a player's (ModSystemWearableStats hooks
+            // onDamaged): after the invulnerability window has refused a hit, and per tick of
+            // damage over time rather than once on the whole of it.
+            health.onDamaged += (dmg, src) => ArmourReduces(src, dmg);
             health.onDamaged += OnDamagedForWounds;
             woundsHooked = true;
         }

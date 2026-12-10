@@ -10,7 +10,24 @@ and this file wins on what is broken.
 
 ---
 
-## Status at 0.36.0 (newest; read this first)
+## Status at 0.37.0 (newest; read this first)
+
+Guard armour from the smith (E12), reviewed twice. **Not run in game.** See E12 in
+BUILD_ORDER. The smith makes chain armour for guards once no worker needs a tool, one piece
+a day, priced from the game's own chain and jerkin recipes in metal and cloth. Guards fetch
+it at the storehouse (`fffetchtool`). Armour is applied on the villager's health
+`onDamaged`, ahead of the wounds hook, with the engine's own formula; the game does this for
+players only. The store (`Village.ArmourStore`, whole stacks with their wear) holds
+`Guards.ArmourStoreCap` (6) and throws out a broken, outdated or unwanted piece only once a
+new one is paid for. `/ff village` shows it.
+Known and left: no walk speed penalty for armour; nothing reserves metal for a building the
+planner has not paid for yet (the daily cap is the brake); the store is not visible in the
+world.
+In game, check: a tier 2 village with a smith, a smithy and a spearman: the log shows the
+smith making a copper chain piece and the guard putting it on; hit the guard and watch the
+damage drop; kill one and pick up the armour.
+
+## Status at 0.36.0
 
 Two of Corey's asks after the stall, each reviewed twice. **Not run in game.**
 

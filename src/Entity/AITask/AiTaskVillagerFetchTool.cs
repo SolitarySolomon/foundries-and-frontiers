@@ -58,7 +58,10 @@ namespace FoundriesFrontiers
             // (AiTaskVillagerWork), and a builder or a guard, who never delivers, does it
             // here rather than dropping the work to walk over.
             EnumDayPhase phase = CurrentPhase();
-            if (phase != (Villager.ToolStack == null ? EnumDayPhase.Work : EnumDayPhase.Rest)) return false;
+            bool toolPhase = phase == (Villager.ToolStack == null ? EnumDayPhase.Work : EnumDayPhase.Rest);
+            // A guard's armour (VillageRegistry.Armour): any waking hour, since guarding makes nothing.
+            bool armourPhase = phase != EnumDayPhase.Sleep && FFVillager.IsGuard(Villager.Trade);
+            if (!toolPhase && !armourPhase) return false;
 
             Village village = Home;
             if (village == null) return false;
@@ -68,10 +71,13 @@ namespace FoundriesFrontiers
             if (!AiTaskVillagerReturnHome.WithinTether(village, entity.Pos.AsBlockPos)) return false;
 
             // Do not set off for something that is not there.
-            return Villager.ToolStack == null
+            return (toolPhase && ToolWaiting(village)) || (armourPhase && Registry.ArmourWaitingFor(village, Villager));
+        }
+
+        private bool ToolWaiting(Village village)
+            => Villager.ToolStack == null
                 ? Registry.RackHasToolFor(village, Villager.Trade)
                 : Registry.RackHasBetterToolFor(village, Villager);
-        }
 
         protected override void OnStart()
         {
@@ -88,7 +94,11 @@ namespace FoundriesFrontiers
             if (village == null) return false;
 
             // Somebody else took the last one while this villager was walking.
-            if (Villager.ToolStack == null ? !Registry.RackHasToolFor(village, Villager.Trade) : !Registry.RackHasBetterToolFor(village, Villager))
+            // A tool is swapped only in the phase the tool rule allows, even on a trip for armour.
+            EnumDayPhase phase = CurrentPhase();
+            bool toolPhase = phase == (Villager.ToolStack == null ? EnumDayPhase.Work : EnumDayPhase.Rest);
+            bool tool = toolPhase && ToolWaiting(village), armour = Registry.ArmourWaitingFor(village, Villager);
+            if (!tool && !armour)
             {
                 Villager.CancelGoto();
                 standDownUntil = Now + StandDownSec;
@@ -125,7 +135,12 @@ namespace FoundriesFrontiers
 
             Villager.CancelGoto();
 
-            if (!Registry.TryCollectTool(village, Villager, out string outcome))
+            string outcome = "";
+            bool got = false;
+            if (tool) got |= Registry.TryCollectTool(village, Villager, out outcome);
+            if (armour && Registry.TryDonArmour(village, Villager, out string worn)) got = true;
+            else if (armour && outcome == "") outcome = "no armour for them";
+            if (!got)
             {
                 Note("found nothing on the rack: " + outcome);
                 standDownUntil = Now + StandDownSec;
@@ -160,6 +175,6 @@ namespace FoundriesFrontiers
                 "[F&F] {0} {1}.",
                 Villager.GivenName == "" ? "#" + entity.EntityId : Villager.GivenName, what);
 
-        public override string DebugLabel() => "fetching a tool";
+        public override string DebugLabel() => FFVillager.IsGuard(Villager?.Trade ?? EnumTrade.Forager) ? "fetching a tool or armour" : "fetching a tool";
     }
 }
