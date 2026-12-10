@@ -95,6 +95,7 @@ namespace FoundriesFrontiers
         protected override bool ShouldRun()
         {
             if (Villager == null || Villager.VillageId == 0) return false;
+            if (Villager.CaravanId != 0) return false;   // away with a caravan, not lost
             if (entity.World.ElapsedMilliseconds / 1000.0 < standDownUntil) return false;
 
             // Somebody already told them where to be. That counts as a reason.

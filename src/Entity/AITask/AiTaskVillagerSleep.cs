@@ -60,6 +60,7 @@ namespace FoundriesFrontiers
         protected override bool ShouldRun()
         {
             if (Villager == null) return false;
+            if (Villager.CaravanId != 0) return false;   // on the road: the caravan keeps walking
 
             EnumDayPhase phase = Phase;
             bool bedtime = phase == EnumDayPhase.Sleep || phase == EnumDayPhase.Shelter;

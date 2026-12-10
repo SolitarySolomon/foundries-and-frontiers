@@ -82,6 +82,8 @@ namespace FoundriesFrontiers
             api.Event.OnEntitySpawn += OnEntityAppeared;
             api.Event.OnEntityDespawn += OnEntityDespawn;
             HookSpawns();
+            StartCaravans(api);
+            StartRoads(api);
         }
 
         // --- the collection --------------------------------------------------------
@@ -748,6 +750,7 @@ namespace FoundriesFrontiers
         public void Leave(FFVillager villager)
         {
             if (villager == null) return;
+            LeaveCaravan(villager);
 
             long id = villager.VillageId;
             if (id != 0)
@@ -788,6 +791,9 @@ namespace FoundriesFrontiers
         {
             if (entity is not FFVillager villager) return;
 
+            // A caravan member left behind in a chunk when the caravan went out of sight.
+            if (IsCaravanGhost(villager)) { RemoveGhost(villager); return; }
+
             long id = villager.VillageId;
             if (id == 0) return;
 
@@ -823,9 +829,12 @@ namespace FoundriesFrontiers
             if (entity is not FFVillager villager) return;
 
             long id = villager.VillageId;
-            if (id == 0) return;
+            if (id != 0) UntrackLoaded(villager, id);
 
-            UntrackLoaded(villager, id);
+            // Taken out of the world by a caravan, or a caravan member's chunk unloading.
+            // Before the village check: a caravan record knows them by caravan, not village.
+            if (CaravanDespawn(villager, reason)) return;
+            if (id == 0) return;
 
             // A chunk unloading is not leaving the village, so the roster keeps them.
             // Anything else means this villager is not coming back and the roster would
@@ -975,8 +984,9 @@ namespace FoundriesFrontiers
             var lost = new List<long>();
             foreach (long id in v.MemberIds)
             {
-                if (seen != null && seen.Contains(id))
+                if ((seen != null && seen.Contains(id)) || OnAnyCaravan(id))
                 {
+                    // Seen, or away with a caravan, which is not missing.
                     v.MemberMissedDays.Remove(id);
                     continue;
                 }
@@ -1380,6 +1390,7 @@ namespace FoundriesFrontiers
             HealWounds(v);
             TendWarmth(v, observed && !forced);
             if (!forced) TendForagerTrickle(v);   // a forced day takes no time, so nobody foraged in it
+            if (observed && !forced) ConsiderCaravan(v);
             if (observed) { PlanLights(v); FindHearths(v); RepairAnvil(v); }
             LogDaySummary(v, eaten, needed, observed, forced);
             OnNewDay?.Invoke(v);

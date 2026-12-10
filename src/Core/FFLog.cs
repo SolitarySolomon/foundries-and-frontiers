@@ -38,7 +38,7 @@ namespace FoundriesFrontiers
         public enum Cat
         {
             General, Day, Plan, Build, Plot, People, Labour, Tier, Ledger,
-            Ai, Path, Work, Claims, Perf, Heartbeat, Mark
+            Ai, Path, Work, Claims, Perf, Heartbeat, Mark, Trade
         }
 
         public enum Level { Off = 0, Info = 1, Verbose = 2 }

@@ -286,6 +286,9 @@ namespace FoundriesFrontiers
         /// <summary>The last day a smith finished a tool, or -1.</summary>
         [JsonProperty] public int LastSmithToolDay = -1;
 
+        /// <summary>The day this village's last caravan came home or was lost.</summary>
+        [JsonProperty] public int LastCaravanDay = -100000;
+
         /// <summary>E10, measured daily: loaded villagers who froze for long yesterday, beds in a sealed room, lit open ground. Not saved.</summary>
         [JsonIgnore] public int FrozeYesterday, BedsMeasured, BedsWarm, GroundMeasured, GroundLit;
 

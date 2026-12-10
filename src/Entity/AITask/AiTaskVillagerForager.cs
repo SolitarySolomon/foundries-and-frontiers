@@ -66,7 +66,8 @@ namespace FoundriesFrontiers
         /// </summary>
         protected override bool ServesTrade(EnumTrade trade)
         {
-            if (trade == EnumTrade.Forager) return true;
+            // A trader home between caravans forages (E19): they have no other work.
+            if (trade == EnumTrade.Forager || trade == EnumTrade.Trader) return true;
             return IsStoneWorkerWithoutPick(trade);
         }
 
@@ -156,7 +157,7 @@ namespace FoundriesFrontiers
 
             // A stone worker standing in only gathers stone and ore. Berries and reeds
             // are the forager's, and a quarrier picking mushrooms is not the bootstrap.
-            if (Villager != null && Villager.Trade != EnumTrade.Forager)
+            if (Villager != null && Villager.Trade != EnumTrade.Forager && Villager.Trade != EnumTrade.Trader)
             {
                 return loose && !InPlayerClaim(pos) && WorthTaking(block, pos);
             }
@@ -285,7 +286,7 @@ namespace FoundriesFrontiers
         /// </summary>
         private bool GrassWanted()
         {
-            if (Villager == null || Villager.Trade != EnumTrade.Forager) return false;
+            if (Villager == null || (Villager.Trade != EnumTrade.Forager && Villager.Trade != EnumTrade.Trader)) return false;
             if (entity.RightHandItemSlot?.Itemstack?.Collectible?.Tool != EnumTool.Knife) return false;
             if (Villager.IsCarrying && Villager.CarriedStack.Collectible?.Code?.Path != "drygrass") return false;
 

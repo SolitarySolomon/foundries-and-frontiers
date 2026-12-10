@@ -292,7 +292,7 @@ namespace FoundriesFrontiers
             var adults = new List<FFVillager>();
             foreach (FFVillager m in LoadedMembers(v.Id))
             {
-                if (m.Alive && !m.IsChild && !m.IsLeaving) adults.Add(m);
+                if (m.Alive && !m.IsChild && !m.IsLeaving && m.CaravanId == 0) adults.Add(m);
             }
             if (adults.Count < Math.Max(1, PopCfg.AdultsForBirth)) return null;
             return adults[sapi.World.Rand.Next(adults.Count)];
@@ -533,11 +533,20 @@ namespace FoundriesFrontiers
             var plan = new LabourPlan();
             foreach (FFVillager m in LoadedMembers(v.Id))
             {
-                if (m == leaveOut || !m.Alive || m.IsChild || m.IsLeaving) continue;
+                // Away with a caravan: counted from the caravan below, never moved or sent off.
+                if (m == leaveOut || !m.Alive || m.IsChild || m.IsLeaving || m.CaravanId != 0) continue;
                 plan.Workers.Add(m);
                 plan.Count[m.Trade] = plan.CountOf(m.Trade) + 1;
             }
-            plan.Adults = plan.Workers.Count + Math.Max(0, joining);
+            int away = 0;
+            Caravan out_ = CaravanFrom(v.Id);
+            if (out_ != null)
+                foreach (CaravanMember cm in out_.Members)
+                {
+                    away++;
+                    plan.Count[cm.Trade] = plan.CountOf(cm.Trade) + 1;
+                }
+            plan.Adults = plan.Workers.Count + away + Math.Max(0, joining);
 
             // Minimums and shares, first entries first, never more targets than people.
             int left = plan.Adults;
@@ -776,7 +785,7 @@ namespace FoundriesFrontiers
             double now = sapi.World.Calendar.TotalDays;
             foreach (FFVillager m in LoadedMembers(v.Id))
             {
-                if (m.IsChild || m.TrainedTrade == m.Trade) continue;
+                if (m.IsChild || m.TrainedTrade == m.Trade || m.CaravanId != 0) continue;
                 double since = m.TradeSinceDay;
                 if (since >= 0 && now - since < Aptitude.DaysToRetrain) continue;
                 EnumTrade was = m.TrainedTrade;

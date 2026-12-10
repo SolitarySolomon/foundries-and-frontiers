@@ -1160,7 +1160,23 @@ Nothing in Phase D can place a building until this exists.
       or clay is slow rather than shut out; foragers are capped by tier with
       `TradeShare.MaxCountByTier` (4, 4, 3, 2, 2, 1). Authored numbers. Four foragers is 0.4
       metal a day: about 15 days for a copper pickaxe, 50 for the smithy's anvil.
-- [ ] **E19 · Caravans and traders (Corey, December 2026, pulled forward from 1.1 and G8):**
+- [~] **E19 · Caravans and traders (Corey, December 2026, pulled forward from 1.1 and G8):**
+      *0.33.0, built:* caravans village to village (`VillageRegistry.Caravans.cs`): a village
+      of `Caravans.MinTier` or more, short of a pool (under half of `WantPerHead` per head),
+      buys from the nearest village in `TradeRangeBlocks` with it to spare (over one and a half
+      times), paying in its own surplus at the seller's scarcity prices, if the buyer thinks it
+      fair by its own. One or two traders (the Trader trade, foraging at home, else spare
+      hands by the labour plan) and guards (always leaving one home) carry the payment out and
+      the goods home. Out of every player's range they are saved entities and the record walks
+      on at the pace measured while watched; near a player they are put back, with new entity
+      ids and the roster following. A member killed drops what they carried. Worn routes
+      (`VillageRegistry.Roads.cs`): more than 5 trips a dirt path, more than 10 a stone road
+      paid from surplus, cut through hills (open cut to 3 deep, a 3 high tunnel past that),
+      natural ground only, round claims, water, ore and anything built, `RoadsForm` off to stop
+      it. `/ff village caravans [send [id]]`. *Not built yet:* boats (the game's boat takes
+      steering from any passenger in the driving seat, checked, so a villager can paddle a
+      raft), the player's trader stall with barter and coin, guards guarding on the road
+      (they fight back when attacked), lit tunnels.
       most villages will have no ore or clay under them, and scarcity is only worth having
       if there is a way to trade across it. Decided:
       *Travel: walk when seen.* A caravan is real villagers wherever a player has the ground

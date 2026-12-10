@@ -92,6 +92,13 @@ namespace FoundriesFrontiers
             set => WatchedAttributes.SetBool(AttrLeaving, value);
         }
 
+        /// <summary>The caravan this villager is away with (E19), or 0. Saved with the entity.</summary>
+        public long CaravanId
+        {
+            get => WatchedAttributes.GetLong("ffCaravan", 0);
+            set { if (value == 0) WatchedAttributes.RemoveAttribute("ffCaravan"); else WatchedAttributes.SetLong("ffCaravan", value); }
+        }
+
         /// <summary>Days since birth, or -1 for somebody who was never born here.</summary>
         public double AgeDays
         {

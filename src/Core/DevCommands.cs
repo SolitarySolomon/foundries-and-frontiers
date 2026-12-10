@@ -276,6 +276,13 @@ namespace FoundriesFrontiers
                         .WithArgs(sapi.ChatCommands.Parsers.OptionalInt("id", 0))
                         .HandleWith(args => OnVillageGate(sapi, args))
                     .EndSubCommand()
+                    .BeginSubCommand("caravans")
+                        .WithDescription("Caravans out from every village, or send one now. /ff village caravans [send [id]]")
+                        .RequiresPlayer()
+                        .WithArgs(sapi.ChatCommands.Parsers.OptionalWord("action"),
+                                  sapi.ChatCommands.Parsers.OptionalInt("id", 0))
+                        .HandleWith(args => OnVillageCaravans(sapi, args))
+                    .EndSubCommand()
                     .BeginSubCommand("freejobs")
                         .WithDescription("Let the village move its loaded villagers between jobs, including ones placed by /ff spawn. /ff village freejobs [id]")
                         .RequiresPlayer()
@@ -1856,6 +1863,23 @@ namespace FoundriesFrontiers
             Village v = LedgerTarget(sapi, args, (int)args[0], out string error);
             if (v == null) return TextCommandResult.Error(error);
             return TextCommandResult.Success("--- " + v.Name + " ---" + System.Environment.NewLine + Registry(sapi).DescribeTier(v));
+        }
+
+        private static TextCommandResult OnVillageCaravans(ICoreServerAPI sapi, TextCommandCallingArgs args)
+        {
+            VillageRegistry reg = Registry(sapi);
+            string action = args[0] as string;
+            if (string.Equals(action, "send", System.StringComparison.OrdinalIgnoreCase))
+            {
+                Village v = LedgerTarget(sapi, args, (int)args[1], out string error);
+                if (v == null) return TextCommandResult.Error(error);
+                return TextCommandResult.Success(v.Name + ": " + reg.ConsiderCaravan(v, force: true));
+            }
+            var lines = new System.Collections.Generic.List<string>();
+            if (reg.Caravans.Count == 0) lines.Add("No caravans are out.");
+            foreach (Caravan c in reg.Caravans) lines.Add(reg.DescribeCaravan(c));
+            lines.Add(reg.DescribeRoutes());
+            return TextCommandResult.Success(string.Join(System.Environment.NewLine, lines));
         }
 
         private static TextCommandResult OnVillageFreeJobs(ICoreServerAPI sapi, TextCommandCallingArgs args)

@@ -369,6 +369,13 @@
 						priorityForCancel: 1.9
 					},
 					{
+						// Away with a caravan (E19): walking the route. Below being attacked,
+						// so guards fight and traders run; above sleep, the tether and every job.
+						code: "ffcaravan",
+						priority: 1.88,
+						priorityForCancel: 1.88
+					},
+					{
 						// Bedtime outranks the tether: a villager caught outside at dusk
 						// should be heading for their own bed, not for the village centre.
 						code: "ffsleep",

@@ -44,6 +44,7 @@ namespace FoundriesFrontiers
         [JsonProperty] public WorldgenConfig Worldgen = new WorldgenConfig();
         [JsonProperty] public LightConfig Lights = new LightConfig();
         [JsonProperty] public GuardConfig Guards = new GuardConfig();
+        [JsonProperty] public CaravanConfig Caravans = new CaravanConfig();
 
         /// <summary>
         /// Tier gates (BUILD_ORDER E1): what a village shows before it moves up a tier on its
@@ -283,6 +284,8 @@ namespace FoundriesFrontiers
                 // About one guard in ten people (E12). Spearmen until the smith can make swords.
                 new TradeShare { Trade = "Spearman",   MinTier = 2, MaxTier = 3, Min = 0, Share = 0.1f },
                 new TradeShare { Trade = "Swordsman",  MinTier = 4, Min = 0, Share = 0.1f },
+                // Caravans (E19). Without one the caravan takes a forager or a spare hand.
+                new TradeShare { Trade = "Trader",     MinTier = 2, Min = 0, Share = 0.05f, MaxCountByTier = new[] { 0, 0, 1, 2, 2, 2 } },
             };
         }
 
@@ -742,6 +745,104 @@ namespace FoundriesFrontiers
 
             /// <summary>Whether villagers take the game's own freeze damage, as a player does with harsh winters on.</summary>
             [JsonProperty] public bool FreezeDamage = false;
+        }
+
+        /// <summary>
+        /// Caravans between villages (BUILD_ORDER E19). Every number here is authored, not
+        /// measured, except the walking pace, which each caravan measures for itself while
+        /// someone watches it and uses from then on.
+        /// </summary>
+        public class CaravanConfig
+        {
+            [JsonProperty] public bool Enabled = true;
+
+            /// <summary>
+            /// Whether routes travelled often wear paths and then roads (and cut through hills).
+            /// Off for players who do not want the ground between villages changed; caravans
+            /// still trade and walk.
+            /// </summary>
+            [JsonProperty] public bool RoadsForm = true;
+
+            /// <summary>Trips along a route before it wears a dirt path, and before it is a road.</summary>
+            [JsonProperty] public int TripsForPath = 5;
+            [JsonProperty] public int TripsForRoad = 10;
+
+            /// <summary>The farthest apart, centre to centre, two villages trade. About three worldgen cells.</summary>
+            [JsonProperty] public int TradeRangeBlocks = 2300;
+
+            /// <summary>The lowest tier that sends caravans.</summary>
+            [JsonProperty] public int MinTier = 1;
+
+            /// <summary>Days a village waits after a caravan comes home before sending another.</summary>
+            [JsonProperty] public int DaysBetween = 3;
+
+            [JsonProperty] public int MaxTraders = 2;
+            [JsonProperty] public int MaxGuards = 2;
+
+            /// <summary>What one trader carries at most, in pool units.</summary>
+            [JsonProperty] public float LoadPerTrader = 20f;
+
+            /// <summary>
+            /// Off screen pace until a caravan has walked where someone could see it and
+            /// measured its own. Blocks per real second.
+            /// </summary>
+            [JsonProperty] public float DefaultBlocksPerSec = 1.5f;
+
+            /// <summary>
+            /// A caravan is put into the world when a player is this close to it and the
+            /// ground there is loaded, and taken out again past this plus 32.
+            /// </summary>
+            [JsonProperty] public int SeenRangeBlocks = 96;
+
+            /// <summary>
+            /// How much of each pool a village wants per head before it calls itself short
+            /// (under half of it) or has some to sell (over one and a half times it).
+            /// </summary>
+            [JsonProperty(ObjectCreationHandling = ObjectCreationHandling.Replace)]
+            public Dictionary<string, float> WantPerHead = new Dictionary<string, float>
+            {
+                ["Food"] = 6f, ["Wood"] = 6f, ["Stone"] = 6f, ["Clay"] = 3f, ["Metal"] = 2f, ["Cloth"] = 1f, ["Earth"] = 2f
+            };
+
+            /// <summary>
+            /// What a unit of each pool is worth where it is neither short nor plentiful. Scaled
+            /// by scarcity at each village (want over stock, between a quarter and four times).
+            /// </summary>
+            [JsonProperty(ObjectCreationHandling = ObjectCreationHandling.Replace)]
+            public Dictionary<string, float> BaseValue = new Dictionary<string, float>
+            {
+                ["Food"] = 1f, ["Wood"] = 0.5f, ["Stone"] = 0.5f, ["Clay"] = 1f, ["Metal"] = 4f, ["Cloth"] = 2f, ["Earth"] = 0.25f
+            };
+
+            public void Normalise()
+            {
+                TripsForPath = System.Math.Clamp(TripsForPath, 1, 1000);
+                TripsForRoad = System.Math.Clamp(TripsForRoad, TripsForPath, 1000);
+                TradeRangeBlocks = System.Math.Clamp(TradeRangeBlocks, 64, 20000);
+                MinTier = System.Math.Clamp(MinTier, 0, 5);
+                DaysBetween = System.Math.Clamp(DaysBetween, 0, 365);
+                MaxTraders = System.Math.Clamp(MaxTraders, 1, 4);
+                MaxGuards = System.Math.Clamp(MaxGuards, 0, 4);
+                if (!float.IsFinite(LoadPerTrader)) LoadPerTrader = 20f;
+                LoadPerTrader = System.Math.Clamp(LoadPerTrader, 1f, 500f);
+                if (!float.IsFinite(DefaultBlocksPerSec)) DefaultBlocksPerSec = 1.5f;
+                DefaultBlocksPerSec = System.Math.Clamp(DefaultBlocksPerSec, 0.2f, 10f);
+                SeenRangeBlocks = System.Math.Clamp(SeenRangeBlocks, 32, 256);
+                WantPerHead ??= new CaravanConfig().WantPerHead;
+                BaseValue ??= new CaravanConfig().BaseValue;
+            }
+
+            public float Want(EnumVillageResource r) => Read(WantPerHead, r, 0f);
+            public float Base(EnumVillageResource r) => Read(BaseValue, r, 1f);
+
+            private static float Read(Dictionary<string, float> d, EnumVillageResource r, float fallback)
+            {
+                if (d == null) return fallback;
+                foreach (var kv in d)
+                    if (string.Equals(kv.Key, r.ToString(), System.StringComparison.OrdinalIgnoreCase))
+                        return float.IsFinite(kv.Value) && kv.Value >= 0 ? kv.Value : fallback;
+                return fallback;
+            }
         }
 
         /// <summary>The garrison (BUILD_ORDER E12).</summary>
@@ -1337,6 +1438,8 @@ namespace FoundriesFrontiers
             if (Worldgen == null) { Worldgen = new WorldgenConfig(); fixedUp.Add(nameof(Worldgen)); }
             if (Lights == null) { Lights = new LightConfig(); fixedUp.Add(nameof(Lights)); }
             if (Guards == null) { Guards = new GuardConfig(); fixedUp.Add(nameof(Guards)); }
+            if (Caravans == null) { Caravans = new CaravanConfig(); fixedUp.Add(nameof(Caravans)); }
+            Caravans.Normalise();
             Guards.WatchIntervalSec = System.Math.Clamp(Guards.WatchIntervalSec, 0.5f, 60f);
             Guards.WatchRangeBlocks = System.Math.Clamp(Guards.WatchRangeBlocks, 4f, 64f);
             Lights.Spacing = System.Math.Clamp(Lights.Spacing, 2, 64);

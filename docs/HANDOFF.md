@@ -10,7 +10,22 @@ and this file wins on what is broken.
 
 ---
 
-## Status at 0.32.0 (newest; read this first)
+## Status at 0.33.0 (newest; read this first)
+
+E19 caravans and worn roads, three review rounds. **Not run in game.** See E19 in
+BUILD_ORDER for what is built and what is not. Known and left:
+- A caravan stuck at water out of sight jumps 24 blocks on and waits five minutes: no boats yet.
+- Tunnels are unlit, so things spawn in them; torches a player put on a cut face can float.
+- While the village save is unread (`villagesTrusted` false) a caravan ghost can rejoin for that session.
+- A road sample refused between two others can let their sideways shifts jump, leaving cuttings that do not meet.
+- A caravan home out of sight retries every 5 s while no spot near the centre can be found; it never gives up.
+
+In game, check: `/ff village caravans send` at a village short of something with another
+village in range; watch the caravan leave, walk away until it is out of sight, then fly or
+ride to where `/ff village caravans` says it is and see it put back; kill a trader and pick
+up what they drop; force more than 5 trips and see the path wear.
+
+## Status at 0.32.0
 
 The smith works at a smithy's anvil (E6), tier 3 wants a smithy once metal has been held,
 the fire tender works nights, foragers bring a daily trickle of every pool but food and are

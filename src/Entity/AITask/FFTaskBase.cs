@@ -46,7 +46,7 @@ namespace FoundriesFrontiers
         /// Nobody to give a job to: a child, or somebody on their way out. Every job and
         /// the tool fetch ask this first.
         /// </summary>
-        protected bool NotAWorker => Villager == null || Villager.IsChild || Villager.IsLeaving;
+        protected bool NotAWorker => Villager == null || Villager.IsChild || Villager.IsLeaving || Villager.CaravanId != 0;
 
         /// <summary>
         /// How fast this village works today: slower while it is hungry, as a share of
