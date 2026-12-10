@@ -789,7 +789,13 @@ namespace FoundriesFrontiers
 
         private void OnEntityAppeared(Entity entity)
         {
-            if (entity is not FFVillager villager) return;
+            if (entity is not FFVillager villager)
+            {
+                CheckCaravanRaft(entity);   // a caravan raft left behind
+                return;
+            }
+            villager.LeaveStaleMount();     // before anything that might unmount it
+            CheckRaftRider(villager);       // loaded sitting on a caravan raft
 
             // A caravan member left behind in a chunk when the caravan went out of sight.
             if (IsCaravanGhost(villager)) { RemoveGhost(villager); return; }

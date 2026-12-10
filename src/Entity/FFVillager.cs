@@ -96,7 +96,15 @@ namespace FoundriesFrontiers
         public long CaravanId
         {
             get => WatchedAttributes.GetLong("ffCaravan", 0);
-            set { if (value == 0) WatchedAttributes.RemoveAttribute("ffCaravan"); else WatchedAttributes.SetLong("ffCaravan", value); }
+            set
+            {
+                if (value != 0) { WatchedAttributes.SetLong("ffCaravan", value); return; }
+                WatchedAttributes.RemoveAttribute("ffCaravan");
+                // Off the caravan: off its raft, and the oar back for their own tool.
+                LeaveStaleMount();
+                if (MountedOn?.Entity?.WatchedAttributes.GetLong("ffCaravanRaft", 0) is long r && r != 0) TryUnmount();
+                StowOar();
+            }
         }
 
         /// <summary>Days since birth, or -1 for somebody who was never born here.</summary>
@@ -673,6 +681,44 @@ namespace FoundriesFrontiers
             ItemStack tool = hands?.GetItemstack(HandTool);
             tool?.ResolveBlockOrItem(World);
             RightHandItemSlot.Itemstack = tool;
+        }
+
+        private const string AttrStowedTool = "ffStowedTool";
+
+        /// <summary>Paddling a caravan's raft (E19): an oar in hand, their own tool put away meanwhile.</summary>
+        public bool HoldingOar => WatchedAttributes.HasAttribute(AttrStowedTool);
+
+        public void HoldOar(ItemStack oar)
+        {
+            if (oar == null || HoldingOar) return;
+            ITreeAttribute stow = new TreeAttribute();
+            if (ToolStack != null) stow.SetItemstack("tool", ToolStack.Clone());
+            WatchedAttributes[AttrStowedTool] = stow;
+            ToolStack = oar;
+        }
+
+        /// <summary>The oar back in the kit and their own tool back in hand. Safe to call when not paddling.</summary>
+        public void StowOar()
+        {
+            if (!HoldingOar) return;
+            ItemStack tool = (WatchedAttributes[AttrStowedTool] as ITreeAttribute)?.GetItemstack("tool");
+            tool?.ResolveBlockOrItem(World);
+            WatchedAttributes.RemoveAttribute(AttrStowedTool);
+            ToolStack = tool;
+        }
+
+        /// <summary>
+        /// Clears a mount the engine left half made. EntityAgent.Initialize sets MountedOn from
+        /// the saved attribute before TryMount, and keeps it when the seat refuses, so the
+        /// villager believes it is seated where the seat holds nobody. Unmounting that through
+        /// TryUnmount throws (EntityBoatSeat's teleport reads the seat's null Passenger), and
+        /// the saved attribute would bring it back on every load. Both decompiled.
+        /// </summary>
+        public void LeaveStaleMount()
+        {
+            IMountableSeat on = MountedOn;
+            if (on != null && on.Passenger != this) MountedOn = null;
+            if (MountedOn == null && WatchedAttributes.HasAttribute("mountedOn")) WatchedAttributes.RemoveAttribute("mountedOn");
         }
 
         public bool IsCarrying => CarriedStack != null && CarriedStack.StackSize > 0;

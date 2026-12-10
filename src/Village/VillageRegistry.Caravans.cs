@@ -63,6 +63,7 @@ namespace FoundriesFrontiers
             api.Event.SaveGameLoaded += LoadCaravans;
             api.Event.GameWorldSave += SaveCaravans;
             api.Event.RegisterGameTickListener(OnCaravanTick, 1000);
+            StartCrossings();
         }
 
         // --- persistence -----------------------------------------------------------
@@ -323,6 +324,7 @@ namespace FoundriesFrontiers
 
             // The payment, split between the traders.
             foreach (CaravanMember m in c.Members.Where(m => !m.Guard)) m.Add(pay, cost / traders.Count);
+            PackRafts(c, v);
 
             c.Progress = 0;
             caravans.Add(c);
@@ -363,6 +365,7 @@ namespace FoundriesFrontiers
             if (home == null)
             {
                 // Nothing to go home to. Whoever is in the world stays where they are, free.
+                EndCrossing(c);
                 int lost = 0;
                 foreach (CaravanMember m in c.Members)
                 {
@@ -454,13 +457,19 @@ namespace FoundriesFrontiers
                 c.SampleDist = 0; c.SampleSec = 0;
             }
 
+            // Water: by raft, when the caravan carries any.
+            if (c.Crossing) TickCrossing(c, home, live);
+            else MaybeStartCrossing(c, home, live, prog);
+
             // Stuck: lookahead grows (CaravanTargetFor) so the pathfinder tries further on.
-            if (prog > c.BestProgress + 1) { c.BestProgress = prog; c.StuckFor = 0; }
+            if (c.Crossing) c.StuckFor = 0;
+            else if (prog > c.BestProgress + 1) { c.BestProgress = prog; c.StuckFor = 0; }
             else if (!live.Any(e => e.IsThreatened)) c.StuckFor += dt;
             c.Progress = prog;
 
             if (prog >= c.Length - 6)
             {
+                if (c.Crossing) EndCrossing(c);
                 if (c.Leg == 0) Exchange(c, home);
                 else Finish(c, home);
                 return;
@@ -508,6 +517,8 @@ namespace FoundriesFrontiers
         /// <summary>Takes every member out of the world; the record carries on.</summary>
         private void TakeOut(Caravan c, bool snapshotFirst)
         {
+            // Off any raft and the oar put away before the snapshot; the rafts packed up.
+            if (c.Crossing) EndCrossing(c);
             foreach (CaravanMember m in c.Members)
             {
                 if (sapi.World.GetEntityById(m.EntityId) is not FFVillager e || !e.Alive) continue;
@@ -839,9 +850,12 @@ namespace FoundriesFrontiers
                 try { PutBackOne(c, m, new Vec3d(home.CentreX + 0.5, y, home.CentreZ + 0.5), home); }
                 catch (Exception ex) { sapi.Logger.Error("[F&F] Caravan {0}: putting {1} back at home failed: {2}", c.Id, m.Name, ex); MemberLost(c, m, home); }
             }
+            if (c.Crossing) EndCrossing(c);
+            UnpackRafts(c, home);
             var got = new List<string>();
             foreach (CaravanMember m in c.Members)
             {
+                if (sapi.World.GetEntityById(m.EntityId) is FFVillager paddler) paddler.StowOar();
                 foreach (var kv in m.Goods)
                 {
                     if (kv.Value <= 0) continue;
@@ -863,6 +877,7 @@ namespace FoundriesFrontiers
 
         private void Lost(Caravan c, Village home)
         {
+            EndCrossing(c);
             caravans.Remove(c);
             home.LastCaravanDay = (int)sapi.World.Calendar.TotalDays;
             FFLog.Village(home, FFLog.Cat.Trade, "{0}'s caravan to {1} was lost on the road.", home.Name, Get(c.PartnerId)?.Name ?? "a village that is gone");

@@ -22,6 +22,8 @@ namespace FoundriesFrontiers
         public bool DebugLabels;
 
         private ICoreAPI api;
+        private HarmonyLib.Harmony harmony;
+        private const string HarmonyId = "foundriesfrontiers.caravanraft";
         private ICoreServerAPI sapi;
 
         public void Log(string message, params object[] args)
@@ -41,6 +43,14 @@ namespace FoundriesFrontiers
 
             // Before anything else - other systems read config during their own startup.
             FFConfig.Load(api);
+
+            // Caravan members into their own raft's seats (E19). Both sides.
+            // Once per process: single player runs both sides in one, and Dispose unpatches by id.
+            if (!HarmonyLib.Harmony.HasAnyPatches(HarmonyId))
+            {
+                harmony = new HarmonyLib.Harmony(HarmonyId);
+                CaravanRaftSeatPatch.Apply(harmony);
+            }
 
             // Must be registered on both sides - the client builds the entity too.
             api.RegisterEntity("FFVillager", typeof(FFVillager));
@@ -155,6 +165,8 @@ namespace FoundriesFrontiers
             // menu and loads another world must not have the first world's claims answer.
             if (sapi != null) LandClaims.Stop();
             if (sapi != null) FFLog.Stop();
+            harmony?.UnpatchAll(HarmonyId);
+            if (sapi != null) VillageRegistry.ServerMayBoard = null;
             base.Dispose();
         }
     }

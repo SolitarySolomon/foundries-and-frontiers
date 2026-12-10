@@ -1173,9 +1173,10 @@ Nothing in Phase D can place a building until this exists.
       (`VillageRegistry.Roads.cs`): more than 5 trips a dirt path, more than 10 a stone road
       paid from surplus, cut through hills (open cut to 3 deep, a 3 high tunnel past that),
       natural ground only, round claims, water, ore and anything built, `RoadsForm` off to stop
-      it. `/ff village caravans [send [id]]`. *Not built yet:* boats (the game's boat takes
-      steering from any passenger in the driving seat, checked, so a villager can paddle a
-      raft), the player's trader stall with barter and coin, guards guarding on the road
+      it. `/ff village caravans [send [id]]`. Rafts (0.34.0, `VillageRegistry.Crossing.cs`): one kit
+      per two people paid at departure from recipe prices, launched, boarded, paddled and
+      landed in sight, two Harmony patches on caravan-tagged rafts only. *Not built yet:* the
+      player's trader stall with barter and coin, guards guarding on the road
       (they fight back when attacked), lit tunnels.
       most villages will have no ore or clay under them, and scarcity is only worth having
       if there is a way to trade across it. Decided:

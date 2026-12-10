@@ -1,5 +1,6 @@
 using System;
 using Vintagestory.API.Common;
+using Vintagestory.API.Common.Entities;
 using Vintagestory.API.Datastructures;
 using Vintagestory.API.MathTools;
 
@@ -35,7 +36,9 @@ namespace FoundriesFrontiers
 
         protected override void OnStart()
         {
-            if (Villager.MountedOn != null) Villager.TryUnmount();
+            // Off a bed; not off their caravan's raft, which the registry seats them in.
+            if (Villager.MountedOn != null && !CachedRegistry.CrossingRole(Villager, out _, out _)) Villager.TryUnmount();
+            if (Villager.HoldingOar && !CachedRegistry.CrossingRole(Villager, out _, out _)) Villager.StowOar();
             retargetAt = 0;
             lastTarget = null;
         }
@@ -44,6 +47,25 @@ namespace FoundriesFrontiers
         {
             if (Villager == null || !CachedRegistry.OnCaravanInWorld(Villager)) return false;
             double now = entity.World.ElapsedMilliseconds / 1000.0;
+
+            // Crossing water: the paddler steers every tick, a passenger sits, anyone still
+            // ashore walks to their raft (the registry seats them when they reach it).
+            if (CachedRegistry.CrossingRole(Villager, out Entity raft, out bool paddles))
+            {
+                if (paddles) { CachedRegistry.SteerRaft(Villager); return true; }
+                if (Villager.MountedOn != null) return true;
+                if (now >= retargetAt)
+                {
+                    retargetAt = now + 3;
+                    BlockPos bank = CachedRegistry.BoardingSpot(Villager, raft);
+                    if (bank != null) Villager.OrderGoto(bank, MoveSpeeds.Walk);
+                }
+                return true;
+            }
+            // Not crossing: nobody stays on a caravan raft or keeps its oar.
+            Villager.LeaveStaleMount();
+            if (Villager.MountedOn?.Entity?.WatchedAttributes.GetLong(VillageRegistry.AttrCaravanRaft, 0) is long r && r != 0) Villager.TryUnmount();
+            if (Villager.HoldingOar) Villager.StowOar();
             if (now < retargetAt) return true;
             retargetAt = now + 3;
 

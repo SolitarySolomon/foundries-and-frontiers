@@ -10,11 +10,49 @@ and this file wins on what is broken.
 
 ---
 
-## Status at 0.33.0 (newest; read this first)
+## Status at 0.34.0 (newest; read this first)
+
+Caravans cross water by raft (E19, `src/Village/VillageRegistry.Crossing.cs`). Three review
+rounds; the first found that the raft never moved at all. **Not run in game.**
+
+- A caravan packs one raft kit (a `boat-raft` and a crude oar) per two people at departure,
+  priced per pool from the game's own grid recipes (logs from wood, rope from cloth), only
+  from surplus. The kits come home with it and go back into the store, less any raft lost.
+- In sight, deep water ahead (2 or more deep, water or saltwater, not frozen) with land on the
+  far side within 256 blocks: the rafts go in at the bank and are held there; members walk to
+  the bank and step aboard from within 4 blocks; the paddler boards first with an oar in
+  hand (own tool stowed in `ffStowedTool`), steers by setting its seat controls, and waits
+  for its passenger. A raft lands only past where it was put in, with ground straight ahead;
+  its people are set on that bank and the raft is packed. Out of sight the clock crosses water.
+- **Two Harmony patches, both limited to rafts tagged `ffCaravanRaft`** (the mod's first use of
+  Harmony, id `foundriesfrontiers.caravanraft`, applied once per process in `Start`):
+  `EntityRideableSeat.CanMount` (the game seats only players; this seats a member of that
+  caravan, on the server only while it is crossing with a seat for them, and refuses players),
+  and `MountableUtil.IsBeingControlled` (the game leaves a ridden boat's physics to the
+  rider's client, which a villager does not have; this makes the server move it). Players
+  also cannot pick up or deconstruct a caravan raft (`EntityBoat.OnInteract`,
+  `CollectibleBehaviorEntityDeconstructTool`).
+- `FFVillager.LeaveStaleMount`: the engine keeps `MountedOn` set when a saved mount is
+  refused on load, and unmounting that throws. Called first for every villager that appears.
+
+Known and left:
+- Which way the raft turns and whether both patches take effect are read from the decompile,
+  not seen. **Check the log for "could not get across the water" first** if caravans stall at rivers.
+- A give-up mid-water drops its people in the water; they swim.
+- A paddler handed the oar mid-crossing (the first died) steers from seat 1; the raft's two
+  seats are both controllable in 1.22.7's asset, so this should work.
+- Anything put in a caravan raft's accessory slot is lost when it is packed (players cannot
+  interact with one, so only another mod could put it there).
+
+In game, check: a caravan between two villages with a river between (`/ff village caravans send`),
+watch it launch, board, cross and land; `/ff village caravans` shows rafts carried; kill the
+paddler mid-river and see the passenger take over.
+
+## Status at 0.33.0
 
 E19 caravans and worn roads, three review rounds. **Not run in game.** See E19 in
 BUILD_ORDER for what is built and what is not. Known and left:
-- A caravan stuck at water out of sight jumps 24 blocks on and waits five minutes: no boats yet.
+- A caravan stuck at water out of sight jumps 24 blocks on and waits five minutes. (0.34.0: rafts in sight.)
 - Tunnels are unlit, so things spawn in them; torches a player put on a cut face can float.
 - While the village save is unread (`villagesTrusted` false) a caravan ghost can rejoin for that session.
 - A road sample refused between two others can let their sideways shifts jump, leaving cuttings that do not meet.

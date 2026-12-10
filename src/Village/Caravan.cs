@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using Newtonsoft.Json;
+using Vintagestory.API.MathTools;
 
 namespace FoundriesFrontiers
 {
@@ -68,6 +69,38 @@ namespace FoundriesFrontiers
         [JsonProperty] public float MeasuredSpeed;
 
         [JsonProperty] public double DepartedDay;
+
+        /// <summary>Raft kits carried (one raft and one oar each, two people a raft), and what they all cost, by pool.</summary>
+        [JsonProperty] public int Rafts;
+        [JsonProperty] public int RaftsAtStart;
+        [JsonProperty] public Dictionary<EnumVillageResource, float> KitCost = new Dictionary<EnumVillageResource, float>();
+
+        // A crossing in progress. Runtime only: a crossing interrupted by a restart is
+        // abandoned, its rafts removed (riders first) as left-behind copies when they load.
+        [JsonIgnore] public bool Crossing;
+        [JsonIgnore] public int CrossLeg;
+        [JsonIgnore] public double ShoreAlong, LastWaterAlong, FarAlong, CrossStartedAt;
+        /// <summary>No launch before this (seconds of world time): after a give-up or a failed launch.</summary>
+        [JsonIgnore] public double NoRaftsUntil;
+        [JsonIgnore] public double NextWaterLook;
+        [JsonIgnore] public List<long> RaftIds = new List<long>();
+        /// <summary>Member entity id to (raft entity id, seat index). Seat 0 paddles.</summary>
+        [JsonIgnore] public Dictionary<long, (long Raft, int Seat)> Seating = new Dictionary<long, (long, int)>();
+        /// <summary>Where each raft is held until everyone for it is aboard.</summary>
+        [JsonIgnore] public Dictionary<long, Vec3d> RaftAnchor = new Dictionary<long, Vec3d>();
+        [JsonIgnore] public Dictionary<long, (Vec3d At, double Since)> RaftStill = new Dictionary<long, (Vec3d, double)>();
+        /// <summary>Rafts that have reached the far side: the paddler stops.</summary>
+        [JsonIgnore] public HashSet<long> RaftAtShore = new HashSet<long>();
+        /// <summary>Where along the route each raft was put in: it has to get somewhere before it can land.</summary>
+        [JsonIgnore] public Dictionary<long, double> RaftLaunch = new Dictionary<long, double>();
+        /// <summary>When the paddler of each raft last set its controls.</summary>
+        [JsonIgnore] public Dictionary<long, double> SteeredAt = new Dictionary<long, double>();
+        [JsonIgnore] public int RaftsBeforeCrossing;
+        /// <summary>The nearest point along the route at which a raft of this crossing landed.</summary>
+        [JsonIgnore] public double LandedAt = double.MaxValue;
+        /// <summary>The far edge of the last water crossed on this leg; no launch again short of it.</summary>
+        [JsonIgnore] public double CrossedPast = -1;
+        [JsonIgnore] public int CrossedLeg = -1;
         [JsonProperty] public List<CaravanMember> Members = new List<CaravanMember>();
 
         // Runtime only.
