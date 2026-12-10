@@ -576,8 +576,16 @@ namespace FoundriesFrontiers
                     // them: keep one courier even when earlier rows have taken everyone.
                     else courierNeeded = PilesWaiting(v) && plan.Adults > 0;
                 }
+                // One herbalist from Wounds.HerbalistFromAdults adults (E14): the rows above take
+                // every adult at tier 2 and the share alone almost never came out above zero, so
+                // no village wanted an infirmary and one that had built it lost its herbalist.
+                bool herbalistNeeded = trade == EnumTrade.Healer && FFConfig.Current.Wounds.Enabled
+                    && entry.MaxCountAt(v.Tier) > 0
+                    // Kept down to two fewer, so a death or a caravan's return does not move the
+                    // herbalist out and back again around the line.
+                    && plan.Adults >= FFConfig.Current.Wounds.HerbalistFromAdults - (plan.CountOf(EnumTrade.Healer) > 0 ? 2 : 0);
                 want = Math.Min(want, Math.Max(0, left));
-                if (courierNeeded) want = Math.Max(want, 1);
+                if (courierNeeded || herbalistNeeded) want = Math.Max(want, 1);
                 left -= want;
 
                 plan.Order.Add(trade);
@@ -674,10 +682,11 @@ namespace FoundriesFrontiers
                     // Loads waiting on piles with no courier are outside the ledger until
                     // fetched, and a village whose every trade is at target has nobody spare:
                     // then anyone not on food may be taken, once, until the piles are clear.
-                    bool fetchPiles = under.Value == EnumTrade.Courier && PilesWaiting(v);
+                    bool fetchPiles = (under.Value == EnumTrade.Courier && PilesWaiting(v))
+                        || (under.Value == EnumTrade.Healer && plan.CountOf(EnumTrade.Healer) == 0);
                     who = PickMovable(v, plan, to: under.Value, aptitudeFirst: false, fromOk:
                         t => (fetchPiles
-                                ? t != EnumTrade.Courier && !IsFoodTrade(t) && plan.CountOf(t) - plan.TargetOf(t) >= 0
+                                ? t != under.Value && t != EnumTrade.Courier && !IsFoodTrade(t) && plan.CountOf(t) - plan.TargetOf(t) >= 0
                                 : plan.CountOf(t) - plan.TargetOf(t) >= 1)
                              && !(plan.Adults <= 2 && IsFoodTrade(t)),
                         allowLastBuilder: false);

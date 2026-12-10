@@ -512,7 +512,13 @@ namespace FoundriesFrontiers
 
         /// <summary>Name, trade and village, for log lines: "Alda (farmer, #3)".</summary>
         public string LogName => (GivenName == "" ? "#" + EntityId : GivenName)
-                                 + " (" + Trade.ToString().ToLowerInvariant() + ", #" + VillageId + ")";
+                                 + " (" + TradeLabel(Trade) + ", #" + VillageId + ")";
+
+        /// <summary>
+        /// A trade as people read it. The enum name stays the save format (entity codes end in
+        /// it), so a trade renamed for players is renamed here: the Healer is the herbalist.
+        /// </summary>
+        public static string TradeLabel(EnumTrade t) => t == EnumTrade.Healer ? "herbalist" : t.ToString().ToLowerInvariant();
 
         /// <summary>Personal name, shown on the nametag and used in the village event log.</summary>
         public string GivenName
@@ -817,7 +823,7 @@ namespace FoundriesFrontiers
             Culture culture = GetCulture();
             string cultureName = culture?.DisplayName ?? CultureCode;
 
-            string role = IsChild ? "child" : Trade.ToString().ToLowerInvariant();
+            string role = IsChild ? "child" : TradeLabel(Trade);
             if (IsLeaving) role += ", leaving";
             tag.SetName(name + "\n" + cultureName + " " + role);
         }

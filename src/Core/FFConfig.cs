@@ -722,6 +722,23 @@ namespace FoundriesFrontiers
 
             /// <summary>Wound at or above which a villager runs from a fight rather than standing.</summary>
             [JsonProperty] public float FleeAbove = 0.5f;
+
+            /// <summary>
+            /// Odds a killing blow is survived when the village has a standing infirmary and a
+            /// grown herbalist (the Healer trade) anywhere in it, in place of
+            /// <see cref="SavedWithHealer"/> when that is lower. Authored: what turns a raid
+            /// that costs eight people into one that costs three.
+            /// </summary>
+            [JsonProperty] public float SavedWithInfirmary = 0.8f;
+
+            /// <summary>How much faster a wound heals while its villager lies in the infirmary. Multiplies the tended rate. Authored.</summary>
+            [JsonProperty] public float InfirmaryRate = 2f;
+
+            /// <summary>Wound at or above which a villager stops work and lies up in the infirmary, if there is one. Authored.</summary>
+            [JsonProperty] public float ConvalesceAbove = 0.4f;
+
+            /// <summary>Adults from which a village of the Healer row's tier keeps one herbalist whatever the shares say. Authored.</summary>
+            [JsonProperty] public int HerbalistFromAdults = 8;
         }
 
         /// <summary>
@@ -1583,6 +1600,10 @@ namespace FoundriesFrontiers
             if (!float.IsFinite(Wounds.TendedRate) || Wounds.TendedRate < 1f) Wounds.TendedRate = 3f;
             Wounds.PaceCut = float.IsFinite(Wounds.PaceCut) ? System.Math.Clamp(Wounds.PaceCut, 0f, 0.9f) : 0.6f;
             Wounds.SavedWithHealer = float.IsFinite(Wounds.SavedWithHealer) ? System.Math.Clamp(Wounds.SavedWithHealer, 0f, 1f) : 0.6f;
+            Wounds.SavedWithInfirmary = float.IsFinite(Wounds.SavedWithInfirmary) ? System.Math.Clamp(Wounds.SavedWithInfirmary, 0f, 1f) : 0.8f;
+            Wounds.InfirmaryRate = float.IsFinite(Wounds.InfirmaryRate) ? System.Math.Clamp(Wounds.InfirmaryRate, 1f, 20f) : 2f;
+            Wounds.HerbalistFromAdults = System.Math.Clamp(Wounds.HerbalistFromAdults, 1, 1000);
+            Wounds.ConvalesceAbove = float.IsFinite(Wounds.ConvalesceAbove) ? System.Math.Clamp(Wounds.ConvalesceAbove, 0.05f, 1f) : 0.4f;
             Wounds.SavedWithout = float.IsFinite(Wounds.SavedWithout) ? System.Math.Clamp(Wounds.SavedWithout, 0f, 1f) : 0f;
             Wounds.HealerReach = System.Math.Clamp(Wounds.HealerReach, 0, 256);
             Wounds.FleeAbove = float.IsFinite(Wounds.FleeAbove) ? System.Math.Clamp(Wounds.FleeAbove, 0f, 1.01f) : 0.5f;

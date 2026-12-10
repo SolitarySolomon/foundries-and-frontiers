@@ -197,7 +197,9 @@ namespace FoundriesFrontiers
                     check.Add(true, "the store has never held the anvil's metal, so no smithy required yet");
                     continue;
                 }
-                bool has = trade == EnumTrade.Smith ? SmithStation(v) != null || SmithAnvilStanding(v) != null : HasStationFor(v, trade);
+                bool has = trade == EnumTrade.Smith ? SmithStation(v) != null || SmithAnvilStanding(v) != null
+                    : trade == EnumTrade.Healer ? InfirmaryBeds(v, loadedOnly: false).Count > 0
+                    : HasStationFor(v, trade);
                 check.Add(has, has ? "has a " + label + "'s workshop with its station" : "no " + label + "'s workshop with its station standing");
             }
 

@@ -588,6 +588,16 @@
     "front": "south"
   },
   {
+    "code": "infirmary",
+    "name": "Infirmary",
+    "need": "Workshop",
+    "cultures": [],
+    "tier": 2,
+    "quality": 2,
+    "maxPerVillage": 1,
+    "houses": "Healer"
+  },
+  {
     "code": "shelter-emberkin",
     "name": "Earth Screen",
     "need": "Housing",

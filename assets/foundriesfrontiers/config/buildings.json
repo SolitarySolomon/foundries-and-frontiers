@@ -651,6 +651,16 @@
       "maxPerVillage": 1
     },
     {
+      "code": "infirmary",
+      "name": "Infirmary",
+      "need": "Workshop",
+      "houses": "Healer",
+      "cultures": [],
+      "tier": 2,
+      "quality": 2,
+      "maxPerVillage": 1
+    },
+    {
       "code": "villagehearth",
       "name": "Village Hearth",
       "need": "Amenity",

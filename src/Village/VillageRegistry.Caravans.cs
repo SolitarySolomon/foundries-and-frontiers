@@ -307,6 +307,7 @@ namespace FoundriesFrontiers
 
         private bool CanTravel(Village v, FFVillager m)
             => m != null && m.Alive && !m.IsChild && !m.IsLeaving && m.CaravanId == 0 && !m.TooHurtToFight
+               && !(FFConfig.Current.Wounds.Enabled && m.Wound >= FFConfig.Current.Wounds.ConvalesceAbove)   // lying up, or should be
                && v.Contains(m.Pos.AsBlockPos);
 
         private Caravan Depart(Village v, Village w, List<FFVillager> traders, EnumVillageResource buy, float amount, EnumVillageResource pay, float cost)

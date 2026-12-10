@@ -72,6 +72,22 @@ namespace FoundriesFrontiers
 
         private bool woundsHooked;
 
+        /// <summary>On an infirmary bed now (ffconvalesce). Runtime only: an unload ends the stay at the plain rate, the cautious way.</summary>
+        public bool Convalescing { get; set; }
+
+        private const string AttrLyingUp = "ffLyingUp";
+
+        /// <summary>
+        /// Sent to the infirmary and not yet down to half the threshold. Saved, so a stay cut
+        /// short by night or a fight is taken up again next morning rather than abandoned once
+        /// the wound is under the threshold that started it.
+        /// </summary>
+        public bool LyingUp
+        {
+            get => WatchedAttributes.GetBool(AttrLyingUp, false);
+            set => WatchedAttributes.SetBool(AttrLyingUp, value);
+        }
+
         private void HookWounds()
         {
             if (woundsHooked || World?.Side != EnumAppSide.Server) return;
@@ -107,6 +123,10 @@ namespace FoundriesFrontiers
                 {
                     bool healerNear = HealerNear(cfg.HealerReach);
                     float odds = healerNear ? cfg.SavedWithHealer : cfg.SavedWithout;
+                    // An infirmary with a herbalist in the village: the odds wherever the blow lands.
+                    Village home = Registry?.Get(VillageId);
+                    bool infirmary = home != null && cfg.SavedWithInfirmary > odds && Registry.InfirmaryStaffed(home);
+                    if (infirmary) odds = cfg.SavedWithInfirmary;
                     if (odds > 0 && World.Rand.NextDouble() < odds)
                     {
                         Wound = 1f;
@@ -116,7 +136,7 @@ namespace FoundriesFrontiers
                         if (v != null)
                             FFLog.Village(v, FFLog.Cat.People, "{0} of {1} was struck down by {2} but lives{3}.",
                                 LogName, v.Name, source.GetCauseEntity()?.Code?.ToShortString() ?? source.Type.ToString().ToLowerInvariant(),
-                                healerNear ? ", with a healer near" : "");
+                                infirmary ? ", thanks to the infirmary" : healerNear ? ", with a healer near" : "");
                         return now - 1f;
                     }
                 }
@@ -161,6 +181,9 @@ namespace FoundriesFrontiers
             double tendedFrom = Math.Max(last, tendedDay), tendedTo = Math.Min(nowDays, tendedDay + 1);
             double tended = tendedDay >= 0 && tendedTo > tendedFrom ? tendedTo - tendedFrom : 0;
             double healed = ((span - tended) + tended * cfg.TendedRate) / cfg.DaysToHeal;
+            // Lying up in the infirmary (ffconvalesce) since the last reckoning. The task reckons
+            // on arriving and on leaving, so the faster rate covers only the time on the bed.
+            if (Convalescing) healed *= cfg.InfirmaryRate;
             Wound = (float)Math.Max(0, w - healed);
             if (Wound <= 0)
             {

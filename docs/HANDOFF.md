@@ -10,7 +10,22 @@ and this file wins on what is broken.
 
 ---
 
-## Status at 0.37.0 (newest; read this first)
+## Status at 0.38.0 (newest; read this first)
+
+The infirmary and the herbalist (E14), reviewed twice. **Not run in game.** See E14 in
+BUILD_ORDER. New schematic `infirmary` (tier 2 workshop, houses Healer, four straw beds,
+`strawbedding` added to `facilities.json` as the Healer's station). Task `ffconvalesce`
+at 1.76. The planner counts a Healer station only as a straw bed in a finished Healer
+workshop. One herbalist is forced from 8 adults in `PlanLabour`, filled like the
+courier's. Next on the list: E7a, the clothier and leatherworker (Corey).
+Known and left: the infirmary is unheated; it seals as a room, so warm-up should not pull
+patients out, but that is not checked in game. A wounded herbalist still counts as staffing
+it for the death save.
+In game, check: `/we import infirmary`; a tier 2 village of 8 or more gets a herbalist and
+then an infirmary (`/ff village plan`); `/ff village` shows the beds; wound someone past
+40% and watch them lie up on a straw bed and get up at 20%.
+
+## Status at 0.37.0
 
 Guard armour from the smith (E12), reviewed twice. **Not run in game.** See E12 in
 BUILD_ORDER. The smith makes chain armour for guards once no worker needs a tool, one piece

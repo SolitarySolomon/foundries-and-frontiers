@@ -946,6 +946,15 @@ Nothing in Phase D can place a building until this exists.
       anvil's metal (latched); until then waived, so a village with no metal is not held.
 - [ ] **E7 · Remaining trades:** potter, mason, miller, baker, weaver, clothier, tanner,
       cook, preserver, angler. Each a subclass of B7 plus a workstation.
+- [ ] **E7a · Clothier and leatherworker (Corey, December 2026):** a town needs the trades
+      that handle the rest of the game, not only food, stone and metal: a clothier making
+      the game's clothes, and a leatherworker (tanning hides to leather, and the leather
+      jerkin and other leather armour) so villagers are dressed for winter rather than in
+      what the wardrobe gave them at spawn. Ties into E10 warmth: worn clothes are already
+      read for warmth, so clothes made and handed out are what keeps a village out working
+      in the cold. Real items from the store, worn down and replaced, like tools and the
+      guards' armour (0.37.0), priced from the game's own recipes. Each with its workshop
+      (tanning rack, loom or sewing table) in the same version as the job.
 - [ ] **E8 · Preservation and winter:** smokehouse, village-only recipes, food buffer.
       *Test:* a village that survives its first winter.
 - [~] **E9 · Fire tender:** hearths, torches and lamps as *maintained* state that burns down
@@ -1143,6 +1152,15 @@ Nothing in Phase D can place a building until this exists.
       on 1 hp at 60% with a healer within 64 blocks, once in 3 days; a wound slows work and
       heals in 6 days, three times faster for a day after tending. **No infirmary building**:
       the healer walks to the wounded. Odds authored, not measured.
+      *0.38.0: the infirmary and the herbalist* (`VillageRegistry.Infirmary.cs`, task
+      `ffconvalesce`). The Healer trade is shown as the herbalist (the enum stays, it is the
+      save format). A tier 2 workshop, every culture, a plank shed with four straw beds;
+      straw bedding inside a finished Healer workshop is the station, and only that counts.
+      A village keeps one herbalist from 8 adults (`Wounds.HerbalistFromAdults`; the shares
+      alone never reached the Healer row). A villager wounded past 0.4 lies up on a straw bed
+      in waking hours, healing twice as fast there, until down to 0.2, coming back after
+      the night. With an infirmary and a herbalist, a killing blow is survived at 0.8
+      anywhere in the village. All four numbers authored.
 - [x] **E15 · Worldgen village placement:** villages generate, gated on temperature, rainfall
       and forest density per culture, semi-rare with configurable density. **Until this exists
       every village is one you typed a command to create.**

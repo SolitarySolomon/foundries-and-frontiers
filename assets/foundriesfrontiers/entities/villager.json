@@ -398,6 +398,12 @@
 						priorityForCancel: 1.77
 					},
 					{
+						// A badly wounded villager lies up in the infirmary (E14). Above work.
+						code: "ffconvalesce",
+						priority: 1.76,
+						priorityForCancel: 1.76
+					},
+					{
 						// Above the digger, so a builder with a site to work goes and
 						// works it rather than levelling ground for a building nobody has
 						// started yet. Levelling is what they do when there is no site.

@@ -1030,6 +1030,11 @@ namespace FoundriesFrontiers
             {
                 sb.AppendLine("Armour     " + v.ArmourStore.Count + " piece(s) in store for the guards");
             }
+            int infirmaryBeds = reg.InfirmaryBeds(v).Count;
+            if (infirmaryBeds > 0)
+            {
+                sb.AppendLine("Infirmary  " + infirmaryBeds + " bed(s), " + (reg.InfirmaryStaffed(v) ? "a herbalist in the village" : "no herbalist loaded"));
+            }
             sb.AppendLine("Roster     " + v.MemberIds.Count + " total, "
                           + reg.LoadedMembers(v.Id).Count + " loaded");
 
