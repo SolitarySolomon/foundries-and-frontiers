@@ -324,7 +324,7 @@ namespace FoundriesFrontiers
 
             // The payment, split between the traders.
             foreach (CaravanMember m in c.Members.Where(m => !m.Guard)) m.Add(pay, cost / traders.Count);
-            PackRafts(c, v);
+            if (CaravanCfg.RaftsInSight) PackRafts(c, v);
 
             c.Progress = 0;
             caravans.Add(c);
@@ -419,6 +419,8 @@ namespace FoundriesFrontiers
             if (sapi.World.ElapsedMilliseconds / 1000.0 < c.RetryAt) return;
             if (PlayerNear(x, z, CaravanCfg.SeenRangeBlocks) && IsLoadedAt((int)Math.Floor(x), (int)Math.Floor(z)))
             {
+                // Never back into the world on water or just short of it.
+                if (WaterNear(c, c.Progress)) { c.RetryAt = Math.Max(c.RetryAt, nowSec + 2); return; }
                 if (!PutBack(c, x, z)) c.RetryAt = Math.Max(c.RetryAt, nowSec + 5);
             }
         }
@@ -459,7 +461,16 @@ namespace FoundriesFrontiers
 
             // Water: by raft, when the caravan carries any.
             if (c.Crossing) TickCrossing(c, home, live);
-            else MaybeStartCrossing(c, home, live, prog);
+            else if (CaravanCfg.RaftsInSight && c.Rafts > 0 && Now >= c.NoRaftsUntil) MaybeStartCrossing(c, home, live, prog);
+            else if (!live.Any(e => e.IsThreatened) && DeepWaterAhead(c, prog))
+            {
+                // Water crossed on the clock: out of the world here, back once past it.
+                // Not in the middle of a fight: they are not crossing yet, so it can wait.
+                FFLog.VillageVerbose(home, FFLog.Cat.Trade, "{0}'s caravan reached water and crossed it out of the world.", home.Name);
+                c.Progress = Math.Max(c.Progress, prog);
+                TakeOut(c, snapshotFirst: true);
+                return;
+            }
 
             // Stuck: lookahead grows (CaravanTargetFor) so the pathfinder tries further on.
             if (c.Crossing) c.StuckFor = 0;

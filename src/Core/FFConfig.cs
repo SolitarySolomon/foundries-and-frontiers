@@ -763,6 +763,14 @@ namespace FoundriesFrontiers
             /// </summary>
             [JsonProperty] public bool RoadsForm = true;
 
+            /// <summary>
+            /// Off (the default): at deep water a caravan leaves the world, even in sight, and the
+            /// clock carries it across; it comes back once the route is clear of water. On:
+            /// it crosses by raft in sight. The rafts lean on two engine patches and have not
+            /// been seen working in game; treat them as experimental.
+            /// </summary>
+            [JsonProperty] public bool RaftsInSight = false;
+
             /// <summary>Trips along a route before it wears a dirt path, and before it is a road.</summary>
             [JsonProperty] public int TripsForPath = 5;
             [JsonProperty] public int TripsForRoad = 10;

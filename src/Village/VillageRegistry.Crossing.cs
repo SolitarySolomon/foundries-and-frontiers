@@ -185,6 +185,34 @@ namespace FoundriesFrontiers
             return false;
         }
 
+        /// <summary>
+        /// Deep water on the route within the next dozen blocks, looked at no more than every
+        /// two seconds. Columns not loaded are not water. Water running on to the village at
+        /// the end is still water: the clock takes them to the end and Exchange or Finish
+        /// happen there as on any other abstract arrival.
+        /// </summary>
+        private bool DeepWaterAhead(Caravan c, double prog)
+        {
+            double now = Now;
+            if (now < c.NextWaterLook) return false;
+            c.NextWaterLook = now + 2;
+            return DeepWaterBetween(c, prog + 1, Math.Min(prog + 12, c.Length - 8));   // at the gate they arrive instead
+        }
+
+        /// <summary>Deep water on the route from six blocks behind this point to a dozen on, so nobody is put back on the near bank.</summary>
+        private bool WaterNear(Caravan c, double along) => DeepWaterBetween(c, along - 6, along + 18);   // reaches past the in-world look, allowing for put-back scatter
+
+        private bool DeepWaterBetween(Caravan c, double from, double to)
+        {
+            for (double a = Math.Max(0, from); a <= Math.Min(c.Length, to); a += 1)
+            {
+                c.PointAt(a, out double x, out double z);
+                if (!IsLoadedAt((int)Math.Floor(x), (int)Math.Floor(z))) continue;
+                if (DeepAt(x, z, out _)) return true;
+            }
+            return false;
+        }
+
         // --- the crossing ---------------------------------------------------------------
 
         /// <summary>Called by the in-world tick once a second while not crossing. Looks at most every two seconds.</summary>

@@ -10,7 +10,19 @@ and this file wins on what is broken.
 
 ---
 
-## Status at 0.34.0 (newest; read this first)
+## Status at 0.34.1 (newest; read this first)
+
+**Rafts are off by default** (`Caravans.RaftsInSight`, false). Corey's call after 0.34.0:
+the raft code leans on two engine patches and has never been seen working, so by default a
+caravan that reaches deep water (2 or more deep, within 12 blocks on the route, not in a
+fight, not at the gate) leaves the world even in sight, the clock carries it across, and it
+is put back only where the route is clear of deep water from 6 behind to 18 ahead. The
+raft code stays, and turning the switch on brings it back. Roads never form over or beside
+water (checked: `MayWear` refuses liquid in the column and its four neighbours).
+Known: a watched caravan vanishes at the bank and reappears past the water, which is
+visible magic by design. In game, check a caravan route over a river with you watching.
+
+## Status at 0.34.0
 
 Caravans cross water by raft (E19, `src/Village/VillageRegistry.Crossing.cs`). Three review
 rounds; the first found that the raft never moved at all. **Not run in game.**
