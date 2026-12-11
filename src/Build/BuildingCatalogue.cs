@@ -74,6 +74,12 @@ namespace FoundriesFrontiers
         [JsonProperty] public int MaxPerVillage;
 
         /// <summary>
+        /// Something a workshop does beyond housing its trade, which the planner wants it for
+        /// in its own right: "curing" (the curing house, E8). Empty for most.
+        /// </summary>
+        [JsonProperty] public string Provides;
+
+        /// <summary>
         /// What this becomes when the village reaches a higher tier: the codes of the
         /// buildings that may replace it on its own ground. A village picks the one its
         /// culture builds and its tier allows, so a list naming every culture's version

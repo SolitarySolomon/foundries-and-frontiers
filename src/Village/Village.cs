@@ -412,6 +412,15 @@ namespace FoundriesFrontiers
         /// <summary>Crocks the preserver has made (E8). Each holds Preserving.CrockHolds of sealed food.</summary>
         [JsonProperty] public int Crocks;
 
+        /// <summary>Salt in the village's store (E8, curing house): from halite brought in, two salt a stone as the quern gives.</summary>
+        [JsonProperty] public float Salt;
+
+        /// <summary>Curing batches done today (counted in CrocksToday too), held to half the preservers' day.</summary>
+        [JsonProperty] public int CuresToday;
+
+        /// <summary>The last day raw meat stood in the store, or int.MinValue: whether a curing house is worth building.</summary>
+        [JsonProperty] public int LastMeatDay = int.MinValue;
+
         /// <summary>The game hour the food was last aged to. Negative: not yet.</summary>
         [JsonProperty] public double FoodAgedHour = -1;
 

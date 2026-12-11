@@ -16,6 +16,7 @@ namespace FoundriesFrontiers
         protected override float ObservedRangeBlocks => -1f;
 
         private BlockPos station;
+        private bool atCuringHouse;
         private double startedAt, arrivedAt, standDownUntil;
 
         public AiTaskVillagerPreserver(EntityAgent entity, JsonObject taskConfig, JsonObject aiConfig)
@@ -30,15 +31,34 @@ namespace FoundriesFrontiers
             if (!FFConfig.Current.Preserving.Spoil || Now < standDownUntil || CurrentPhase() != EnumDayPhase.Work) return false;
             Village v = Home;
             if (v == null || !AiTaskVillagerReturnHome.WithinTether(v, entity.Pos.AsBlockPos)) return false;
-            if (NearestStation(v) == null) return false;
-            return CachedRegistry.NextPreserveJob(v) != VillageRegistry.PreserveJob.None;
+            return NearestStation(v, out _) != null;
         }
 
-        private BlockPos NearestStation(Village v)
+        private static bool IsCuring(VillageRegistry.PreserveJob j) => j == VillageRegistry.PreserveJob.Cure || j == VillageRegistry.PreserveJob.Smoke;
+
+        /// <summary>
+        /// The barrel for the job there is: a curing house barrel for meat, any preserver barrel
+        /// for crocks. Meat with no curing house barrel loaded falls back to crock work.
+        /// </summary>
+        private BlockPos NearestStation(Village v, out bool atCuring)
+        {
+            atCuring = false;
+            VillageRegistry.PreserveJob job = CachedRegistry.NextPreserveJob(v);
+            if (job == VillageRegistry.PreserveJob.None) return null;
+            if (IsCuring(job))
+            {
+                BlockPos c = Nearest(CachedRegistry.CuringStations(v));
+                if (c != null) { atCuring = true; return c; }
+                if (CachedRegistry.NextPreserveJob(v, curing: false) == VillageRegistry.PreserveJob.None) return null;
+            }
+            return Nearest(CachedRegistry.WorkshopStations(v, Villager.Trade));
+        }
+
+        private BlockPos Nearest(System.Collections.Generic.List<BlockPos> stations)
         {
             BlockPos best = null;
             double bestD = double.MaxValue;
-            foreach (BlockPos p in CachedRegistry.WorkshopStations(v, Villager.Trade))
+            foreach (BlockPos p in stations)
             {
                 double d = entity.Pos.SquareDistanceTo(p.X + 0.5, p.Y, p.Z + 0.5);
                 if (d < bestD) { bestD = d; best = p; }
@@ -49,7 +69,7 @@ namespace FoundriesFrontiers
         protected override void OnStart()
         {
             Village v = Home;
-            station = v == null ? null : NearestStation(v);
+            station = v == null ? null : NearestStation(v, out atCuringHouse);
             startedAt = Now;
             arrivedAt = -1;
             if (station == null) { standDownUntil = Now + 60; return; }
@@ -97,9 +117,10 @@ namespace FoundriesFrontiers
             float pace = Math.Max(0.1f, MyPace(v));
             if (Now - arrivedAt < FFConfig.Current.Preserving.SecPerCrock / pace) return true;
 
-            VillageRegistry.PreserveJob job = CachedRegistry.NextPreserveJob(v);
+            // Meat only at the curing house's barrel; crocks at any.
+            VillageRegistry.PreserveJob job = CachedRegistry.NextPreserveJob(v, atCuringHouse);
             string outcome = "nothing wanted any more";
-            bool made = job != VillageRegistry.PreserveJob.None && CachedRegistry.DoPreserveJob(v, job, out outcome);
+            bool made = job != VillageRegistry.PreserveJob.None && CachedRegistry.DoPreserveJob(v, job, out outcome, atCuringHouse);
 
             if (made) FFLog.VillageVerbose(v, FFLog.Cat.Work, "{0} at the {1}: {2}.", Villager.LogName, FFVillager.TradeLabel(Villager.Trade) + "'s station", outcome);
             else
@@ -113,6 +134,7 @@ namespace FoundriesFrontiers
         protected override void OnStop(bool cancelled)
         {
             station = null;
+            atCuringHouse = false;
         }
 
         public override string DebugLabel() => station == null ? "preserver" : "preserver: at work";

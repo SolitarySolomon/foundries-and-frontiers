@@ -26,6 +26,12 @@ namespace FoundriesFrontiers
 
         [JsonIgnore] public bool Perishes => Fresh >= 0;
 
+        /// <summary>
+        /// Raw meat the curing house can cure or smoke (the game's curedmeat barrel recipe
+        /// names which). Cured and smoked lots are not meat in this sense: done once.
+        /// </summary>
+        [JsonProperty] public bool Meat;
+
         /// <summary>For a lot standing for a mixed take (a caravan's load): the share of it that never perishes.</summary>
         [JsonProperty] public float KeepsShare;
 
@@ -70,6 +76,9 @@ namespace FoundriesFrontiers
         /// perish, null if the code cannot be found. Set by the resource table.
         /// </summary>
         [JsonIgnore] public static Func<string, (float fresh, float trans)?> FoodLife;
+
+        /// <summary>Whether an item code is raw meat the game would cure (set by ResourceTable on the server). Null: nothing is.</summary>
+        [JsonIgnore] public static Func<string, bool> IsMeat;
 
         /// <summary>A lot of unknown food, with no lot to average from. Authored: roughly a vegetable's.</summary>
         public static float DefaultFreshHours = 336f, DefaultTransHours = 72f;
@@ -164,7 +173,7 @@ namespace FoundriesFrontiers
             {
                 FoodBatch s = lastTaken[i];
                 float back = Math.Min(s.Amount, amount);
-                food.Add(new FoodBatch { Amount = back, Fresh = s.Fresh, Trans = s.Trans, Age = s.Age, Sealed = s.Sealed });
+                food.Add(new FoodBatch { Amount = back, Fresh = s.Fresh, Trans = s.Trans, Age = s.Age, Sealed = s.Sealed, Meat = s.Meat });
                 s.Amount -= back;
                 amount -= back;
                 if (s.Amount <= 1e-6f) lastTaken.RemoveAt(i);
@@ -173,7 +182,8 @@ namespace FoundriesFrontiers
             while (food.Count > MaxBatches && MergeClosest()) { }
         }
 
-        private void AddFood(float amount, string itemCode)
+        /// <param name="guessed">The life is a guess at a whole pool (the migration): never flagged raw meat, or a pool of grain could be cured whole.</param>
+        private void AddFood(float amount, string itemCode, bool guessed = false)
         {
             if (!(amount > 0)) return;
             lastTaken.Clear();
@@ -187,19 +197,24 @@ namespace FoundriesFrontiers
             float fresh, trans;
             if (known) { fresh = life.Value.fresh; trans = Math.Max(0f, life.Value.trans); }
             else AverageLife(out fresh, out trans);
+            bool meat = false;
+            if (known && !guessed && fresh >= 0 && IsMeat != null)
+            {
+                try { meat = IsMeat(itemCode); } catch (Exception) { meat = false; }
+            }
 
             // Into today's lot of the same food, if there is one.
             for (int i = food.Count - 1; i >= 0 && i >= food.Count - 8; i--)
             {
                 FoodBatch b = food[i];
-                if (!b.Sealed && b.Fresh == fresh && b.Trans == trans && b.Age < 12f)
+                if (!b.Sealed && b.Meat == meat && b.Fresh == fresh && b.Trans == trans && b.Age < 12f)
                 {
                     b.Age = (b.Age * b.Amount) / (b.Amount + amount);
                     b.Amount += amount;
                     return;
                 }
             }
-            food.Add(new FoodBatch { Amount = amount, Fresh = fresh, Trans = trans, Age = 0 });
+            food.Add(new FoodBatch { Amount = amount, Fresh = fresh, Trans = trans, Age = 0, Meat = meat });
             while (food.Count > MaxBatches && MergeClosest()) { }
         }
 
@@ -219,7 +234,7 @@ namespace FoundriesFrontiers
             trans = t / amt;
         }
 
-        /// <summary>Merges the two most alike lots of one kind (both sealed or not, both perishing or not). False if no pair can be.</summary>
+        /// <summary>Merges the two most alike lots of one kind (both sealed or not, both perishing or not, both raw meat or not). False if no pair can be.</summary>
         private bool MergeClosest()
         {
             int bi = -1, bj = -1;
@@ -228,7 +243,7 @@ namespace FoundriesFrontiers
                 for (int j = i + 1; j < food.Count; j++)
                 {
                     FoodBatch a = food[i], c = food[j];
-                    if (a.Sealed != c.Sealed || a.Perishes != c.Perishes) continue;
+                    if (a.Sealed != c.Sealed || a.Perishes != c.Perishes || a.Meat != c.Meat) continue;
                     float g = a.Perishes ? Math.Abs(a.HoursLeft - c.HoursLeft) + Math.Abs(a.Fresh - c.Fresh) : 0f;
                     if (g < gap) { gap = g; bi = i; bj = j; }
                 }
@@ -261,7 +276,7 @@ namespace FoundriesFrontiers
                     if (food[i].RotHours < food[pick].RotHours) pick = i;
                 FoodBatch b = food[pick];
                 float t = Math.Min(b.Amount, amount);
-                lastTaken.Add(new FoodBatch { Amount = t, Fresh = b.Fresh, Trans = b.Trans, Age = b.Age, Sealed = b.Sealed });
+                lastTaken.Add(new FoodBatch { Amount = t, Fresh = b.Fresh, Trans = b.Trans, Age = b.Age, Sealed = b.Sealed, Meat = b.Meat });
                 b.Amount -= t;
                 amount -= t;
                 if (b.Amount <= 1e-6f) food.RemoveAt(pick);
@@ -293,7 +308,7 @@ namespace FoundriesFrontiers
                 // it is known, is the best guess at what the stock is.
                 string code = food.Count == 0 && lastItemCode != null && lastItemCode.Length > (int)EnumVillageResource.Food
                     ? lastItemCode[(int)EnumVillageResource.Food] : null;
-                AddFood(have - sum, code);
+                AddFood(have - sum, code, guessed: true);
             }
             else if (sum > have + tol) { TakeFood(sum - have); lastTaken.Clear(); }
         }
@@ -348,9 +363,41 @@ namespace FoundriesFrontiers
             float t = Math.Min(lot.Amount, amount);
             if (t >= lot.Amount - 1e-6f) { lot.Sealed = true; return t; }
             lot.Amount -= t;
-            food.Add(new FoodBatch { Amount = t, Fresh = lot.Fresh, Trans = lot.Trans, Age = lot.Age, Sealed = true });
+            food.Add(new FoodBatch { Amount = t, Fresh = lot.Fresh, Trans = lot.Trans, Age = lot.Age, Sealed = true, Meat = lot.Meat });
             while (food.Count > MaxBatches && MergeClosest()) { }
             return t;
+        }
+
+        /// <summary>
+        /// Cures or smokes up to <paramref name="amount"/> of one raw meat lot: that part
+        /// starts again with the life given (cured or smoked meat), no longer raw meat.
+        /// Nothing leaves the pool. Returns what was done; zero if the lot is not raw meat of
+        /// this ledger's, or is sealed in a crock.
+        /// </summary>
+        public float CurePart(FoodBatch lot, float amount, float fresh, float trans)
+        {
+            if (lot == null || !lot.Meat || lot.Sealed || !lot.Perishes || !(amount > 0) || food == null || !food.Contains(lot)) return 0;
+            if (!float.IsFinite(fresh) || !float.IsFinite(trans)) return 0;
+            lastTaken.Clear();
+            float t = Math.Min(lot.Amount, amount);
+            if (t >= lot.Amount - 1e-6f)
+            {
+                lot.Meat = false; lot.Fresh = fresh; lot.Trans = Math.Max(0f, trans); lot.Age = 0;
+                return t;
+            }
+            lot.Amount -= t;
+            food.Add(new FoodBatch { Amount = t, Fresh = fresh, Trans = Math.Max(0f, trans), Age = 0 });
+            while (food.Count > MaxBatches && MergeClosest()) { }
+            return t;
+        }
+
+        /// <summary>Raw meat in the store that is not sealed: what the curing house can work.</summary>
+        public float RawMeat()
+        {
+            SquareFood();
+            float s = 0;
+            if (food != null) foreach (FoodBatch b in food) if (b.Meat && !b.Sealed && b.Perishes) s += b.Amount;
+            return s;
         }
 
         /// <summary>Food that will rot within this many hours at a rate of one, unsealed.</summary>

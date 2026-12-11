@@ -1033,6 +1033,8 @@ namespace FoundriesFrontiers
             if (FFConfig.Current.Preserving.Spoil)
             {
                 float risk = reg.FoodAtRisk(v, out float rate);
+                sb.AppendLine("Curing     " + v.Ledger.RawMeat().ToString("0.#") + " raw meat, " + v.Salt.ToString("0.#") + " salt, curing house "
+                              + (Registry(sapi).CuringHouseStanding(v) ? "standing" : "none"));
                 sb.AppendLine("Food keeps " + v.Ledger.SealedFood().ToString("0.#") + " sealed in " + v.Crocks + " crock(s), "
                     + v.Ledger.SpoiledYesterday.ToString("0.#") + " rotted yesterday, " + risk.ToString("0.#") + " will rot before it is eaten"
                     + (rate > 0 ? ", spoiling at " + rate.ToString("0.00") + "x" : ", stores not loaded"));

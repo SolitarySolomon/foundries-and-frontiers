@@ -2065,6 +2065,16 @@ namespace FoundriesFrontiers
             var table = sapi.ModLoader.GetModSystem<ResourceTable>();
             ItemStack stack = villager.CarriedStack;
 
+            // Salt and what grinds to it (halite) go to the salt store for the curing house (E8).
+            if (TryTakeAsSalt(village, stack, out string saltNote))
+            {
+                villager.TakeCarried();
+                RefreshStorehouse(village);
+                DevStats.Bump(DevStats.DepositsMade);
+                outcome = saltNote;
+                return true;
+            }
+
             EnumVillageResource? pool = table?.Classify(stack);
             if (pool == null)
             {

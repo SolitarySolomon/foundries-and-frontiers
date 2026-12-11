@@ -139,7 +139,7 @@ namespace FoundriesFrontiers
         {
             base.AssetsFinalize(api);
             this.api = api;
-            if (api.Side == EnumAppSide.Server) VillageLedger.FoodLife = PerishHoursOf;
+            if (api.Side == EnumAppSide.Server) { VillageLedger.FoodLife = PerishHoursOf; VillageLedger.IsMeat = IsCurableMeat; }
 
             IAsset asset = api.Assets.TryGet(
                 new AssetLocation(FoundriesFrontiersMod.ModId, "config/resources.json"));
@@ -516,6 +516,79 @@ namespace FoundriesFrontiers
         }
 
         private readonly Dictionary<string, (float, float)?> perishHours = new Dictionary<string, (float, float)?>();
+
+        /// <summary>
+        /// The game's meat curing recipe, read from its barrel recipes the first time it is
+        /// asked (recipes load after assets): the raw meats it takes, salt per meat, the hours
+        /// sealed, and the cured item. Null if the game has none (a mod removed it).
+        /// </summary>
+        public sealed class CuringRecipe
+        {
+            public HashSet<string> RawCodes = new HashSet<string>();
+            public int SaltPerMeat;
+            public double SealHours;
+            public string CuredCode;
+        }
+
+        private CuringRecipe curing;
+        private bool curingRead;
+
+        public CuringRecipe Curing
+        {
+            get
+            {
+                if (curingRead || api?.World == null) return curing;
+                // Asked before the recipes are in: answer nothing now and read them next time.
+                var all = api.GetBarrelRecipes();
+                if (all == null || all.Count == 0) return null;
+                curingRead = true;
+                try
+                {
+                    // The game registers one concrete recipe per meat (RecipeLoader expands the
+                    // named ingredient), so each is one raw meat with salt to its own cured item.
+                    var found = new CuringRecipe();
+                    string firstCured = null;
+                    foreach (BarrelRecipe r in api.GetBarrelRecipes())
+                    {
+                        string outPath = r?.Output?.Code?.Path;
+                        if (r?.Ingredients == null || outPath == null || !outPath.EndsWith("-cured") || outPath.Contains("*")) continue;
+                        int salt = 0;
+                        string raw = null;
+                        foreach (BarrelRecipeIngredient ing in r.Ingredients)
+                        {
+                            string p = ing?.Code?.Path;
+                            if (p == null) continue;
+                            if (p == "salt") salt = Math.Max(salt, ing.Quantity);
+                            else if (p.EndsWith("-raw") && !p.Contains("*")) raw = p;
+                        }
+                        if (salt <= 0 || raw == null) continue;
+                        if (api.World.GetItem(r.Output.Code) == null) continue;
+                        found.RawCodes.Add(raw);
+                        found.SaltPerMeat = Math.Max(found.SaltPerMeat, salt);
+                        found.SealHours = Math.Max(found.SealHours, r.SealHours);
+                        string cured = r.Output.Code.ToString();
+                        firstCured ??= cured;
+                        // Red meat's cured item stands for every lot: the ledger does not keep species.
+                        if (raw == "redmeat-raw") found.CuredCode = cured;
+                    }
+                    found.CuredCode ??= firstCured;
+                    if (found.RawCodes.Count > 0 && found.CuredCode != null) curing = found;
+                }
+                catch (Exception e) { api.Logger.Warning("[F&F] Could not read the game's meat curing recipe: {0}", e.Message); }
+                if (curing == null) api.Logger.Warning("[F&F] The game has no meat curing barrel recipe that resolves; villages will smoke meat but never salt-cure it.");
+                return curing;
+            }
+        }
+
+        /// <summary>Whether an item code is a raw meat the game's curing recipe takes.</summary>
+        public bool IsCurableMeat(string code)
+        {
+            if (string.IsNullOrEmpty(code)) return false;
+            CuringRecipe c = Curing;
+            if (c == null) return false;
+            var loc = new AssetLocation(code);
+            return loc.Domain == "game" && c.RawCodes.Contains(loc.Path);
+        }
 
         /// <summary>
         /// The game's perish hours for an item code, for the ledger's food lots (E8): the

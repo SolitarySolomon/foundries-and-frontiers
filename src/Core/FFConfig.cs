@@ -905,6 +905,27 @@ namespace FoundriesFrontiers
             /// <summary>Seconds of work at the barrel for one crock, before pace. Authored.</summary>
             [JsonProperty] public float SecPerCrock = 20f;
 
+            /// <summary>The curing house: raw meat salt-cured (the game's recipe) or, without salt, smoked.</summary>
+            [JsonProperty] public bool Cure = true;
+
+            /// <summary>Food in one curing batch, one barrel's work; a batch counts against the preserver's day like a crock. Authored.</summary>
+            [JsonProperty] public float CureBatch = 16f;
+
+            /// <summary>
+            /// Fresh hours of smoked meat. The game has no smoking, so this is authored: three
+            /// months at the default calendar, a quarter of the game's cured meat (8760).
+            /// </summary>
+            [JsonProperty] public float SmokedFreshHours = 2160f;
+
+            /// <summary>Hours smoked meat takes to rot once past fresh. Authored.</summary>
+            [JsonProperty] public float SmokedTransHours = 240f;
+
+            /// <summary>Wood per unit of meat food smoked. Authored.</summary>
+            [JsonProperty] public float WoodPerSmoked = 0.25f;
+
+            /// <summary>Most salt a village keeps; halite past this goes to the stone pool as before. Authored.</summary>
+            [JsonProperty] public float SaltCap = 512f;
+
             public void Normalise()
             {
                 if (!float.IsFinite(SealedRate)) SealedRate = 0.25f;
@@ -917,6 +938,16 @@ namespace FoundriesFrontiers
                 MaxCrocks = System.Math.Clamp(MaxCrocks, 0, 10000);
                 if (!float.IsFinite(SecPerCrock)) SecPerCrock = 20f;
                 SecPerCrock = System.Math.Clamp(SecPerCrock, 1f, 3600f);
+                if (!float.IsFinite(CureBatch)) CureBatch = 16f;
+                CureBatch = System.Math.Clamp(CureBatch, 0.5f, 1000f);
+                if (!float.IsFinite(SmokedFreshHours)) SmokedFreshHours = 2160f;
+                SmokedFreshHours = System.Math.Clamp(SmokedFreshHours, 0f, 100000f);
+                if (!float.IsFinite(SmokedTransHours)) SmokedTransHours = 240f;
+                SmokedTransHours = System.Math.Clamp(SmokedTransHours, 0f, 100000f);
+                if (!float.IsFinite(WoodPerSmoked)) WoodPerSmoked = 0.25f;
+                WoodPerSmoked = System.Math.Clamp(WoodPerSmoked, 0f, 100f);
+                if (!float.IsFinite(SaltCap)) SaltCap = 512f;
+                SaltCap = System.Math.Clamp(SaltCap, 0f, 100000f);
             }
         }
 

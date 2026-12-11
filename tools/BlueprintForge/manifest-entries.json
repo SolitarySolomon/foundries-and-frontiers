@@ -692,6 +692,17 @@
     "houses": "Smith"
   },
   {
+    "code": "smokehouse",
+    "name": "Curing House",
+    "need": "Workshop",
+    "cultures": [],
+    "tier": 2,
+    "quality": 2,
+    "maxPerVillage": 1,
+    "houses": "Preserver",
+    "provides": "curing"
+  },
+  {
     "code": "storeshed",
     "name": "Store Shed",
     "need": "Storage",

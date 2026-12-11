@@ -366,6 +366,8 @@ namespace FoundriesFrontiers
                             demand = 0;
                             why = "no " + m.Houses.ToString().ToLowerInvariant() + " station in its schematic";
                         }
+                        else if (string.Equals(m.Provides, ProvidesCuring, StringComparison.OrdinalIgnoreCase))
+                            demand = CuringDemand(v, labour, out why);
                         else demand = WorkshopDemand(v, m.Houses, labour, out why);
                         break;
                     case EnumBuildingNeed.Civic:

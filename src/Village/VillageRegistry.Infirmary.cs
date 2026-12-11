@@ -38,7 +38,8 @@ namespace FoundriesFrontiers
 
         /// <summary>The trade's stations standing in its finished workshops, optionally only one block-code fragment.</summary>
         /// <param name="loadedOnly">False for the planner and the tier gate: a workshop in an unloaded chunk still stands.</param>
-        public List<BlockPos> WorkshopStations(Village v, EnumTrade trade, string fragment = null, bool loadedOnly = true)
+        /// <param name="provides">If given, only workshops whose manifest provides this (the curing house).</param>
+        public List<BlockPos> WorkshopStations(Village v, EnumTrade trade, string fragment = null, bool loadedOnly = true, string provides = null)
         {
             var found = new List<BlockPos>();
             if (v?.Facilities == null) return found;
@@ -53,7 +54,8 @@ namespace FoundriesFrontiers
                 {
                     if (s.State != EnumBuildState.Done || !Inside(s, f.X, f.Z)) continue;
                     BuildingManifest m = catalogue?.Get(s.PlanCode)?.Manifest;
-                    if (m != null && m.Need == EnumBuildingNeed.Workshop && m.Houses == trade) { inWorkshop = true; break; }
+                    if (m != null && m.Need == EnumBuildingNeed.Workshop && m.Houses == trade
+                        && (provides == null || string.Equals(m.Provides, provides, StringComparison.OrdinalIgnoreCase))) { inWorkshop = true; break; }
                 }
                 if (!inWorkshop) continue;
                 var pos = new BlockPos(f.X, f.Y, f.Z, 0);

@@ -10,7 +10,17 @@ and this file wins on what is broken.
 
 ---
 
-## Status at 0.41.0 (newest; read this first)
+## Status at 0.42.0 (newest; read this first)
+
+The curing house (E8; BUILD_ORDER E8 has the detail). Two review rounds; the first found meat
+cured whether or not it would rot (burning winter wood), halite turned to salt in villages
+that could not use it, curing done at any barrel, and an old save's pool flagged as meat; the
+second found raw meat curable for only an hour after landing at a hot storehouse's rate. All
+fixed. **What to watch in a log:** `salt-cured` and `smoked` lines (Work), `into salt`
+(Ledger, verbose), and the `Curing` line of `/ff village info`. The schematic is `smokehouse`;
+`/we import` it once to look.
+
+## Status at 0.41.0
 
 Winter planning (E8 finished but for the smokehouse): `VillageRegistry.Winter.cs`, config
 `Winter`. See BUILD_ORDER E8. Two review rounds; the second found the field cap dropping

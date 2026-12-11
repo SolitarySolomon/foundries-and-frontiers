@@ -1013,7 +1013,21 @@ Nothing in Phase D can place a building until this exists.
       starts or it has a quarter over in hand. The start and end of each lean season are
       logged with the stores against the need. Thresholds (2.5 degrees as 0.25 growth, five
       days, 27 days' lookahead) are authored. `/ff village people` has a Winter line.
-      Not done: no smokehouse or village-only recipes.
+      **0.42.0, the curing house, built, not run in game** (`VillageRegistry.Curing.cs`,
+      schematic `smokehouse`, tier 2, manifest `"provides": "curing"`; Corey: salt curing and
+      smoking in one building). Raw meat lots are flagged at deposit from the game's own
+      curedmeat barrel recipes. The preserver, at a curing house barrel, cures raw meat that
+      would rot before it is eaten: with salt by the game's recipe (salt per meat, and the
+      cured item's shelf life, a year in vanilla; the 480 sealed hours are not waited), and
+      without salt smoked over wood (smoked life 2160 h and 0.25 wood a food are authored: the
+      game has no smoking). At most half the preserver's day goes on meat. Salt is
+      `Village.Salt`, filled from halite (anything that grinds to salt, two a stone) carried in
+      while the village has a curing house standing or going up. The planner wants one when raw
+      meat stood in the store in the last nine days and there is a preserver.
+      Known gaps: caravans drop the raw meat flag (their meat arrives as ordinary food); the
+      player's stall has no salt route; a curing house also counts as the preserver's workshop,
+      so a village with one never builds the preserving house (crocks are made there too).
+      Village-only recipes beyond these are not done.
 - [~] **E9 · Fire tender:** hearths, torches and lamps as *maintained* state that burns down
       and needs refuelling. A failing village goes dark before anything else breaks.
       **Street and building lights (Corey, December 2026).** Towns light their streets and

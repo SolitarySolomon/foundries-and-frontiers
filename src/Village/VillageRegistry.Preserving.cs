@@ -67,6 +67,7 @@ namespace FoundriesFrontiers
             // Unreadable (part of the storehouse room unloaded): put off, not dropped. The game
             // skips the update and catches the whole gap up on the next one (InWorldContainer.
             // OnTick, UpdateAndGetTransitionStatesNative); the 48 h cap below bounds it.
+            if (v.Ledger.RawMeat() > 0.01f) v.LastMeatDay = (int)sapi.World.Calendar.TotalDays;
             if (rate < 0) return;
             // Zero: the world's spoilage is off, and nothing ever spoils.
             if (rate == 0) { v.FoodAgedHour = now; return; }
@@ -108,7 +109,10 @@ namespace FoundriesFrontiers
                     float at = reachedIn > rotsIn ? b.Amount
                         : reachedIn + b.Amount / perHour > rotsIn ? b.Amount - (rotsIn - reachedIn) * perHour : 0f;
                     risk += at;
-                    if (sealable != null && at > 0.01f && !b.Sealed && b.HoursLeft >= minLeft) sealable.Add((b, at));
+                    // A crock wants a day's life left, since sealing only slows it; raw meat is
+                    // cured or smoked to a fresh life, so it only has to last the hour of work.
+                    float need = b.Meat ? rate : minLeft;
+                    if (sealable != null && at > 0.01f && !b.Sealed && b.HoursLeft >= need) sealable.Add((b, at));
                 }
                 before += b.Amount;
             }
@@ -118,10 +122,19 @@ namespace FoundriesFrontiers
         /// <summary>At-risk food that sealing would save now.</summary>
         private float SealableAtRisk(Village v, out System.Collections.Generic.List<(FoodBatch lot, float amount)> lots)
         {
+            var all = new System.Collections.Generic.List<(FoodBatch lot, float amount)>();
+            FoodAtRisk(v, out float rate, all);
+            // For a crock: a day's life left (meat is let in with less, for the curing house),
+            // and no raw meat while a curing house stands to take it.
+            bool curingHouse = FFConfig.Current.Preserving.Cure && CuringHouseStanding(v);
             lots = new System.Collections.Generic.List<(FoodBatch, float)>();
-            FoodAtRisk(v, out _, lots);
             float s = 0;
-            foreach (var l in lots) s += l.amount;
+            foreach (var l in all)
+            {
+                if (l.lot.HoursLeft < 24f * rate || (curingHouse && l.lot.Meat)) continue;
+                lots.Add(l);
+                s += l.amount;
+            }
             return s;
         }
 
@@ -134,7 +147,7 @@ namespace FoundriesFrontiers
         private int CrocksLeftToday(Village v)
         {
             int today = (int)sapi.World.Calendar.TotalDays;
-            if (v.PreserveDay != today) { v.PreserveDay = today; v.CrocksToday = 0; }
+            if (v.PreserveDay != today) { v.PreserveDay = today; v.CrocksToday = 0; v.CuresToday = 0; }
             int makers = 0;
             foreach (FFVillager m in LoadedMembers(v.Id))
                 if (m != null && m.Alive && m.Trade == EnumTrade.Preserver && !m.IsChild && !m.IsLeaving) makers++;
@@ -158,13 +171,17 @@ namespace FoundriesFrontiers
             return float.IsFinite(p) && p > 0 ? p : -1f;
         }
 
-        public enum PreserveJob { None, MakeCrock, Seal }
+        public enum PreserveJob { None, MakeCrock, Seal, Cure, Smoke }
 
         /// <summary>What the preserver should do next: seal food that would rot, or make a crock to seal it in.</summary>
-        public PreserveJob NextPreserveJob(Village v)
+        /// <param name="curing">False at a barrel outside the curing house: only crock work there.</param>
+        public PreserveJob NextPreserveJob(Village v, bool curing = true)
         {
             var cfg = FFConfig.Current.Preserving;
             if (v == null || !cfg.Spoil || CrocksLeftToday(v) <= 0) return PreserveJob.None;
+            // Raw meat first: it rots in a day and a half, and cured or smoked it keeps for months.
+            PreserveJob cure = curing ? NextCuringJob(v) : PreserveJob.None;
+            if (cure != PreserveJob.None) return cure;
             // Worth a crock: at least half of one that would otherwise rot, and can be sealed.
             if (SealableAtRisk(v, out _) < cfg.CrockHolds * 0.5f) return PreserveJob.None;
             if (v.Crocks - CrocksInUse(v) > 0)
@@ -175,12 +192,13 @@ namespace FoundriesFrontiers
         }
 
         /// <summary>Does one crock's work, re-checking everything. Reports what happened.</summary>
-        public bool DoPreserveJob(Village v, PreserveJob job, out string outcome)
+        public bool DoPreserveJob(Village v, PreserveJob job, out string outcome, bool curing = true)
         {
             var cfg = FFConfig.Current.Preserving;
             outcome = "nothing wanted";
             if (v == null || job == PreserveJob.None || CrocksLeftToday(v) <= 0) { outcome = "has done their crocks for today"; return false; }
-            if (job != NextPreserveJob(v)) { outcome = "the stores changed"; return false; }
+            if (job != NextPreserveJob(v, curing)) { outcome = "the stores changed"; return false; }
+            if (job == PreserveJob.Cure || job == PreserveJob.Smoke) return DoCuringJob(v, job, out outcome);
             if (job == PreserveJob.MakeCrock)
             {
                 float clay = CrockClay();
@@ -196,8 +214,11 @@ namespace FoundriesFrontiers
             // The lots that would rot, soonest first, only as much of each as is at risk.
             SealableAtRisk(v, out var lots);
             float sealedNow = 0;
+            // With a curing house, raw meat is for it: sealed in a crock it could never be cured.
+            bool curingHouse = FFConfig.Current.Preserving.Cure && CuringHouseStanding(v);
             foreach (var l in lots)
             {
+                if (curingHouse && l.lot.Meat) continue;
                 if (sealedNow >= cfg.CrockHolds - 1e-4f) break;
                 sealedNow += v.Ledger.SealPart(l.lot, Math.Min(l.amount, cfg.CrockHolds - sealedNow));
             }

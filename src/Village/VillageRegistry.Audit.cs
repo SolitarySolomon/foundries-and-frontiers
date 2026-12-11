@@ -75,6 +75,7 @@ namespace FoundriesFrontiers
                 if (!float.IsFinite(have)) { bad.Add(r + " is " + have); keys.Add(r + " nan"); }
                 else if (have < -0.01f) { bad.Add(r + " is negative (" + have.ToString("0.##") + ")"); keys.Add(r + " neg"); }
             }
+            if (!float.IsFinite(v.Salt) || v.Salt < -0.01f) { bad.Add("salt is " + v.Salt); keys.Add("salt"); }
             return bad.Count == 0 ? null : (string.Join(",", keys), string.Join("; ", bad));
         }
 
