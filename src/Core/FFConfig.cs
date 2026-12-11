@@ -49,6 +49,7 @@ namespace FoundriesFrontiers
         [JsonProperty] public CourierConfig Courier = new CourierConfig();
         [JsonProperty] public ClothesConfig Clothes = new ClothesConfig();
         [JsonProperty] public PreservingConfig Preserving = new PreservingConfig();
+        [JsonProperty] public WinterConfig Winter = new WinterConfig();
 
         /// <summary>
         /// Tier gates (BUILD_ORDER E1): what a village shows before it moves up a tier on its
@@ -811,6 +812,65 @@ namespace FoundriesFrontiers
                 DropBeyond = System.Math.Clamp(DropBeyond, 8f, 256f);
                 PileReach = System.Math.Clamp(PileReach, 1, 16);
                 MaxPiledItemsPerCourier = System.Math.Clamp(MaxPiledItemsPerCourier, 16, 4096);
+            }
+        }
+
+        /// <summary>
+        /// Planning for the lean season (E8): fields sized for a year that has a winter in
+        /// it, and a village that sees a winter coming and lays in food for it. How fast a
+        /// crop grows on a given day is the game's own roll (BlockEntityFastForwardGrowth:
+        /// 1 + (temperature - DelayGrowthBelowTemperature) x LossPerDegree, from the farming
+        /// config), sampled over the coming year at the village.
+        /// </summary>
+        public class WinterConfig
+        {
+            /// <summary>Plan for the lean season at all. Off: fields and farmers as before 0.41.0.</summary>
+            [JsonProperty] public bool Plan = true;
+
+            /// <summary>
+            /// A day whose average growth chance, as the game rolls it, is under this counts as
+            /// lean: crops all but stand still. Authored. 0.25 is about 2.5 degrees with the
+            /// game's default farming config.
+            /// </summary>
+            [JsonProperty] public float LeanGrowth = 0.25f;
+
+            /// <summary>How many days ahead a village starts laying in food for a lean spell. Authored.</summary>
+            [JsonProperty] public int LookaheadDays = 27;
+
+            /// <summary>Share of the lean spell's food a village wants in store when it starts. Authored.</summary>
+            [JsonProperty] public float Reserve = 1f;
+
+            /// <summary>
+            /// The farmers' labour share is multiplied by the field multiplier, up to this share
+            /// of the adults, the rise taken from the foragers' share first. Authored.
+            /// </summary>
+            [JsonProperty] public float MaxFarmerShare = 0.4f;
+
+            /// <summary>A run of lean days shorter than this (on a week's running mean) is weather, not a winter. Authored.</summary>
+            [JsonProperty] public int MinLeanDays = 5;
+
+            /// <summary>The most lean days a village stocks for ahead of a spell. Authored.</summary>
+            [JsonProperty] public int MaxPlannedLeanDays = 40;
+
+            /// <summary>
+            /// Fields are sized for the year's average growth (a field that grows half the
+            /// year feeds half as many), up to this many times the summer figure. Authored cap.
+            /// </summary>
+            [JsonProperty] public float MaxFieldMul = 2.5f;
+
+            public void Normalise()
+            {
+                if (!float.IsFinite(LeanGrowth)) LeanGrowth = 0.25f;
+                LeanGrowth = System.Math.Clamp(LeanGrowth, 0f, 1f);
+                LookaheadDays = System.Math.Clamp(LookaheadDays, 0, 400);
+                if (!float.IsFinite(Reserve)) Reserve = 1f;
+                Reserve = System.Math.Clamp(Reserve, 0f, 5f);
+                if (!float.IsFinite(MaxFarmerShare)) MaxFarmerShare = 0.4f;
+                MaxFarmerShare = System.Math.Clamp(MaxFarmerShare, 0f, 1f);
+                MinLeanDays = System.Math.Clamp(MinLeanDays, 1, 100);
+                MaxPlannedLeanDays = System.Math.Clamp(MaxPlannedLeanDays, 1, 400);
+                if (!float.IsFinite(MaxFieldMul)) MaxFieldMul = 2.5f;
+                MaxFieldMul = System.Math.Clamp(MaxFieldMul, 1f, 10f);
             }
         }
 
@@ -1694,6 +1754,8 @@ namespace FoundriesFrontiers
             if (Courier == null) { Courier = new CourierConfig(); fixedUp.Add(nameof(Courier)); }
             if (Clothes == null) { Clothes = new ClothesConfig(); fixedUp.Add(nameof(Clothes)); }
             if (Preserving == null) { Preserving = new PreservingConfig(); fixedUp.Add(nameof(Preserving)); }
+            if (Winter == null) { Winter = new WinterConfig(); fixedUp.Add(nameof(Winter)); }
+            Winter.Normalise();
             Preserving.Normalise();
             Clothes.Normalise();
             Courier.Normalise();

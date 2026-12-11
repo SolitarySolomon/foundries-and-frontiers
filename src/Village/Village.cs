@@ -325,6 +325,19 @@ namespace FoundriesFrontiers
         /// <summary>The day somebody last left for want of food, or int.MinValue.</summary>
         [JsonProperty] public int LastDepartureDay = int.MinValue;
 
+        /// <summary>
+        /// The day of the lean spell the village is laying in food for, or int.MinValue: set
+        /// when it sees itself short for the coming winter, cleared when the spell starts or
+        /// the stores in hand catch up (E8). While set nobody new is taken.
+        /// </summary>
+        [JsonProperty] public int WinterPrepFor = int.MinValue;
+
+        /// <summary>The year's average crop growth last measured at the village, or -1: the field multiplier's fallback when the centre is unloaded (E8).</summary>
+        [JsonProperty] public float MeanGrowthSeen = -1f;
+
+        /// <summary>Whether the last day pass found the village in a lean spell, so its start and end are logged once.</summary>
+        [JsonProperty] public bool InLeanSpell;
+
         /// <summary>Whether the village is short of food right now.</summary>
         [JsonIgnore] public bool IsHungry => HungryDays > 0;
 

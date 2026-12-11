@@ -10,7 +10,19 @@ and this file wins on what is broken.
 
 ---
 
-## Status at 0.40.1 (newest; read this first)
+## Status at 0.41.0 (newest; read this first)
+
+Winter planning (E8 finished but for the smokehouse): `VillageRegistry.Winter.cs`, config
+`Winter`. See BUILD_ORDER E8. Two review rounds; the second found the field cap dropping
+when farmers went out of range (fields retired over winter), the outlook lost on restart
+(now `Village.MeanGrowthSeen`), an autumn cold snap read as the whole winter, and the
+raised farmer share starving the rows below it. All fixed. **What to watch in a log:**
+`winter outlook` (Plan, verbose, daily), `is laying in for the winter`, `the lean season has
+come ... SHORT by`, and field caps in `/ff village plots` reading `x1.6 for the lean season`
+or similar. **Existing villages** will want more fields and farmers on load; extra fields
+come one per farmer, so it is gradual.
+
+## Status at 0.40.1
 
 The test build's logging, for finding bugs by playing (Corey, December 2026). Reviewed once.
 `Logging.TestBuild` (on by default; **turn the default off before release, H10**) raises

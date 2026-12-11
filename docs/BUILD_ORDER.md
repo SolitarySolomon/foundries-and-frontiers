@@ -1000,9 +1000,20 @@ Nothing in Phase D can place a building until this exists.
       clay and seals only food that would rot before it is eaten; sealed food ages at 0.25,
       the game's sealed crock. Crock size (16 food) and the fat to seal one (1 food) are
       authored. `Preserving.Spoil` turns it all off. Caravans carry food's age with them.
-      Not done: no smokehouse or village-only recipes, and no planning for winter (the labour
-      plan still only reacts to three days of food left). Old saves: the stock becomes one lot
-      with the life of whatever was last put in.
+      Old saves: the stock becomes one lot with the life of whatever was last put in.
+      **0.41.0, winter planning, built, not run in game** (`VillageRegistry.Winter.cs`).
+      Once a game day the climate at the village is sampled for every day of the coming year
+      and turned into the game's own crop growth chance (BlockEntityFastForwardGrowth:
+      1 + (T - 10) x 0.1 with the default farming config), smoothed over a week. From it:
+      fields are sized for the year (the summer figure over the year's mean growth, capped
+      at 2.5x, and only as many extra fields as there are farmers to work them), the
+      farmers' share rises by the same factor up to 0.4 of the adults, taken from the
+      foragers; and a village that expects to reach a lean spell short (stores less the
+      measured daily loss, against up to 40 days of eating) takes no newcomers until the spell
+      starts or it has a quarter over in hand. The start and end of each lean season are
+      logged with the stores against the need. Thresholds (2.5 degrees as 0.25 growth, five
+      days, 27 days' lookahead) are authored. `/ff village people` has a Winter line.
+      Not done: no smokehouse or village-only recipes.
 - [~] **E9 · Fire tender:** hearths, torches and lamps as *maintained* state that burns down
       and needs refuelling. A failing village goes dark before anything else breaks.
       **Street and building lights (Corey, December 2026).** Towns light their streets and

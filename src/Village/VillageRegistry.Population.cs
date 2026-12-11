@@ -32,6 +32,8 @@ namespace FoundriesFrontiers
             GrowUpChildren(v);
             Retrain(v);
 
+            PlanForWinter(v, observed);   // E8: before the newcomer check, which reads the latch
+
             if (v.IsHungry) ConsiderDeparture(v, today);
             else ConsiderNewcomer(v, today);
 
@@ -226,6 +228,7 @@ namespace FoundriesFrontiers
         {
             if (v == null) return "no village";
             if (v.IsHungry) return "it is hungry";
+            if (PreparingForWinter(v)) return "it is laying in food for the winter";
 
             int every = Math.Max(1, PopCfg.DaysBetweenNewcomers);
             if (!ignoreSpacing && v.LastNewcomerDay != int.MinValue && today - v.LastNewcomerDay < every)
@@ -555,6 +558,7 @@ namespace FoundriesFrontiers
 
             // Minimums and shares, first entries first, never more targets than people.
             int left = plan.Adults;
+            float winterExtra = 0f;
             foreach (FFConfig.TradeShare entry in PopCfg.Labour)
             {
                 if (!TradeUsable(v, entry, out EnumTrade trade))
@@ -569,6 +573,10 @@ namespace FoundriesFrontiers
                 if (plan.Wants(trade)) continue;   // listed twice: the first entry stands
 
                 float share = Math.Max(0f, entry.Share);
+                // E8: a year with a winter in it needs more fields, and hands for them all year,
+                // taken from the foragers first (food for food) so the rows below are not starved.
+                if (trade == EnumTrade.Farmer) { float raised = FarmerShareForWinter(v, share); winterExtra = raised - share; share = raised; }
+                else if (trade == EnumTrade.Forager && winterExtra > 0) share = Math.Max(0f, share - winterExtra);
                 int want = Math.Max(Math.Max(0, entry.Min), (int)Math.Round(share * plan.Adults));
                 want = Math.Min(want, entry.MaxCountAt(v.Tier));
                 bool courierNeeded = false;
@@ -876,6 +884,9 @@ namespace FoundriesFrontiers
             else if (daysLeft >= 0 && daysLeft < 3)
                 needs.Add(new KeyValuePair<int, string>(1000, "Food runs out in " + daysLeft.ToString("0.#") + " day(s) at the measured rate"));
 
+            if (PreparingForWinter(v))
+                needs.Add(new KeyValuePair<int, string>(300, "Laying in for the winter: " + DescribeWinter(v)));
+
             int homeless = 0;
             foreach (long id in v.MemberIds) if (BedOf(v, id) == null) homeless++;
             if (homeless > 0)
@@ -914,6 +925,7 @@ namespace FoundriesFrontiers
                 if (graceLeft > 0)
                     sb.AppendLine("Grace      " + graceLeft.ToString("0.#") + " more day(s) before going short counts as hunger");
             }
+            sb.AppendLine("Winter     " + DescribeWinter(v));
             string blocked = NewcomerBlocked(v, Today);
             sb.AppendLine("Newcomers  " + (blocked == null ? "one may arrive at the next day" : "none: " + blocked));
 

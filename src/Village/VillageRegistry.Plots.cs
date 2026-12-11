@@ -345,7 +345,23 @@ namespace FoundriesFrontiers
             if (kind == EnumPlotKind.Field)
             {
                 float fed = GameMath.Clamp(FFConfig.Current.Plots.PeopleFedPerField, 0.5f, 50f);
-                need = (int)Math.Ceiling(village.MemberIds.Count / fed);
+                // E8: a field feeds that many only while it grows, so a year with a winter needs
+                // more of them; but a field past the summer figure is claimed only for a farmer
+                // to work it, one each, so a village does not stake out ground it cannot tend
+                // the day this loads.
+                int summer = (int)Math.Ceiling(village.MemberIds.Count / fed);
+                int year = (int)Math.Ceiling(village.MemberIds.Count * FieldMulForWinter(village) / fed);
+                // Farmers loaded, plus away with a caravan; or the field workers on record if
+                // more (WorkerIds keeps members out of range), so a farmer stepping out of
+                // range does not get their field retired over a winter of idle days.
+                int farmers = 0;
+                foreach (FFVillager m in LoadedMembers(village.Id)) if (m != null && m.Alive && !m.IsChild && m.Trade == EnumTrade.Farmer && m.CaravanId == 0) farmers++;
+                Caravan away = CaravanFrom(village.Id);
+                if (away != null) foreach (CaravanMember cm in away.Members) if (cm.Trade == EnumTrade.Farmer) farmers++;
+                var onFields = new HashSet<long>();
+                foreach (VillagePlot p in village.Plots) if (p.Kind == EnumPlotKind.Field && p.IsWorkable) foreach (long id in p.WorkerIds) onFields.Add(id);
+                farmers = Math.Max(farmers, onFields.Count);
+                need = Math.Max(summer, Math.Min(year, farmers));   // a farmer asking is already counted
             }
             else
             {
@@ -378,7 +394,8 @@ namespace FoundriesFrontiers
             if (kind == EnumPlotKind.Field)
             {
                 return "enough to feed its " + village.MemberIds.Count + " people" + spare
-                     + " (" + cap + " at " + FFConfig.Current.Plots.PeopleFedPerField.ToString("0.#") + " a field)";
+                     + " (" + cap + " at " + FFConfig.Current.Plots.PeopleFedPerField.ToString("0.#") + " a field"
+                     + (FieldMulForWinter(village) > 1.001f ? ", x" + FieldMulForWinter(village).ToString("0.##") + " for the lean season" : "") + ")";
             }
             return "as many as its workers need" + spare + " (" + cap + ")";
         }
