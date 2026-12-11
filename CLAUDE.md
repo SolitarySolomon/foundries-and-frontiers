@@ -13,6 +13,12 @@ file and line and the concrete failure for each. It also records work that was l
 session's environment was replaced before it was committed. Read it before changing
 anything, and keep it updated as items are fixed.
 
+**`docs/GAPS.md` is every known gap in shipped work**, numbered (EC-01, AI-04 and so on): bugs,
+missing pieces, decisions waiting on Corey, authored numbers. **Any gap you would mention to
+Corey goes in it, in the same commit that ships the version**, and a commit that closes one
+removes the entry and names the ID. Do not leave a gap in a chat message or a HANDOFF paragraph
+only; that is how they were lost before this file existed.
+
 **`docs/vs-engine/` is the engine reference.** One file per game system (lifecycle, blocks,
 entities and AI, chunks, climate, farming, animals, trees and mining, cooking, inventories,
 schematics, threading), each read from the decompiled 1.22.7 assemblies and the asset JSON,
@@ -137,6 +143,7 @@ Check for these before shipping anything. Every one has been shipped at least on
 5. Commit with `bash ~/ffgit.sh commit -F -` (see below). Write what changed and, more
    importantly, what was wrong.
 6. Update `docs/BUILD_ORDER.md` and the field manual artifact.
+7. Add the version's new gaps to `docs/GAPS.md` and remove the ones it closed.
 
 **`~/ffgit.sh` exists for a reason.** The repo folder is mounted in a way that forbids
 `unlink()`, so git can create lock files but never remove them. The wrapper sweeps stale

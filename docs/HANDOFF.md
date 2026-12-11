@@ -10,6 +10,9 @@ and this file wins on what is broken.
 
 ---
 
+**Open gaps are listed in `docs/GAPS.md`**, one numbered entry each, kept current with every
+version. The status sections below are the history; GAPS.md is what is still open.
+
 ## Status at 0.42.0 (newest; read this first)
 
 The curing house (E8; BUILD_ORDER E8 has the detail). Two review rounds; the first found meat
